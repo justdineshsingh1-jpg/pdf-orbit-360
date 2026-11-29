@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.jarvis.autosend" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <permission android:name="com.jarvis.permission.AUTOSEND" android:protectionLevel="signature" />
+    <uses-permission android:name="com.jarvis.permission.AUTOSEND" />
+    <queries><package android:name="com.jarvis.agent" /></queries>
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+        <activity android:name=".SetupActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+        <receiver android:name=".ArmReceiver" android:exported="true" android:permission="com.jarvis.permission.AUTOSEND">
+            <intent-filter><action android:name="com.jarvis.autosend.ARM" /></intent-filter>
+        </receiver>
+        <service android:name=".AutoSendService" android:label="@string/autosend_name" android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/autosend" />
+        </service>
+    </application>
+</manifest>

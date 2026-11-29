@@ -5,7 +5,8 @@ import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
-import android.content.ComponentName;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -45,6 +46,16 @@ public class MainActivity extends Activity {
     static final String APP_HOST = "justdineshsingh1-jpg.github.io";
     private static final int REQ_PERMS = 1001, REQ_FILE = 1002;
     static MainActivity instance;
+    static final String PERM = "com.jarvis.permission.AUTOSEND";
+    private final BroadcastReceiver resultRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            String json = i.getStringExtra("json");
+            reportAutoSend(json == null ? "{\"ok\":false}" : json);
+        }
+    };
+    boolean addonInstalled() {
+        try { getPackageManager().getPackageInfo("com.jarvis.autosend", 0); return true; } catch (Exception e) { return false; }
+    }
 
     private WebView webView;
     private SpeechRecognizer speechRecognizer;
@@ -124,6 +135,9 @@ public class MainActivity extends Activity {
         });
 
         askPerms();
+        IntentFilter f = new IntentFilter("com.jarvis.agent.AUTOSEND_RESULT");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(resultRx, f, PERM, null, Context.RECEIVER_EXPORTED);
+        else registerReceiver(resultRx, f, PERM, null);
         webView.loadUrl(APP_URL);
     }
 
@@ -199,8 +213,7 @@ public class MainActivity extends Activity {
     boolean accessibilityOn() {
         String enabled = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (enabled == null) return false;
-        ComponentName me = new ComponentName(this, AutoSendService.class);
-        return enabled.contains(me.flattenToString()) || enabled.contains(me.flattenToShortString());
+        return enabled.contains("com.jarvis.autosend/");
     }
 
     private void initSpeechRecognizer() {
@@ -239,8 +252,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void requestMicPermission() { runOnUiThread(MainActivity.this::askPerms); }
         @JavascriptInterface public boolean isAutoSendEnabled() { return accessibilityOn(); }
 
+        @JavascriptInterface public boolean isAutoSendInstalled() { return addonInstalled(); }
         @JavascriptInterface public void openAutoSendSettings() {
             runOnUiThread(() -> {
+                if (!addonInstalled()) { openExternal(APP_URL + "JARVIS-AutoSend.apk"); return; }
                 Toast.makeText(MainActivity.this, "Find \"JARVIS Auto-Send\" → turn it ON", Toast.LENGTH_LONG).show();
                 Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -278,7 +293,13 @@ public class MainActivity extends Activity {
                 }
                 if (pkg == null) return "{\"ok\":false,\"error\":\"WhatsApp is not installed\"}";
                 boolean canAuto = auto && accessibilityOn();
-                if (canAuto) AutoSendService.arm(pkg, message);
+                if (canAuto) {
+                    Intent arm = new Intent("com.jarvis.autosend.ARM");
+                    arm.setPackage("com.jarvis.autosend");
+                    arm.putExtra("pkg", pkg);
+                    sendBroadcast(arm, PERM);
+                    try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+                }
                 Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=" + p + "&text=" + Uri.encode(message == null ? "" : message)));
                 i.setPackage(pkg);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -431,6 +452,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (speechRecognizer != null) speechRecognizer.destroy();
+        try { unregisterReceiver(resultRx); } catch (Exception ignored) {}
         if (instance == this) instance = null;
         super.onDestroy();
     }

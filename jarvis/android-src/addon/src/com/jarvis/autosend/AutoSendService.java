@@ -1,4 +1,4 @@
-package com.jarvis.agent;
+package com.jarvis.autosend;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
@@ -15,13 +15,22 @@ public class AutoSendService extends AccessibilityService {
     private static long armedUntil = 0;
     private static final Handler H = new Handler(Looper.getMainLooper());
 
-    static void arm(String pkg, String message) {
+    static void report(android.content.Context c, String json) {
+        Intent i = new Intent("com.jarvis.agent.AUTOSEND_RESULT");
+        i.setPackage("com.jarvis.agent");
+        i.putExtra("json", json);
+        c.sendBroadcast(i, "com.jarvis.permission.AUTOSEND");
+    }
+    static android.content.Context ctx;
+    @Override protected void onServiceConnected() { ctx = this; }
+
+    static void arm(String pkg) {
         armedPkg = pkg;
         armedUntil = System.currentTimeMillis() + 25000;
         H.postDelayed(() -> {
             if (armedPkg != null && System.currentTimeMillis() >= armedUntil) {
                 armedPkg = null;
-                MainActivity.reportAutoSend("{\"ok\":false,\"error\":\"WhatsApp Send button not found in time (is the number on WhatsApp?)\"}");
+                if (ctx != null) report(ctx, "{\"ok\":false,\"error\":\"WhatsApp Send button not found in time (is the number on WhatsApp?)\"}");
             }
         }, 25500);
     }
@@ -41,7 +50,7 @@ public class AutoSendService extends AccessibilityService {
         if (target == null) return;
         armedPkg = null;
         boolean ok = target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        MainActivity.reportAutoSend(ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Could not press Send\"}");
+        report(this, ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Could not press Send\"}");
         H.postDelayed(this::backToJarvis, 1200);
     }
 
@@ -62,8 +71,9 @@ public class AutoSendService extends AccessibilityService {
     }
 
     private void backToJarvis() {
-        Intent i = new Intent(this, MainActivity.class);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent i = getPackageManager().getLaunchIntentForPackage("com.jarvis.agent");
+        if (i == null) return;
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         try { startActivity(i); } catch (Exception ignored) {}
     }
 

@@ -53,3 +53,13 @@ v4 – JARVIS ANDROID APP (JARVIS.apk, package com.jarvis.agent)
 - Conversation mode: tap 🎙 once and keep talking; it listens again after every reply. Say "stop" or stay quiet to end.
 SETUP: install JARVIS.apk (allow "install unknown apps"), open it, allow mic/contacts/SMS/phone/location,
 ⚙️ Settings > "Enable WhatsApp auto-send" > JARVIS Auto-Send > ON. For email: ⚙️ > Email sending > setup steps.
+
+v5 (29 Nov 2026)
+- JARVIS.apk no longer contains the accessibility service, so Play Protect lets it install.
+- WhatsApp auto-press moved to the optional add-on JARVIS-AutoSend.apk (Play Protect in India blocks any
+  downloaded app that uses Accessibility; install it via USB/adb, or pause Play Protect while installing).
+- Modes: J.A.R.V.I.S. (male), F.R.I.D.A.Y. (female), DOST (desi buddy), DIDI (female, caring), EXECUTIVE. 30 voices.
+- Languages: Auto, English, Hindi, Bhojpuri, Assamese, Bengali, Nepali, Maithili, Urdu, Odia, Punjabi, Gujarati,
+  Marathi, Tamil, Telugu, Kannada, Malayalam, Hinglish. Say "talk in Bhojpuri" / "switch to Friday".
+- 📎 Attach photos, camera, PDF, Word, Excel, CSV/text, audio – ask questions about them across the chat.
+- Neural voice free tier is ~10 replies/day per voice model; then the phone voice takes over automatically.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JARVIS Auto-Send</string>
+    <string name="autosend_name">JARVIS Auto-Send</string>
+    <string name="autosend_desc">Lets JARVIS press WhatsApp\'s Send button for messages you asked it to send. It only acts for a few seconds after JARVIS opens a chat, and reads nothing else.</string>
+</resources>

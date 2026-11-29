@@ -41,7 +41,7 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 #inp{flex:1;resize:none;max-height:120px;min-height:42px;background:var(--c);border:1px solid var(--ln);border-radius:14px;color:var(--tx);padding:10px 12px;font:inherit}
 #mic{width:52px;height:52px;border-radius:50%;border:2px solid var(--a);background:radial-gradient(circle,#0e3a57,#04121f);color:var(--a);font-size:22px;cursor:pointer;flex:none}
 #mic.on{background:radial-gradient(circle,#38bdf8,#0369a1);color:#00101a;box-shadow:0 0 22px #38bdf8aa}
-#prev{display:none;position:relative;margin:0 12px}#prev img{height:64px;border-radius:8px}#prev button{position:absolute;top:-6px;left:54px}
+.att{display:inline-flex;align-items:center;gap:6px;background:#0a2236;border:1px solid var(--ln);border-radius:10px;padding:4px 8px;font-size:12.5px;max-width:220px}.att img{height:42px;border-radius:6px}.att span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.att b{cursor:pointer;color:var(--bad)}
 .sheet{position:fixed;inset:0;background:#000a;display:none;z-index:50}
 .sheet .in{position:absolute;bottom:0;left:0;right:0;max-height:88%;overflow:auto;background:var(--p);border-top:1px solid var(--ln);border-radius:18px 18px 0 0;padding:14px 16px calc(env(safe-area-inset-bottom) + 18px);max-width:820px;margin:0 auto}
 .sheet h3{margin:4px 0 10px;color:var(--a2);letter-spacing:.08em;font-size:15px}
@@ -57,7 +57,7 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 <body>
 <div id="app">
   <header>
-    <div><div class="t">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div></div>
+    <div><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div></div>
     <span class="sp"></span>
     <button class="ib" title="Reminders & tasks" onclick="openSheet('plan')">⏰</button>
     <button class="ib" title="Memory" onclick="openSheet('mem')">🧠</button>
@@ -66,10 +66,12 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
   <div id="orbWrap"><canvas id="orb" width="300" height="300"></canvas><div id="state">Standing by</div></div>
   <div id="log"></div>
   <div class="chips" id="chips"></div>
-  <div id="prev"><img id="prevImg" alt=""><button class="btn dng" onclick="clearImage()">✕</button></div>
+  <div id="attMenu" style="display:none;gap:8px;padding:4px 12px"><button class="btn" onclick="$('cam').click();toggleAttach()">📷 Camera</button><button class="btn" onclick="$('file').accept='image/*';$('file').click();toggleAttach()">🖼 Photos</button><button class="btn" onclick="$('file').accept='image/*,application/pdf,text/*,.txt,.csv,.json,.md,.docx,.xlsx,.xls,audio/*,.kml,.xml,.html';$('file').click();toggleAttach()">📄 Files / PDF</button></div>
+  <div id="prev" style="display:none;gap:6px;flex-wrap:wrap;padding:4px 12px"></div>
   <footer>
-    <button class="ib" style="height:52px;width:44px" title="Photo" onclick="$('file').click()">📷</button>
-    <input type="file" id="file" accept="image/*" capture="environment" hidden>
+    <button class="ib" style="height:52px;width:44px" title="Attach" onclick="toggleAttach()">📎</button>
+    <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+    <input type="file" id="file" multiple hidden accept="image/*,application/pdf,text/*,.txt,.csv,.json,.md,.docx,.xlsx,.xls,audio/*,.kml,.xml,.html">
     <textarea id="inp" rows="1" placeholder="Ask JARVIS anything…"></textarea>
     <button id="mic" title="Talk">🎙</button>
   </footer>
@@ -83,9 +85,22 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 /* ================= storage ================= */
 const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{const v=localStorage.getItem("jv_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>localStorage.setItem("jv_"+k,JSON.stringify(v))};
-const DEF={key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:true,autoSend:true,mailRelay:"",mailToken:"",models:"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest, gemini-3.8-flash",tts:"gemini",ttsVoice:"Charon",ears:"gemini",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
+const DEF={mode:"jarvis",replyLang:"auto",voiceOverride:"",key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:true,autoSend:true,mailRelay:"",mailToken:"",models:"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest, gemini-3.8-flash",tts:"gemini",ttsVoice:"Charon",ears:"gemini",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
 let CFG=Object.assign({},DEF,LS.get("cfg",{}));
 if(/2\.5-flash|gemini-flash-latest,/.test(CFG.models)&&!LS.get("models_tested",0)) CFG.models=DEF.models; // v3 migration
+const MODES={
+ jarvis:{name:"J.A.R.V.I.S.",voice:"Charon",female:false,style:"calm, precise, quietly witty British butler; concise"},
+ friday:{name:"F.R.I.D.A.Y.",voice:"Kore",female:true,style:"warm, upbeat, sharp female assistant with light Irish charm; concise and encouraging"},
+ dost:{name:"DOST",voice:"Puck",female:false,style:"friendly desi buddy who talks casual Hinglish, says 'bhai', jokes a little but gets things done"},
+ didi:{name:"DIDI",voice:"Aoede",female:true,style:"caring, patient elder-sister tone, gentle and clear, explains simply"},
+ exec:{name:"EXECUTIVE",voice:"Orus",female:false,style:"crisp corporate executive assistant; brief, structured, numbers first"}
+};
+const FEMALE_V=["Kore","Aoede","Leda","Zephyr","Callirrhoe","Autonoe","Despina","Erinome","Laomedeia","Achernar","Gacrux","Pulcherrima","Vindemiatrix","Sulafat"];
+const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","Alnilam","Schedar","Sadaltager","Umbriel","Enceladus","Algieba","Achird","Zubenelgenubi","Sadachbia"];
+const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
+const mode=()=>MODES[CFG.mode]||MODES.jarvis;
+const voiceName=()=>CFG.voiceOverride||mode().voice;
+if(!LS.get("v5_defaults",0)){ if(CFG.ttsVoice&&CFG.ttsVoice!=="Charon") CFG.voiceOverride=CFG.ttsVoice; LS.set("v5_defaults",1); }
 if(!LS.get("v4_defaults",0)){CFG.handsfree=true;CFG.autoSend=true;LS.set("v4_defaults",1);}
 let MEM=LS.get("mem",[]), REM=LS.get("rem",[]), TASK=LS.get("task",[]), CON=LS.get("con",[]), HIST=LS.get("hist",[]);
 const save=()=>{LS.set("cfg",CFG);LS.set("mem",MEM);LS.set("rem",REM);LS.set("task",TASK);LS.set("con",CON);LS.set("hist",HIST.slice(-40));};
@@ -176,14 +191,15 @@ const TOOLS=[
    {kind:S("whatsapp|sms|call|email"),to_name:S("recipient name"),to:S("phone number or email address"),subject:S("email subject"),body:S("message text")},["kind"]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
- T("device_status","Battery level, charging, network and screen info of the phone.")
+ T("device_status","Battery level, charging, network and screen info of the phone."),
+ T("set_preferences","Change the assistant persona/voice mode or reply language when the user asks (e.g. 'switch to Friday', 'female voice', 'talk in Bhojpuri').",{mode:S("jarvis (male butler) | friday (female) | dost (male desi buddy) | didi (female caring) | exec (male executive)"),language:S("auto|en|hi|bho|as|bn|ne|mai|ur|or|pa|gu|mr|ta|te|kn|ml|hinglish"),voice:S("optional exact voice name")})
 ];
 
-const SYS=()=>`You are J.A.R.V.I.S., the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
-Personality: calm, precise, quietly witty British butler; concise. Answer first, take a side, be specific.
+const SYS=()=>`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
+Personality: ${mode().style}. Answer first, take a side, be specific.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
-Replies are spoken aloud: keep them under 90 words unless the user asks for detail; use short markdown (bold, bullet lists) only when it helps; no tables. Reply in the user's language (English, Hindi or Assamese as they use).
+Replies are spoken aloud: keep them under 90 words unless the user asks for detail; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
 Now: ${nowStr()} (${tz}). ${CFG.city?"Home city: "+CFG.city+".":""}
 Known about the user:
 ${MEM.slice(-60).map(m=>"- ["+m.id+"] "+m.fact).join("\n")||"- (nothing yet)"}
@@ -262,6 +278,12 @@ const H={
  save_contact({name,phone,email}){let c=CON.find(x=>x.name.toLowerCase()===String(name).toLowerCase());if(!c){c={id:uid(),name};CON.push(c);}
    if(phone)c.phone=phone;if(email)c.email=email;save();step("👤 Contact saved: "+name);return {ok:true,contact:c};},
  find_contact({name}){const r=lookupContacts(name);return r.length?{contacts:r}:{error:"No contact named "+name+" in JARVIS or the phone. Ask the user for the number/email."};},
+ set_preferences({mode:m,language:l,voice:v}){
+   if(m&&MODES[m]){CFG.mode=m;CFG.voiceOverride="";}
+   if(l&&LANGS[l]){CFG.replyLang=l;CFG.lang=LANGS[l][1];}
+   if(v&&(FEMALE_V.includes(v)||MALE_V.includes(v)))CFG.voiceOverride=v;
+   save();applyMode();step("🎭 "+mode().name+" · "+LANGS[CFG.replyLang][0].split(" –")[0]);
+   return {ok:true,mode:mode().name,voice:voiceName(),language:LANGS[CFG.replyLang][0]};},
  prepare_action(a){
    const kind=String(a.kind||"").toLowerCase(); let to=(a.to||"").trim();
    if(!["whatsapp","sms","call","email"].includes(kind)) return {error:"kind must be whatsapp, sms, call or email"};
@@ -291,10 +313,10 @@ const H={
 /* ================= agent loop ================= */
 const PROG={model:"",t0:0};
 setInterval(()=>{if(BUSY&&STATE==="think"&&PROG.t0){$("state").textContent="Thinking… "+Math.round((Date.now()-PROG.t0)/1000)+"s"+(PROG.model?" · "+PROG.model:"");}},500);
-let BUSY=false, ABORT=null, PENDING_IMG=null, curSteps=null;
+let BUSY=false, ABORT=null, PENDING=[], FILECTX=[], curSteps=null;
 async function run(text,{silent=false}={}){
   if(BUSY){ABORT?.abort();await sleep(200);}
-  const img=PENDING_IMG; clearImage();
+  const img=(!silent&&PENDING.length)?PENDING.slice():null; if(img) clearImage();
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
   const localOK=LOCAL.ready||LOCAL.stored;
@@ -332,8 +354,9 @@ async function run(text,{silent=false}={}){
   if(CFG.speak&&final&&!final.startsWith("⚠️")) speak(final,again); else {setState("idle"); again();}
 }
 async function runCloud(text,img){
-  const userParts=[{text}]; if(img) userParts.push({inline_data:{mime_type:img.mime,data:img.b64}});
-  const contents=[...HIST.slice(-16).map(h=>({role:h.r==="u"?"user":"model",parts:[{text:h.t}]})),{role:"user",parts:userParts}];
+  const userParts=[{text}]; if(img){ const fp=img.flatMap(attParts); userParts.push(...fp); FILECTX=fp; }
+  const ctx=(!img&&FILECTX.length)?[{role:"user",parts:[{text:"(Files I shared earlier in this chat, for reference:)"},...FILECTX]},{role:"model",parts:[{text:"Noted, I have the files."}]}]:[];
+  const contents=[...ctx,...HIST.slice(-16).map(h=>({role:h.r==="u"?"user":"model",parts:[{text:h.t}]})),{role:"user",parts:userParts}];
   for(let i=0;i<10;i++){
     const j=await gemini({systemInstruction:{parts:[{text:SYS()}]},contents,tools:[{functionDeclarations:TOOLS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.6}},{signal:ABORT.signal});
     const cand=j.candidates?.[0]; const parts=cand?.content?.parts||[];
@@ -359,7 +382,7 @@ const LOCAL_MODELS={
   e4b:{name:"Gemma 4 E4B (3.0 GB, smarter, needs 8 GB+ RAM)",url:"https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.litertlm",file:"gemma-4-E4B-it-web.litertlm"}
 };
 const LOCAL={engine:null,ready:false,stored:LS.get("local_stored",""),loading:null,lib:null};
-const LOCAL_TOOLS=["get_datetime","calculate","remember","recall","set_reminder","list_reminders","set_timer","add_task","list_tasks","complete_task","save_contact","find_contact","prepare_action","open_app","open_link","get_weather","web_search","device_status"];
+const LOCAL_TOOLS=["set_preferences","get_datetime","calculate","remember","recall","set_reminder","list_reminders","set_timer","add_task","list_tasks","complete_task","save_contact","find_contact","prepare_action","open_app","open_link","get_weather","web_search","device_status"];
 async function opfsDir(){return await (await navigator.storage.getDirectory()).getDirectoryHandle("models",{create:true});}
 async function downloadLocal(key,onp){
   const m=LOCAL_MODELS[key]; if(!navigator.storage?.getDirectory) throw new Error("This browser can't store models (needs Chrome 109+).");
@@ -404,7 +427,7 @@ async function runLocal(text,img){
   const eng=await loadLocal(); $("sub").textContent="On-device · "+(LOCAL.stored||"model").replace(/-web\.litertlm$/,"");
   PROG.model="on-device";
   const conv=await eng.createConversation({preface:{messages:[{role:"system",content:localSys()},...HIST.slice(-8).map(h=>({role:h.r==="u"?"user":"model",content:h.t}))]},sessionConfig:{maxOutputTokens:768}});
-  let msg=img?text+"\n(The user attached a photo, but on-device mode can't see images yet.)":text;
+  let msg=img?text+"\n"+img.map(a=>a.text?"[File "+a.name+"]\n"+a.text.slice(0,6000):"(Attached "+a.name+" – on-device mode can only read text files.)").join("\n"):text;
   try{
     for(let i=0;i<5;i++){
       if(ABORT.signal.aborted){conv.cancel?.();throw Object.assign(new Error("stopped"),{name:"AbortError"});}
@@ -465,7 +488,7 @@ async function execAction(kind,to,subject,body,auto){
   const b=bridge(),ph=to.replace(/[^\d+]/g,""),enc=encodeURIComponent;
   if(kind==="whatsapp"){
     if(b?.sendWhatsApp){const r=JSON.parse(b.sendWhatsApp(ph,body,!!(auto&&CFG.autoSend)));if(!r.ok)throw new Error(r.error);
-      if(r.needsAccessibility){addMsg("j","To send WhatsApp hands-free, turn on **JARVIS Auto-Send** once: ⚙️ Settings → Enable WhatsApp auto-send.");return "Opened – tap Send";}
+      if(r.needsAccessibility){addMsg("j","To send WhatsApp hands-free, install the small **JARVIS Auto-Send** add-on and switch it on once: ⚙️ Settings → WhatsApp auto-send.");return "Opened – tap Send";}
       return r.mode==="auto"?"Sending…":"Opened ✓";}
     openURL("https://wa.me/"+ph.replace("+","")+"?text="+enc(body)); return "Opened – tap Send in WhatsApp";}
   if(kind==="sms"){ if(b?.sendSms){const r=JSON.parse(b.sendSms(ph,body));if(!r.ok)throw new Error(r.error);return "Sent ✓";} location.href="sms:"+ph+"?body="+enc(body); return "Opened";}
@@ -499,7 +522,7 @@ function briefing(auto){run("Give me my "+(auto?"morning ":"")+"briefing: today'
 
 /* ================= UI ================= */
 function addMsg(who,text,img){const d=document.createElement("div");d.className="m "+who;
-  d.innerHTML=(img?`<img class="att" src="data:${img.mime};base64,${img.b64}">`:"")+(who==="u"?esc(text):md(text));$("log").appendChild(d);scroll();return d;}
+  d.innerHTML=(img?img.map(a=>a.thumb?`<img class="att" style="max-width:160px;border-radius:10px;display:block;margin-bottom:6px" src="${a.thumb}">`:`<div class="att" style="margin-bottom:6px">📄 <span>${esc(a.name)}</span></div>`).join(""):"")+(who==="u"?esc(text):md(text));$("log").appendChild(d);scroll();return d;}
 function scroll(){const l=$("log");l.scrollTop=l.scrollHeight;}
 function md(s){let h=esc(s);
   h=h.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>')
@@ -508,18 +531,42 @@ function md(s){let h=esc(s);
      .replace(/^#{1,4}\s*(.+)$/gm,"<b>$1</b>");
   h=h.replace(/(^|\n)((?:\s*[-*•] .+(?:\n|$))+)/g,(m,a,list)=>a+"<ul>"+list.trim().split(/\n/).map(l=>"<li>"+l.replace(/^\s*[-*•] /,"")+"</li>").join("")+"</ul>");
   return h.replace(/\n/g,"<br>");}
-const CHIPS=[["☀️ Briefing",()=>briefing(false)],["🌦 Weather",()=>run("What's the weather here today and tomorrow?")],["📰 News",()=>run("Top news in Assam and India right now")],
+const CHIPS=[["🎭 Mode",()=>{const ks=Object.keys(MODES);H.set_preferences({mode:ks[(ks.indexOf(CFG.mode)+1)%ks.length]});toast(mode().name+" – "+voiceName());if(CFG.speak){unlockAudio();speak(mode().name+" online.");}}],["☀️ Briefing",()=>briefing(false)],["🌦 Weather",()=>run("What's the weather here today and tomorrow?")],["📰 News",()=>run("Top news in Assam and India right now")],
   ["⏰ Remind me",()=>{$("inp").value="Remind me tomorrow at 9 am to ";$("inp").focus();}],["📨 WhatsApp",()=>{$("inp").value="WhatsApp ";$("inp").focus();}],["🧭 Directions",()=>{$("inp").value="Directions to ";$("inp").focus();}]];
 $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;$("chips").appendChild(b);});
 
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
-$("inp").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(120,e.target.scrollHeight)+"px";$("mic").textContent=e.target.value.trim()||PENDING_IMG?"➤":"🎙";});
-$("mic").onclick=()=>{ if($("inp").value.trim()||PENDING_IMG) return send(); if(LISTENING) return stopListen(); if(SPEAKING&&!BUSY){stopSpeak();} if(BUSY){stopAll();toast("Stopped");return;} unlockAudio(); CONVO=true; MISSES=0; listen(); };
-function send(){CONVO=false;const t=$("inp").value.trim()||(PENDING_IMG?"What do you see? Help me with this.":"");if(!t)return;$("inp").value="";$("inp").style.height="auto";$("mic").textContent="🎙";unlockAudio();run(t);}
-$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Image();const rd=new FileReader();
-  rd.onload=()=>{img.onload=()=>{const k=Math.min(1,1280/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-    const url=c.toDataURL("image/jpeg",0.85);PENDING_IMG={mime:"image/jpeg",b64:url.split(",")[1]};$("prevImg").src=url;$("prev").style.display="block";$("mic").textContent="➤";};img.src=rd.result;};rd.readAsDataURL(f);e.target.value="";};
-function clearImage(){PENDING_IMG=null;$("prev").style.display="none";}
+$("inp").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(120,e.target.scrollHeight)+"px";$("mic").textContent=(e.target.value.trim()||PENDING.length)?"➤":"🎙";});
+$("mic").onclick=()=>{ if($("inp").value.trim()||PENDING.length) return send(); if(LISTENING) return stopListen(); if(SPEAKING&&!BUSY){stopSpeak();} if(BUSY){stopAll();toast("Stopped");return;} unlockAudio(); CONVO=true; MISSES=0; listen(); };
+function send(){CONVO=false;const t=$("inp").value.trim()||(PENDING.length?"Look at the attached file(s): summarise what they contain and anything I should act on.":"");if(!t)return;$("inp").value="";$("inp").style.height="auto";$("mic").textContent="🎙";unlockAudio();run(t);}
+function toggleAttach(){const m=$("attMenu");m.style.display=m.style.display==="flex"?"none":"flex";}
+const loadScript=src=>new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`))return res();const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Couldn't load reader"));document.head.appendChild(s);});
+const fileText=f=>f.text?f.text():new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsText(f);});
+const fileB64=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(f);});
+async function imageAtt(f){const url=await new Promise(r=>{const rd=new FileReader();rd.onload=()=>r(rd.result);rd.readAsDataURL(f);});
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url;});
+  const k=Math.min(1,1600/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  const out=c.toDataURL("image/jpeg",0.85);return {name:f.name||"photo.jpg",mime:"image/jpeg",b64:out.split(",")[1],thumb:out};}
+async function fileToAtt(f){
+  const n=(f.name||"").toLowerCase(), t=f.type||"";
+  if(f.size>18*1048576) throw new Error(f.name+" is over 18 MB");
+  if(t.startsWith("image/")) return imageAtt(f);
+  if(t==="application/pdf"||n.endsWith(".pdf")) return {name:f.name,mime:"application/pdf",b64:await fileB64(f)};
+  if(t.startsWith("audio/")) return {name:f.name,mime:t,b64:await fileB64(f)};
+  if(n.endsWith(".docx")){await loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js");const z=await JSZip.loadAsync(f);const x=await z.file("word/document.xml").async("string");
+    return {name:f.name,text:x.replace(/<\/w:p>/g,"\n").replace(/<w:tab\/>/g,"\t").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\n{3,}/g,"\n\n")};}
+  if(/\.(xlsx|xls)$/.test(n)){await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js");const wb=XLSX.read(await f.arrayBuffer());
+    return {name:f.name,text:wb.SheetNames.map(s=>"## Sheet: "+s+"\n"+XLSX.utils.sheet_to_csv(wb.Sheets[s])).join("\n\n").slice(0,200000)};}
+  if(t.startsWith("text/")||/\.(txt|csv|json|md|kml|xml|html|log)$/.test(n)) return {name:f.name,text:(await fileText(f)).slice(0,200000)};
+  throw new Error("Can't read "+f.name+" (try PDF, image, Word, Excel, text or audio)");
+}
+function attParts(a){return a.text!=null?[{text:"[Attached file: "+a.name+"]\n"+a.text}]:[{text:"[Attached file: "+a.name+"]"},{inline_data:{mime_type:a.mime,data:a.b64}}];}
+async function addFiles(list){for(const f of list){try{PENDING.push(await fileToAtt(f));}catch(e){toast(e.message);}}renderPrev();}
+function renderPrev(){const p=$("prev");p.innerHTML=PENDING.map((a,i)=>`<div class="att">${a.thumb?`<img src="${a.thumb}">`:"📄"}<span>${esc(a.name)}</span><b onclick="PENDING.splice(${i},1);renderPrev()">✕</b></div>`).join("");
+  p.style.display=PENDING.length?"flex":"none";$("mic").textContent=(PENDING.length||$("inp").value.trim())?"➤":"🎙";}
+$("file").onchange=e=>{addFiles([...e.target.files]);e.target.value="";};
+$("cam").onchange=e=>{addFiles([...e.target.files]);e.target.value="";};
+function clearImage(){PENDING=[];renderPrev();}
 
 /* ================= voice ================= */
 let LISTENING=false,SPEAKING=false,REC=null;
@@ -537,7 +584,7 @@ async function listenGemini(){
     MISSES=0;
     setState("think"); $("state").textContent="Understanding…";
     const wav=encodeWav(chunks,rate,16000); const b64=await blobB64(wav);
-    try{ const j=await gemini({contents:[{role:"user",parts:[{text:"Transcribe this voice note exactly as spoken (English, Hindi or Assamese; keep the original language, Latin or native script as natural). Output ONLY the words. If there is no speech output: [silence]"},{inline_data:{mime_type:"audio/wav",data:b64}}]}],_think:"minimal"},{timeout:20000});
+    try{ const j=await gemini({contents:[{role:"user",parts:[{text:"Transcribe this voice note exactly as spoken. It may be English, Hindi, Bhojpuri, Maithili, Assamese, Bengali or another Indian language, or a mix; keep the original language and its native script (Devanagari for Hindi/Bhojpuri/Maithili). Output ONLY the words. If there is no speech output: [silence]"},{inline_data:{mime_type:"audio/wav",data:b64}}]}],_think:"minimal"},{timeout:20000});
       const text=partsText(j.candidates?.[0]).replace(/^["“]|["”]$/g,"").trim();
       if(!text||/\[silence\]/i.test(text)){setState("idle");toast("I didn't catch that");return;}
       run(text);
@@ -589,7 +636,9 @@ window.onAndroidSpeechResult=t=>{LISTENING=false;$("inp").value="";if(t)run(t);e
 window.onAndroidSpeechError=c=>{LISTENING=false;setState(BUSY?"think":"idle");toast({7:"I didn't catch that – tap 🎙 and speak",6:"No speech heard",9:"Microphone permission needed",2:"Voice needs internet",3:"Mic audio error","-1":"Mic permission needed","-2":"Speech service unavailable"}[c]||("Voice error "+c));};
 window.onAndroidSpeechStart=()=>setState("listen");window.onAndroidSpeechEnd=()=>{};
 function voices(){return window.speechSynthesis?.getVoices?.()||[];}
-function pickVoice(){const v=voices();return v.find(x=>x.name===CFG.voice)||v.find(x=>/en-GB/i.test(x.lang)&&/male|daniel|george|arthur/i.test(x.name))||v.find(x=>x.lang===CFG.lang)||v.find(x=>/en-GB/.test(x.lang))||v[0];}
+function pickVoice(){const v=voices();const fem=FEMALE_V.includes(voiceName());const L=(LANGS[CFG.replyLang]||LANGS.auto)[1];
+  const g=v.filter(x=>x.lang.replace("_","-").startsWith(L.slice(0,2)));const fv=g.find(x=>(/female|woman|heera|swara|kalpana|veena|zira|samantha|google.*hindi/i.test(x.name))===fem);
+  return v.find(x=>x.name===CFG.voice)||fv||g[0]||v.find(x=>/en-GB/i.test(x.lang)&&/male|daniel|george|arthur/i.test(x.name))||v.find(x=>x.lang===CFG.lang)||v.find(x=>/en-GB/.test(x.lang))||v[0];}
 function clean(t){return t.replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/https?:\/\/\S+/g,"").replace(/[*#`_>|]/g,"").replace(/^[-•]\s*/gm,"").replace(/\s+/g," ").trim();}
 const TTS_MODELS=["gemini-3.8-flash-lite-tts","gemini-3.1-flash-tts-preview","gemini-2.5-flash-preview-tts"];
 let AUDIO=null, TTS_BAD=false;
@@ -597,15 +646,19 @@ function pcmToWav(b64,rate=24000){const pcm=Uint8Array.from(atob(b64),c=>c.charC
   const w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));w(0,"RIFF");v.setUint32(4,36+pcm.length,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
   v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,pcm.length,true);new Uint8Array(buf,44).set(pcm);return new Blob([buf],{type:"audio/wav"});}
 async function geminiTTS(text){
+  const q=LS.get("tts_quota",{});
   for(const m of TTS_MODELS){
+    if((q[m]||0)>Date.now()) continue;
     const ac=new AbortController();const to=setTimeout(()=>ac.abort(),15000);
     try{const r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},
-        body:JSON.stringify({contents:[{parts:[{text}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:CFG.ttsVoice||"Charon"}}}}})});
+        body:JSON.stringify({contents:[{parts:[{text}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voiceName()}}}}})});
+      if(r.status===429){const t=await r.text();const mm=t.match(/retry in (?:(\d+)h)?(?:(\d+)m)?/);q[m]=Date.now()+(mm?((+mm[1]||0)*3600+(+mm[2]||0)*60)*1000:3600e3);LS.set("tts_quota",q);continue;}
       if(!r.ok) continue; const j=await r.json(); const d=j.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData; if(!d) continue;
       if(/wav/i.test(d.mimeType)) return new Blob([Uint8Array.from(atob(d.data),c=>c.charCodeAt(0))],{type:"audio/wav"});
       return pcmToWav(d.data,+(d.mimeType.match(/rate=(\d+)/)||[,24000])[1]);
     }catch(e){}finally{clearTimeout(to);}
   }
+  if(!geminiTTS.warned){geminiTTS.warned=1;toast("Neural voice daily free limit reached – using phone voice");}
   return null;
 }
 async function speak(t,done){
@@ -617,7 +670,6 @@ async function speak(t,done){
     if(!SPEAKING) return;
     if(blob){ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(blob); AUDIO.onended=()=>{SPEAKING=false;setState("idle");done?.();};
         AUDIO.onerror=()=>{browserSpeak(txt,done);}; setState("speak"); await AUDIO.play(); return; }catch(e){} }
-    else TTS_BAD=true;
   }
   browserSpeak(txt,done);
 }
@@ -649,15 +701,17 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Your name</label><input id="sName" value="${esc(CFG.name)}"></div>
     <div class="fld"><label>Address me as</label><input id="sTitle" value="${esc(CFG.title)}"></div>
     <div class="fld"><label>Home city (fallback for weather)</label><input id="sCity" value="${esc(CFG.city)}" placeholder="Guwahati"></div>
-    <div class="fld"><label>JARVIS voice</label><select id="sTts"><option value="gemini" ${CFG.tts==="gemini"?"selected":""}>Gemini neural voice (natural)</option><option value="phone" ${CFG.tts==="phone"?"selected":""}>Phone voice (instant, offline)</option></select>
-      <select id="sTtsV">${["Charon","Fenrir","Orus","Algenib","Iapetus","Rasalgethi","Sadaltager","Puck","Kore"].map(v=>`<option ${v===CFG.ttsVoice?"selected":""}>${v}</option>`).join("")}</select></div>
+    <div class="fld"><label>Assistant mode</label><select id="sMode">${Object.entries(MODES).map(([k,m])=>`<option value="${k}" ${k===CFG.mode?"selected":""}>${m.name} – ${m.female?"female":"male"} voice (${m.voice})</option>`).join("")}</select></div>
+    <div class="fld"><label>Reply language</label><select id="sRL">${Object.entries(LANGS).map(([k,l])=>`<option value="${k}" ${k===CFG.replyLang?"selected":""}>${l[0]}</option>`).join("")}</select></div>
+    <div class="fld"><label>Voice</label><select id="sTts"><option value="gemini" ${CFG.tts==="gemini"?"selected":""}>Gemini neural voice (natural)</option><option value="phone" ${CFG.tts==="phone"?"selected":""}>Phone voice (instant, offline)</option></select>
+      <select id="sTtsV"><option value="">Mode default</option><optgroup label="Female">${FEMALE_V.map(v=>`<option ${v===CFG.voiceOverride?"selected":""}>${v}</option>`).join("")}</optgroup><optgroup label="Male">${MALE_V.map(v=>`<option ${v===CFG.voiceOverride?"selected":""}>${v}</option>`).join("")}</optgroup></select></div>
     <div class="fld"><label>Listening</label><select id="sEars"><option value="gemini" ${CFG.ears==="gemini"?"selected":""}>Gemini ears – understands Hindi/Assamese/English, auto-stops when you pause</option><option value="phone" ${CFG.ears==="phone"?"selected":""}>Phone speech recognition</option></select></div>
-    <div class="fld"><label>Speech language</label><select id="sLang">${["en-IN","en-GB","en-US","hi-IN","as-IN","bn-IN"].map(l=>`<option ${l===CFG.lang?"selected":""}>${l}</option>`).join("")}</select></div>
+    <div class="fld"><label>Speech language</label><select id="sLang">${["en-IN","en-GB","en-US","hi-IN","as-IN","bn-IN","ne-NP","ur-IN","or-IN","pa-IN","gu-IN","mr-IN","ta-IN","te-IN","kn-IN","ml-IN"].map(l=>`<option ${l===CFG.lang?"selected":""}>${l}</option>`).join("")}</select></div>
     <div class="fld"><label>Voice</label><select id="sVoice"><option value="">Auto (British male if available)</option>${voices().map(v=>`<option ${v.name===CFG.voice?"selected":""} value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join("")}</select></div>
     <div class="fld"><label>Speed <span id="rv">${CFG.rate}</span>× · Pitch <span id="pv">${CFG.pitch}</span></label><input id="sRate" type="range" min=".6" max="1.6" step=".05" value="${CFG.rate}"><input id="sPitch" type="range" min=".5" max="1.5" step=".05" value="${CFG.pitch}"></div>
     <div class="fld"><label><input type="checkbox" id="sSpeak" ${CFG.speak?"checked":""}> Speak replies</label><label><input type="checkbox" id="sHands" ${CFG.handsfree?"checked":""}> Conversation mode – after replying, listen again automatically (say “stop” or stay silent to end)</label></div>
     <div class="fld"><label><input type="checkbox" id="sAuto" ${CFG.autoSend?"checked":""}> Auto-send messages after a 5-second cancel countdown</label>
-      ${bridge()?.openAutoSendSettings?`<button class="btn" onclick="AndroidBridge.openAutoSendSettings()">${bridge().isAutoSendEnabled()?"✅ WhatsApp auto-send ON":"Enable WhatsApp auto-send"}</button>`:`<small>WhatsApp/SMS/call auto-send works in the JARVIS Android app.</small>`}</div>
+      ${bridge()?.openAutoSendSettings?`<button class="btn" onclick="AndroidBridge.openAutoSendSettings()">${bridge().isAutoSendInstalled&&!bridge().isAutoSendInstalled()?"Get WhatsApp auto-send add-on":bridge().isAutoSendEnabled()?"✅ WhatsApp auto-send ON":"Enable WhatsApp auto-send"}</button>`:`<small>WhatsApp/SMS/call auto-send works in the JARVIS Android app.</small>`}</div>
     <div class="fld"><label>Email sending (your Gmail, via Google Apps Script) <a href="#" onclick="showMailSetup();return false" style="color:var(--a)">setup steps</a></label>
       <input id="sRelay" value="${esc(CFG.mailRelay)}" placeholder="Web app URL https://script.google.com/macros/s/…/exec"><input id="sRelayTok" type="password" value="${esc(CFG.mailToken)}" placeholder="Secret word (same as in the script)"></div>
     <div class="fld"><label>Daily briefing time (blank = off)</label><input id="sBrief" type="time" value="${esc(CFG.briefing)}"></div>
@@ -733,11 +787,11 @@ function showMailSetup(){const i=$("shIn");i.innerHTML=`<h3>EMAIL SENDING SETUP 
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.ttsVoice=$("sTtsV").value;CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
-function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.ttsVoice=$("sTtsV").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak("At your service, "+($("sTitle").value||"Sir")+". All systems online.");}
+function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
-function clearChat(){HIST=[];save();$("log").innerHTML="";closeSheet();greet();}
+function clearChat(){HIST=[];FILECTX=[];save();$("log").innerHTML="";closeSheet();greet();}
 function exportData(){const blob=new Blob([JSON.stringify({MEM,REM,TASK,CON,CFG:{...CFG,key:""}},null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-backup.json";a.click();}
 function importData(f){if(!f)return;f.text().then(t=>{const d=JSON.parse(t);MEM=d.MEM||MEM;REM=d.REM||REM;TASK=d.TASK||TASK;CON=d.CON||CON;if(d.CFG)CFG=Object.assign(CFG,d.CFG,{key:CFG.key});save();toast("Imported");closeSheet();}).catch(()=>toast("Import failed"));}
 
@@ -755,7 +809,8 @@ function draw(){ph+=0.016;const W=300,C=150;cx.clearRect(0,0,W,W);
 draw();
 
 /* ================= boot ================= */
-function greet(){const h=new Date().getHours();const g=h<12?"Good morning":h<17?"Good afternoon":"Good evening";
+function applyMode(){ $("mname").textContent=mode().name; document.title=mode().name+" – Agent"; }
+function greet(){applyMode();const h=new Date().getHours();const g=h<12?"Good morning":h<17?"Good afternoon":"Good evening";
   addMsg("j",`${g}, ${CFG.title}. ${CFG.key?"All systems online. What shall we tackle?":"Add your Gemini API key in ⚙️ Settings and I'm ready."}`);}
 HIST.slice(-12).forEach(h=>addMsg(h.r,h.t)); if(HIST.length) document.body.classList.add("chatting"); greet();
 REM.filter(r=>!r.done&&r.when>Date.now()).forEach(schedNative);
