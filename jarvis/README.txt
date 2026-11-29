@@ -46,3 +46,10 @@ v3 CHANGES (tested with a live Gemini key, 29 Nov 2026)
 - Natural JARVIS voice (Gemini neural TTS, voice "Charon"; change in Settings), phone voice as backup.
 - Gemini ears: tap 🎙, speak, it stops when you pause and understands English/Hindi/Assamese.
 - Test key now measures every model and keeps the fastest working ones.
+
+v4 – JARVIS ANDROID APP (JARVIS.apk, package com.jarvis.agent)
+- Sends by itself: WhatsApp (presses Send for you), SMS, phone calls, email – after a 5-second cancel countdown.
+- Finds people in your phone contacts by name ("WhatsApp Rahul I'm on the way").
+- Conversation mode: tap 🎙 once and keep talking; it listens again after every reply. Say "stop" or stay quiet to end.
+SETUP: install JARVIS.apk (allow "install unknown apps"), open it, allow mic/contacts/SMS/phone/location,
+⚙️ Settings > "Enable WhatsApp auto-send" > JARVIS Auto-Send > ON. For email: ⚙️ > Email sending > setup steps.

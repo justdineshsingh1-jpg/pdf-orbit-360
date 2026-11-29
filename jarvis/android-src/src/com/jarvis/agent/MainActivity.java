@@ -1,0 +1,437 @@
+package com.jarvis.agent;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.telephony.SmsManager;
+import android.text.TextUtils;
+import android.view.WindowManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    static final String APP_URL = "https://justdineshsingh1-jpg.github.io/pdf-orbit-360/jarvis/";
+    static final String APP_HOST = "justdineshsingh1-jpg.github.io";
+    private static final int REQ_PERMS = 1001, REQ_FILE = 1002;
+    static MainActivity instance;
+
+    private WebView webView;
+    private SpeechRecognizer speechRecognizer;
+    private ValueCallback<Uri[]> filePathCallback;
+    private PermissionRequest pendingWebPermission;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        instance = this;
+        getWindow().setStatusBarColor(Color.BLACK);
+        getWindow().setNavigationBarColor(Color.BLACK);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.BLACK);
+        setContentView(webView);
+
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setGeolocationEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + " JarvisAgentApp/3");
+
+        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (url == null) return false;
+                Uri u = Uri.parse(url);
+                if ("https".equals(u.getScheme()) && APP_HOST.equals(u.getHost()) && u.getPath() != null && u.getPath().startsWith("/pdf-orbit-360/jarvis")) return false;
+                openExternal(url);
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
+                if (failingUrl == null || !failingUrl.startsWith(APP_URL)) return;
+                String html = "<html><body style='background:#000;color:#e4e4e7;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px'>"
+                        + "<h2 style='color:#38bdf8'>J.A.R.V.I.S. is offline</h2><p style='color:#a1a1aa'>Check your internet connection.</p>"
+                        + "<button onclick=\"location.href='" + APP_URL + "'\" style='margin-top:16px;padding:12px 24px;border-radius:999px;border:none;background:#38bdf8;color:#000;font-weight:bold'>Retry</button></body></html>";
+                view.loadDataWithBaseURL(APP_URL, html, "text/html", "utf-8", null);
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean ours = request.getOrigin() != null && APP_HOST.equals(request.getOrigin().getHost());
+                    if (!ours) { request.deny(); return; }
+                    if (hasPerm(Manifest.permission.RECORD_AUDIO)) request.grant(request.getResources());
+                    else { pendingWebPermission = request; askPerms(); }
+                });
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                boolean ours = origin != null && origin.contains(APP_HOST);
+                callback.invoke(origin, ours && hasPerm(Manifest.permission.ACCESS_FINE_LOCATION), false);
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = cb;
+                try { startActivityForResult(params.createIntent(), REQ_FILE); }
+                catch (Exception e) { filePathCallback = null; return false; }
+                return true;
+            }
+        });
+
+        askPerms();
+        webView.loadUrl(APP_URL);
+    }
+
+    boolean hasPerm(String p) {
+        return Build.VERSION.SDK_INT < 23 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    void askPerms() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        String[] all = {Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.READ_CONTACTS,
+                Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE, "android.permission.POST_NOTIFICATIONS"};
+        ArrayList<String> need = new ArrayList<>();
+        for (String p : all) {
+            if (p.equals("android.permission.POST_NOTIFICATIONS") && Build.VERSION.SDK_INT < 33) continue;
+            if (!hasPerm(p)) need.add(p);
+        }
+        if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), REQ_PERMS);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (pendingWebPermission != null) {
+            if (hasPerm(Manifest.permission.RECORD_AUDIO)) pendingWebPermission.grant(pendingWebPermission.getResources());
+            else pendingWebPermission.deny();
+            pendingWebPermission = null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE && filePathCallback != null) {
+            filePathCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            filePathCallback = null;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        callJs("window.onAppResume && window.onAppResume()");
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) webView.goBack(); else super.onBackPressed();
+    }
+
+    void callJs(final String script) {
+        runOnUiThread(() -> { if (webView != null) webView.evaluateJavascript(script, null); });
+    }
+
+    void openExternal(String url) {
+        try {
+            Intent i = url.startsWith("intent:") ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "No app can open this", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    static String digits(String phone) {
+        String p = phone == null ? "" : phone.replaceAll("[^0-9+]", "");
+        if (p.startsWith("+")) return p.substring(1);
+        if (p.startsWith("00")) return p.substring(2);
+        if (p.length() == 10) return "91" + p;                 // Indian mobile without country code
+        if (p.length() == 11 && p.startsWith("0")) return "91" + p.substring(1);
+        return p;
+    }
+
+    boolean accessibilityOn() {
+        String enabled = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (enabled == null) return false;
+        ComponentName me = new ComponentName(this, AutoSendService.class);
+        return enabled.contains(me.flattenToString()) || enabled.contains(me.flattenToShortString());
+    }
+
+    private void initSpeechRecognizer() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            public void onReadyForSpeech(Bundle b) { callJs("window.onAndroidSpeechStart&&window.onAndroidSpeechStart()"); }
+            public void onBeginningOfSpeech() {}
+            public void onRmsChanged(float r) {}
+            public void onBufferReceived(byte[] b) {}
+            public void onEndOfSpeech() { callJs("window.onAndroidSpeechEnd&&window.onAndroidSpeechEnd()"); }
+            public void onError(int e) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(" + e + ")"); }
+            public void onResults(Bundle r) {
+                ArrayList<String> m = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (m != null && !m.isEmpty()) callJs("window.onAndroidSpeechResult&&window.onAndroidSpeechResult(" + JSONObject.quote(m.get(0)) + ")");
+                else callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(7)");
+            }
+            public void onPartialResults(Bundle r) {
+                ArrayList<String> m = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (m != null && !m.isEmpty()) callJs("window.onAndroidSpeechPartial&&window.onAndroidSpeechPartial(" + JSONObject.quote(m.get(0)) + ")");
+            }
+            public void onEvent(int t, Bundle b) {}
+        });
+    }
+
+    /** Called by AutoSendService after it pressed (or failed to press) Send. */
+    static void reportAutoSend(final String json) {
+        MainActivity a = instance;
+        if (a == null) return;
+        a.callJs("window.onAutoSendResult&&window.onAutoSendResult(" + JSONObject.quote(json) + ")");
+    }
+
+    public class AndroidBridge {
+        @JavascriptInterface public String platform() { return "jarvis-apk-3"; }
+        @JavascriptInterface public boolean hasMicPermission() { return hasPerm(Manifest.permission.RECORD_AUDIO); }
+        @JavascriptInterface public void requestMicPermission() { runOnUiThread(MainActivity.this::askPerms); }
+        @JavascriptInterface public boolean isAutoSendEnabled() { return accessibilityOn(); }
+
+        @JavascriptInterface public void openAutoSendSettings() {
+            runOnUiThread(() -> {
+                Toast.makeText(MainActivity.this, "Find \"JARVIS Auto-Send\" → turn it ON", Toast.LENGTH_LONG).show();
+                Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            });
+        }
+
+        @JavascriptInterface
+        public String getDeviceStatusJson() {
+            try {
+                JSONObject o = new JSONObject();
+                BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
+                if (bm != null) {
+                    o.put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + "%");
+                    if (Build.VERSION.SDK_INT >= 23) o.put("charging", bm.isCharging());
+                }
+                o.put("autoSendEnabled", accessibilityOn());
+                o.put("micGranted", hasPerm(Manifest.permission.RECORD_AUDIO));
+                o.put("smsGranted", hasPerm(Manifest.permission.SEND_SMS));
+                o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+                o.put("android", Build.VERSION.RELEASE);
+                return o.toString();
+            } catch (Exception e) { return "{}"; }
+        }
+
+        /** Opens the WhatsApp chat with the text filled in and lets AutoSendService press Send. */
+        @JavascriptInterface
+        public String sendWhatsApp(String phone, String message, boolean auto) {
+            try {
+                String p = digits(phone);
+                String pkg = null;
+                PackageManager pm = getPackageManager();
+                for (String cand : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+                    try { pm.getPackageInfo(cand, 0); pkg = cand; break; } catch (Exception ignored) {}
+                }
+                if (pkg == null) return "{\"ok\":false,\"error\":\"WhatsApp is not installed\"}";
+                boolean canAuto = auto && accessibilityOn();
+                if (canAuto) AutoSendService.arm(pkg, message);
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=" + p + "&text=" + Uri.encode(message == null ? "" : message)));
+                i.setPackage(pkg);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return canAuto ? "{\"ok\":true,\"mode\":\"auto\"}" : "{\"ok\":true,\"mode\":\"manual\",\"needsAccessibility\":" + (auto && !accessibilityOn()) + "}";
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean openWhatsApp(String phone, String message) {
+            try { return new JSONObject(sendWhatsApp(phone, message, false)).optBoolean("ok"); } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public String sendSms(String phone, String message) {
+            try {
+                if (!hasPerm(Manifest.permission.SEND_SMS)) { runOnUiThread(MainActivity.this::askPerms); return "{\"ok\":false,\"error\":\"SMS permission not granted\"}"; }
+                SmsManager sm = Build.VERSION.SDK_INT >= 31 ? getSystemService(SmsManager.class) : SmsManager.getDefault();
+                ArrayList<String> parts = sm.divideMessage(message == null ? "" : message);
+                String to = phone.replaceAll("[^0-9+]", "");
+                if (parts.size() > 1) sm.sendMultipartTextMessage(to, null, parts, null, null);
+                else sm.sendTextMessage(to, null, message, null, null);
+                return "{\"ok\":true}";
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        @JavascriptInterface
+        public String callNow(String phone) {
+            try {
+                String to = phone.replaceAll("[^0-9+]", "");
+                boolean direct = hasPerm(Manifest.permission.CALL_PHONE);
+                Intent i = new Intent(direct ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse("tel:" + to));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return "{\"ok\":true,\"direct\":" + direct + "}";
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        /** Searches the phone's contacts by name: [{name, phones[], emails[]}] */
+        @JavascriptInterface
+        public String findContacts(String query) {
+            JSONArray out = new JSONArray();
+            if (!hasPerm(Manifest.permission.READ_CONTACTS) || TextUtils.isEmpty(query)) return out.toString();
+            try (Cursor c = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", new String[]{"%" + query + "%"}, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)) {
+                JSONObject cur = null; String curId = "";
+                while (c != null && c.moveToNext() && out.length() < 8) {
+                    String id = c.getString(0);
+                    if (cur == null || !id.equals(curId)) {
+                        cur = new JSONObject(); cur.put("name", c.getString(1)); cur.put("phones", new JSONArray()); cur.put("emails", new JSONArray());
+                        out.put(cur); curId = id;
+                        try (Cursor e = getContentResolver().query(ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                                new String[]{ContactsContract.CommonDataKinds.Email.ADDRESS}, ContactsContract.CommonDataKinds.Email.CONTACT_ID + "=?", new String[]{id}, null)) {
+                            while (e != null && e.moveToNext()) cur.getJSONArray("emails").put(e.getString(0));
+                        }
+                    }
+                    String num = c.getString(2).replaceAll("\\s", "");
+                    JSONArray ph = cur.getJSONArray("phones");
+                    boolean dup = false;
+                    for (int k = 0; k < ph.length(); k++) if (ph.getString(k).equals(num)) dup = true;
+                    if (!dup) ph.put(num);
+                }
+            } catch (Exception ignored) {}
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public boolean openEmail(String to, String subject, String body) {
+            try {
+                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(to == null ? "" : to)));
+                if (!TextUtils.isEmpty(subject)) i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                if (!TextUtils.isEmpty(body)) i.putExtra(Intent.EXTRA_TEXT, body);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public boolean openApp(String appName) {
+            String app = appName == null ? "" : appName.toLowerCase(Locale.ROOT).trim();
+            try {
+                if (app.contains("camera")) { startActivity(new Intent("android.media.action.STILL_IMAGE_CAMERA").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; }
+                if (app.contains("setting")) { startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; }
+                PackageManager pm = getPackageManager();
+                Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
+                    String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT);
+                    if (label.equals(app) || label.contains(app) || ri.activityInfo.packageName.toLowerCase(Locale.ROOT).contains(app.replace(" ", ""))) {
+                        Intent li = pm.getLaunchIntentForPackage(ri.activityInfo.packageName);
+                        if (li != null) { li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(li); return true; }
+                    }
+                }
+            } catch (Exception ignored) {}
+            return false;
+        }
+
+        @JavascriptInterface
+        public boolean openUrl(String url) {
+            if (TextUtils.isEmpty(url)) return false;
+            runOnUiThread(() -> openExternal(url.trim()));
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean scheduleReminder(String id, String title, long at) {
+            try {
+                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                Intent i = new Intent(MainActivity.this, ReminderReceiver.class);
+                i.putExtra("title", title);
+                int code = id != null ? id.hashCode() : (int) (at & 0xffff);
+                i.putExtra("notifId", code);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, code, i, flags);
+                if (Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); else am.set(AlarmManager.RTC_WAKEUP, at, pi);
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface public void startListening() { startListeningWithLang(Locale.getDefault().toString()); }
+
+        @JavascriptInterface
+        public void startListeningWithLang(final String lang) {
+            runOnUiThread(() -> {
+                if (!hasPerm(Manifest.permission.RECORD_AUDIO)) { askPerms(); return; }
+                if (speechRecognizer == null) initSpeechRecognizer();
+                if (speechRecognizer == null) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(-1)"); return; }
+                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, TextUtils.isEmpty(lang) ? Locale.getDefault().toString() : lang);
+                i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                try { speechRecognizer.cancel(); speechRecognizer.startListening(i); }
+                catch (Exception e) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(-2)"); }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopListening() {
+            runOnUiThread(() -> { if (speechRecognizer != null) try { speechRecognizer.stopListening(); } catch (Exception ignored) {} });
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (speechRecognizer != null) speechRecognizer.destroy();
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+}

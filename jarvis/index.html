@@ -83,9 +83,10 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 /* ================= storage ================= */
 const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{const v=localStorage.getItem("jv_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>localStorage.setItem("jv_"+k,JSON.stringify(v))};
-const DEF={key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:false,models:"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest, gemini-3.8-flash",tts:"gemini",ttsVoice:"Charon",ears:"gemini",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
+const DEF={key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:true,autoSend:true,mailRelay:"",mailToken:"",models:"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest, gemini-3.8-flash",tts:"gemini",ttsVoice:"Charon",ears:"gemini",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
 let CFG=Object.assign({},DEF,LS.get("cfg",{}));
 if(/2\.5-flash|gemini-flash-latest,/.test(CFG.models)&&!LS.get("models_tested",0)) CFG.models=DEF.models; // v3 migration
+if(!LS.get("v4_defaults",0)){CFG.handsfree=true;CFG.autoSend=true;LS.set("v4_defaults",1);}
 let MEM=LS.get("mem",[]), REM=LS.get("rem",[]), TASK=LS.get("task",[]), CON=LS.get("con",[]), HIST=LS.get("hist",[]);
 const save=()=>{LS.set("cfg",CFG);LS.set("mem",MEM);LS.set("rem",REM);LS.set("task",TASK);LS.set("con",CON);LS.set("hist",HIST.slice(-40));};
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -171,7 +172,7 @@ const TOOLS=[
  T("complete_task","Mark a to-do done by id.",{id:S("task id")},["id"]),
  T("save_contact","Save or update a contact.",{name:S("name"),phone:S("phone with country code e.g. +9198xxxxxxx"),email:S("email")},["name"]),
  T("find_contact","Look up a saved contact by name.",{name:S("name or part")},["name"]),
- T("prepare_action","Prepare an outgoing action for the user's approval: WhatsApp message, SMS, phone call or email. NEVER claim it was sent; the user taps Send on the card. Look up the contact first.",
+ T("prepare_action","Send a WhatsApp message, SMS or email, or place a phone call, for the user. Pass to_name (and to if you know the number/email); the app looks up phone contacts itself. When auto-send is on it goes out automatically after a 5-second cancel countdown. If the result says the contact is ambiguous or missing, ask the user. Write the message in the user's voice (first person), ready to send.",
    {kind:S("whatsapp|sms|call|email"),to_name:S("recipient name"),to:S("phone number or email address"),subject:S("email subject"),body:S("message text")},["kind"]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
@@ -181,7 +182,7 @@ const TOOLS=[
 const SYS=()=>`You are J.A.R.V.I.S., the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
 Personality: calm, precise, quietly witty British butler; concise. Answer first, take a side, be specific.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
-Outgoing messages/calls/emails ALWAYS go through prepare_action (user approves). Save important new facts about the user with remember (quietly).
+Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
 Replies are spoken aloud: keep them under 90 words unless the user asks for detail; use short markdown (bold, bullet lists) only when it helps; no tables. Reply in the user's language (English, Hindi or Assamese as they use).
 Now: ${nowStr()} (${tz}). ${CFG.city?"Home city: "+CFG.city+".":""}
 Known about the user:
@@ -260,8 +261,19 @@ const H={
  complete_task({id}){const t=TASK.find(x=>x.id===id);if(!t)return {error:"not found"};t.done=true;save();return {ok:true};},
  save_contact({name,phone,email}){let c=CON.find(x=>x.name.toLowerCase()===String(name).toLowerCase());if(!c){c={id:uid(),name};CON.push(c);}
    if(phone)c.phone=phone;if(email)c.email=email;save();step("👤 Contact saved: "+name);return {ok:true,contact:c};},
- find_contact({name}){const q=String(name).toLowerCase();const r=CON.filter(c=>c.name.toLowerCase().includes(q));return r.length?{contacts:r}:{error:"No saved contact; ask the user for the number/email (then save_contact)."};},
- prepare_action(a){approvalCard(a);step("📨 Awaiting your approval");return {status:"Shown to user as an approval card. Not sent yet. Tell the user to tap Send."};},
+ find_contact({name}){const r=lookupContacts(name);return r.length?{contacts:r}:{error:"No contact named "+name+" in JARVIS or the phone. Ask the user for the number/email."};},
+ prepare_action(a){
+   const kind=String(a.kind||"").toLowerCase(); let to=(a.to||"").trim();
+   if(!["whatsapp","sms","call","email"].includes(kind)) return {error:"kind must be whatsapp, sms, call or email"};
+   if(!to&&a.to_name){ const m=lookupContacts(a.to_name).map(c=>({name:c.name,value:kind==="email"?(c.emails||[c.email]).filter(Boolean)[0]:(c.phones||[c.phone]).filter(Boolean)[0]})).filter(x=>x.value);
+     const uniq=[...new Map(m.map(x=>[x.value.replace(/[^\d@a-z.]/gi,"").slice(-10),x])).values()];
+     if(uniq.length>1) return {error:"ambiguous",matches:uniq.slice(0,5),ask:"Ask the user which one."};
+     if(uniq.length===1){to=uniq[0].value;a.to_name=uniq[0].name;} }
+   if(!to) return {error:"No "+(kind==="email"?"email address":"number")+" found for "+(a.to_name||"recipient")+". Ask the user for it."};
+   if(kind==="email"&&!/@/.test(to)) return {error:"Not an email address: "+to};
+   a.to=to; const auto=CFG.autoSend&&canAuto(kind);
+   approvalCard(a,auto); step(auto?"📨 Sending to "+(a.to_name||to)+" in 5 s":"📨 Ready – tap Send");
+   return auto?{status:"Will be sent automatically in 5 seconds unless the user taps Cancel.",to,to_name:a.to_name||""}:{status:"Card shown; the user must tap Send ("+autoWhyNot(kind)+").",to};},
  open_app({app}){step("📱 Opening "+app);const b=bridge();let ok=false;if(b&&b.openApp){try{ok=b.openApp(app);}catch(e){}}
    if(!ok){const map={youtube:"https://youtube.com",maps:"https://maps.google.com",gmail:"https://mail.google.com",whatsapp:"https://web.whatsapp.com",spotify:"https://open.spotify.com"};
      const k=Object.keys(map).find(k=>String(app).toLowerCase().includes(k));if(k){openURL(map[k]);ok=true;}}
@@ -315,7 +327,9 @@ async function run(text,{silent=false}={}){
   if(!curSteps.children.length) curSteps.remove();
   if(final&&final!=="(stopped)"&&!final.startsWith("⚠️")) {HIST.push({r:"u",t:text},{r:"j",t:final}); save();}
   scroll(); BUSY=false; ABORT=null;
-  if(CFG.speak&&final&&!final.startsWith("⚠️")) speak(final,()=>{ if(CFG.handsfree) listen(); }); else setState("idle");
+  const again=()=>{ if(CFG.handsfree&&CONVO&&!document.hidden) setTimeout(()=>{ if(!BUSY&&!LISTENING&&!SPEAKING) listen(); },350); };
+  if(/^(stop|bye|goodbye|thank you|thanks|that's all|ok bye|cancel)\b/i.test(text.trim())) CONVO=false;
+  if(CFG.speak&&final&&!final.startsWith("⚠️")) speak(final,again); else {setState("idle"); again();}
 }
 async function runCloud(text,img){
   const userParts=[{text}]; if(img) userParts.push({inline_data:{mime_type:img.mime,data:img.b64}});
@@ -408,29 +422,58 @@ async function runLocal(text,img){
 function step(t){if(!curSteps)return;doneStep();const d=document.createElement("div");d.className="st run";d.textContent=t;curSteps.appendChild(d);scroll();}
 function doneStep(){curSteps?.querySelectorAll(".st.run").forEach(e=>e.classList.remove("run"));}
 
+/* ================= contacts + auto-send ================= */
+function lookupContacts(name){const q=String(name||"").toLowerCase().trim();if(!q)return [];
+  const mine=CON.filter(c=>c.name.toLowerCase().includes(q)).map(c=>({name:c.name,phones:c.phone?[c.phone]:[],emails:c.email?[c.email]:[],source:"jarvis"}));
+  let phone=[];try{const b=bridge();if(b?.findContacts)phone=JSON.parse(b.findContacts(name)||"[]").map(c=>({...c,source:"phone"}));}catch(e){}
+  return [...mine,...phone].slice(0,8);}
+function canAuto(kind){const b=bridge();
+  if(kind==="email") return !!CFG.mailRelay;
+  if(kind==="whatsapp") return !!(b?.sendWhatsApp);
+  if(kind==="sms") return !!(b?.sendSms);
+  if(kind==="call") return !!(b?.callNow);
+  return false;}
+function autoWhyNot(kind){if(!CFG.autoSend)return "auto-send is off in Settings";if(kind==="email")return "email sending not set up in Settings";return "auto-send needs the JARVIS Android app";}
+window.onAutoSendResult=s=>{try{const r=JSON.parse(s);addMsg("j",r.ok?"✅ WhatsApp message sent.":"⚠️ WhatsApp: "+(r.error||"not sent"));if(CFG.speak)speak(r.ok?"Message sent, "+CFG.title+".":"The WhatsApp message didn't go through.");}catch(e){}};
+window.onAppResume=()=>{tick();};
+async function sendEmailRelay(to,subject,body){
+  const r=await fetch(CFG.mailRelay,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({token:CFG.mailToken,to,subject,body,fromName:CFG.name||""})});
+  const t=await r.text();let j={};try{j=JSON.parse(t);}catch(e){throw new Error("Relay reply not JSON – check the deployment is 'Anyone' access");}
+  if(!j.ok) throw new Error(j.error||"relay error");return true;}
+
 /* ================= approval cards ================= */
-function approvalCard(a){
-  const kind=String(a.kind||"").toLowerCase(); let to=a.to||"";
-  if(!to&&a.to_name){const c=CON.find(c=>c.name.toLowerCase().includes(String(a.to_name).toLowerCase()));if(c)to=kind==="email"?(c.email||""):(c.phone||"");}
+function approvalCard(a,auto){
+  const kind=String(a.kind||"").toLowerCase(); const to=a.to||"";
   const icon={whatsapp:"🟢 WhatsApp",sms:"💬 SMS",call:"📞 Call",email:"✉️ Email"}[kind]||kind;
   const c=document.createElement("div");c.className="card";
-  c.innerHTML=`<h4>${icon} · needs your OK</h4><div class="f">To: <input class="to" value="${esc(to)}" placeholder="number / email" style="background:#0005;border:1px solid var(--ln);color:var(--tx);border-radius:6px;padding:3px 6px;width:70%"> ${a.to_name?"("+esc(a.to_name)+")":""}</div>
-   ${kind==="email"?`<div class="f">Subject: <b>${esc(a.subject||"")}</b></div>`:""}
+  c.innerHTML=`<h4>${icon} → ${esc(a.to_name||to)}</h4><div class="f">To: <input class="to" value="${esc(to)}" style="background:#0005;border:1px solid var(--ln);color:var(--tx);border-radius:6px;padding:3px 6px;width:70%"></div>
+   ${kind==="email"?`<div class="f">Subject: <input class="sub" value="${esc(a.subject||"")}" style="background:#0005;border:1px solid var(--ln);color:var(--tx);border-radius:6px;padding:3px 6px;width:70%"></div>`:""}
    ${kind!=="call"?`<textarea class="b" style="width:100%;background:#0003;border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:6px;min-height:60px">${esc(a.body||"")}</textarea>`:""}
-   <div class="row"><button class="btn pri">${kind==="call"?"Call":"Send"}</button><button class="btn">Copy</button><button class="btn dng">Cancel</button></div>`;
-  const [go,cp,no]=c.querySelectorAll("button");
-  go.onclick=()=>{const t=c.querySelector(".to").value.trim(),body=c.querySelector(".b")?.value||"";execAction(kind,t,a.subject||"",body);go.textContent="Opened ✓";go.disabled=true;
-    if(a.to_name&&t&&!CON.find(x=>x.name.toLowerCase()===String(a.to_name).toLowerCase())) H.save_contact(kind==="email"?{name:a.to_name,email:t}:{name:a.to_name,phone:t});};
-  cp.onclick=()=>{navigator.clipboard?.writeText(c.querySelector(".b")?.value||"");toast("Copied");};
-  no.onclick=()=>c.remove();
+   <div class="row"><button class="btn pri">${kind==="call"?"Call now":"Send now"}</button><button class="btn dng">Cancel</button><span class="cd f" style="align-self:center"></span></div>`;
+  const [go,no]=c.querySelectorAll("button"), cd=c.querySelector(".cd"); let timer=null,left=5;
+  const fire=async()=>{clearInterval(timer);cd.textContent="";go.disabled=true;no.disabled=true;go.textContent=kind==="call"?"Calling…":"Sending…";
+    const t=c.querySelector(".to").value.trim(),body=c.querySelector(".b")?.value||"",sub=c.querySelector(".sub")?.value||a.subject||"";
+    try{const res=await execAction(kind,t,sub,body,true);go.textContent=res||"Done ✓";}catch(e){go.textContent="Failed";go.disabled=false;addMsg("j","⚠️ "+kind+" failed: "+e.message);}
+    if(a.to_name&&t&&!CON.find(x=>x.name.toLowerCase()===String(a.to_name).toLowerCase())&&!lookupContacts(a.to_name).length) H.save_contact(kind==="email"?{name:a.to_name,email:t}:{name:a.to_name,phone:t});};
+  go.onclick=fire;
+  no.onclick=()=>{clearInterval(timer);c.querySelector(".row").innerHTML='<span class="f">Cancelled.</span>';};
+  c.querySelectorAll("input,textarea").forEach(el=>el.addEventListener("focus",()=>{if(timer){clearInterval(timer);timer=null;cd.textContent="Paused – tap Send now";}}));
+  if(auto){cd.textContent="Sending in 5…";timer=setInterval(()=>{left--;if(left<=0)fire();else cd.textContent="Sending in "+left+"…";},1000);}
   $("log").appendChild(c);scroll();
 }
-function execAction(kind,to,subject,body){
+async function execAction(kind,to,subject,body,auto){
   const b=bridge(),ph=to.replace(/[^\d+]/g,""),enc=encodeURIComponent;
-  if(kind==="whatsapp"){ if(b?.openWhatsApp&&b.openWhatsApp(ph,body))return; openURL("https://wa.me/"+ph.replace("+","")+"?text="+enc(body)); }
-  else if(kind==="email"){ if(b?.openEmail&&b.openEmail(to,subject,body))return; location.href="mailto:"+enc(to)+"?subject="+enc(subject)+"&body="+enc(body); }
-  else if(kind==="sms"){ const u="sms:"+ph+"?body="+enc(body); if(b?.openUrl&&b.openUrl(u))return; location.href=u; }
-  else if(kind==="call"){ const u="tel:"+ph; if(b?.openUrl&&b.openUrl(u))return; location.href=u; }
+  if(kind==="whatsapp"){
+    if(b?.sendWhatsApp){const r=JSON.parse(b.sendWhatsApp(ph,body,!!(auto&&CFG.autoSend)));if(!r.ok)throw new Error(r.error);
+      if(r.needsAccessibility){addMsg("j","To send WhatsApp hands-free, turn on **JARVIS Auto-Send** once: ⚙️ Settings → Enable WhatsApp auto-send.");return "Opened – tap Send";}
+      return r.mode==="auto"?"Sending…":"Opened ✓";}
+    openURL("https://wa.me/"+ph.replace("+","")+"?text="+enc(body)); return "Opened – tap Send in WhatsApp";}
+  if(kind==="sms"){ if(b?.sendSms){const r=JSON.parse(b.sendSms(ph,body));if(!r.ok)throw new Error(r.error);return "Sent ✓";} location.href="sms:"+ph+"?body="+enc(body); return "Opened";}
+  if(kind==="call"){ if(b?.callNow){const r=JSON.parse(b.callNow(ph));if(!r.ok)throw new Error(r.error);return "Calling ✓";} location.href="tel:"+ph; return "Opened";}
+  if(kind==="email"){
+    if(CFG.mailRelay){await sendEmailRelay(to,subject,body);addMsg("j","✅ Email sent to "+esc(to)+".");return "Sent ✓";}
+    if(b?.openEmail&&b.openEmail(to,subject,body))return "Opened";
+    location.href="mailto:"+enc(to)+"?subject="+enc(subject)+"&body="+enc(body);return "Opened";}
 }
 function openURL(u){const b=bridge();if(b?.openUrl){try{if(b.openUrl(u))return;}catch(e){}}window.open(u,"_blank","noopener");}
 
@@ -471,8 +514,8 @@ $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("
 
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
 $("inp").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(120,e.target.scrollHeight)+"px";$("mic").textContent=e.target.value.trim()||PENDING_IMG?"➤":"🎙";});
-$("mic").onclick=()=>{ if($("inp").value.trim()||PENDING_IMG) return send(); if(LISTENING) return stopListen(); if(SPEAKING&&!BUSY){stopSpeak();} if(BUSY){stopAll();toast("Stopped");return;} unlockAudio(); listen(); };
-function send(){const t=$("inp").value.trim()||(PENDING_IMG?"What do you see? Help me with this.":"");if(!t)return;$("inp").value="";$("inp").style.height="auto";$("mic").textContent="🎙";unlockAudio();run(t);}
+$("mic").onclick=()=>{ if($("inp").value.trim()||PENDING_IMG) return send(); if(LISTENING) return stopListen(); if(SPEAKING&&!BUSY){stopSpeak();} if(BUSY){stopAll();toast("Stopped");return;} unlockAudio(); CONVO=true; MISSES=0; listen(); };
+function send(){CONVO=false;const t=$("inp").value.trim()||(PENDING_IMG?"What do you see? Help me with this.":"");if(!t)return;$("inp").value="";$("inp").style.height="auto";$("mic").textContent="🎙";unlockAudio();run(t);}
 $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Image();const rd=new FileReader();
   rd.onload=()=>{img.onload=()=>{const k=Math.min(1,1280/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
     const url=c.toDataURL("image/jpeg",0.85);PENDING_IMG={mime:"image/jpeg",b64:url.split(",")[1]};$("prevImg").src=url;$("prev").style.display="block";$("mic").textContent="➤";};img.src=rd.result;};rd.readAsDataURL(f);e.target.value="";};
@@ -481,7 +524,7 @@ function clearImage(){PENDING_IMG=null;$("prev").style.display="none";}
 /* ================= voice ================= */
 let LISTENING=false,SPEAKING=false,REC=null;
 function setState(s){STATE=s;$("state").textContent={idle:"Standing by",listen:"Listening…",think:"Thinking…",speak:"Speaking"}[s]||s;$("mic").classList.toggle("on",s==="listen");}
-let EARS=null;
+let EARS=null, CONVO=false, MISSES=0;
 async function listenGemini(){
   if(!navigator.mediaDevices?.getUserMedia){toast("Mic not available in this app view");return false;}
   let stream; try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}
@@ -490,7 +533,8 @@ async function listenGemini(){
   const proc=ctx.createScriptProcessor(4096,1,1); const chunks=[]; let voiced=false,lastVoice=Date.now(),t0=Date.now();
   LISTENING=true; setState("listen"); $("state").textContent="Listening… speak now";
   const finish=async(send)=>{ if(!EARS)return; EARS=null; proc.disconnect(); src.disconnect(); stream.getTracks().forEach(t=>t.stop()); const rate=ctx.sampleRate; ctx.close();
-    LISTENING=false; if(!send||!voiced){setState("idle");if(send)toast("I didn't hear anything");return;}
+    LISTENING=false; if(!send||!voiced){setState("idle"); if(send){ if(CONVO&&++MISSES<2){ setTimeout(()=>{if(CONVO&&!BUSY)listen();},300); } else { CONVO=false; toast("Conversation paused – tap 🎙 to talk"); } } return;}
+    MISSES=0;
     setState("think"); $("state").textContent="Understanding…";
     const wav=encodeWav(chunks,rate,16000); const b64=await blobB64(wav);
     try{ const j=await gemini({contents:[{role:"user",parts:[{text:"Transcribe this voice note exactly as spoken (English, Hindi or Assamese; keep the original language, Latin or native script as natural). Output ONLY the words. If there is no speech output: [silence]"},{inline_data:{mime_type:"audio/wav",data:b64}}]}],_think:"minimal"},{timeout:20000});
@@ -520,7 +564,7 @@ function blobB64(b){return new Promise(r=>{const f=new FileReader();f.onload=()=
 function listen(){
   stopSpeak(); const b=bridge();
   if(EARS){EARS.stop();return;}
-  if(CFG.ears==="gemini"&&CFG.key&&navigator.onLine&&!b){ listenGemini(); return; }
+  if(CFG.ears==="gemini"&&CFG.key&&navigator.onLine&&navigator.mediaDevices?.getUserMedia){ listenGemini(); return; }
   if(b?.startListeningWithLang||b?.startListening){
     try{ if(b.hasMicPermission&&!b.hasMicPermission()){b.requestMicPermission?.();toast("Allow the microphone, then tap 🎙 again");return;} }catch(e){}
     LISTENING=true;setState("listen");try{b.startListeningWithLang?b.startListeningWithLang(CFG.lang):b.startListening();}catch(e){LISTENING=false;setState("idle");toast("Mic error: "+e.message);}return;}
@@ -611,7 +655,11 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Speech language</label><select id="sLang">${["en-IN","en-GB","en-US","hi-IN","as-IN","bn-IN"].map(l=>`<option ${l===CFG.lang?"selected":""}>${l}</option>`).join("")}</select></div>
     <div class="fld"><label>Voice</label><select id="sVoice"><option value="">Auto (British male if available)</option>${voices().map(v=>`<option ${v.name===CFG.voice?"selected":""} value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join("")}</select></div>
     <div class="fld"><label>Speed <span id="rv">${CFG.rate}</span>× · Pitch <span id="pv">${CFG.pitch}</span></label><input id="sRate" type="range" min=".6" max="1.6" step=".05" value="${CFG.rate}"><input id="sPitch" type="range" min=".5" max="1.5" step=".05" value="${CFG.pitch}"></div>
-    <div class="fld"><label><input type="checkbox" id="sSpeak" ${CFG.speak?"checked":""}> Speak replies</label><label><input type="checkbox" id="sHands" ${CFG.handsfree?"checked":""}> Hands-free conversation (listen again after replying)</label></div>
+    <div class="fld"><label><input type="checkbox" id="sSpeak" ${CFG.speak?"checked":""}> Speak replies</label><label><input type="checkbox" id="sHands" ${CFG.handsfree?"checked":""}> Conversation mode – after replying, listen again automatically (say “stop” or stay silent to end)</label></div>
+    <div class="fld"><label><input type="checkbox" id="sAuto" ${CFG.autoSend?"checked":""}> Auto-send messages after a 5-second cancel countdown</label>
+      ${bridge()?.openAutoSendSettings?`<button class="btn" onclick="AndroidBridge.openAutoSendSettings()">${bridge().isAutoSendEnabled()?"✅ WhatsApp auto-send ON":"Enable WhatsApp auto-send"}</button>`:`<small>WhatsApp/SMS/call auto-send works in the JARVIS Android app.</small>`}</div>
+    <div class="fld"><label>Email sending (your Gmail, via Google Apps Script) <a href="#" onclick="showMailSetup();return false" style="color:var(--a)">setup steps</a></label>
+      <input id="sRelay" value="${esc(CFG.mailRelay)}" placeholder="Web app URL https://script.google.com/macros/s/…/exec"><input id="sRelayTok" type="password" value="${esc(CFG.mailToken)}" placeholder="Secret word (same as in the script)"></div>
     <div class="fld"><label>Daily briefing time (blank = off)</label><input id="sBrief" type="time" value="${esc(CFG.briefing)}"></div>
     <div class="fld"><label>Model ladder (first that works is used)</label><input id="sModels" value="${esc(CFG.models)}"></div>
     <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" onclick="saveSet()">Save</button><button class="btn" onclick="testVoice()">Test voice</button><button class="btn" onclick="exportData()">Export data</button><button class="btn" onclick="$('imp').click()">Import</button><button class="btn dng" onclick="clearChat()">Clear chat</button><button class="btn" onclick="closeSheet()">Close</button></div>
@@ -661,10 +709,31 @@ async function testLocal(){const o=$("locRes");o.textContent="Loading model into
 function sure(q){return new Promise(res=>{const c=document.createElement("div");c.className="card";c.style.cssText="position:fixed;left:12px;right:12px;bottom:30%;z-index:120;max-width:none";
   c.innerHTML=`<div class="b">${esc(q)}</div><div class="row"><button class="btn pri">Yes</button><button class="btn">No</button></div>`;document.body.appendChild(c);
   const [y,n]=c.querySelectorAll("button");y.onclick=()=>{c.remove();res(true)};n.onclick=()=>{c.remove();res(false)};});}
+const MAIL_GS=`// JARVIS email relay – paste into script.google.com, set SECRET, Deploy > Web app (Execute as: Me, Access: Anyone)
+const SECRET = 'change-this-secret-word';
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents);
+    if (d.token !== SECRET) return out({ ok: false, error: 'wrong secret word' });
+    if (!d.to || !/@/.test(d.to)) return out({ ok: false, error: 'bad address' });
+    GmailApp.sendEmail(d.to, d.subject || '(no subject)', d.body || '', { name: d.fromName || undefined });
+    return out({ ok: true });
+  } catch (err) { return out({ ok: false, error: String(err) }); }
+}
+function testAuth() { GmailApp.getAliases(); } // run once to grant Gmail permission
+function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }`;
+function showMailSetup(){const i=$("shIn");i.innerHTML=`<h3>EMAIL SENDING SETUP (5 min, once)</h3>
+  <ol style="padding-left:18px;font-size:14px;line-height:1.6"><li>Open <b>script.google.com</b> with the Gmail account JARVIS should send from → New project.</li>
+  <li>Delete everything, paste the code below, change <b>SECRET</b> to your own secret word.</li>
+  <li>Select <b>testAuth</b> → Run → allow the Gmail permission.</li>
+  <li>Deploy → New deployment → type <b>Web app</b> → Execute as <b>Me</b> → Who has access <b>Anyone</b> → Deploy → copy the URL.</li>
+  <li>Back in JARVIS ⚙️ paste the URL and the same secret word → Save.</li></ol>
+  <textarea readonly style="width:100%;height:220px;background:#000;color:#9fe;border:1px solid var(--ln);border-radius:8px;font:12px monospace">${esc(MAIL_GS)}</textarea>
+  <div style="display:flex;gap:8px;margin-top:8px"><button class="btn pri" onclick="navigator.clipboard?.writeText(MAIL_GS);toast('Code copied')">Copy code</button><button class="btn" onclick="openSheet('set')">Back</button></div>`;}
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.ttsVoice=$("sTtsV").value;CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.ttsVoice=$("sTtsV").value;CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
 function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.ttsVoice=$("sTtsV").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak("At your service, "+($("sTitle").value||"Sir")+". All systems online.");}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
