@@ -83,8 +83,9 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 /* ================= storage ================= */
 const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{const v=localStorage.getItem("jv_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>localStorage.setItem("jv_"+k,JSON.stringify(v))};
-const DEF={key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:false,models:"gemini-flash-latest, gemini-2.5-flash, gemini-flash-lite-latest, gemini-2.5-flash-lite",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
+const DEF={key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:false,models:"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest, gemini-3.8-flash",tts:"gemini",ttsVoice:"Charon",ears:"gemini",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
 let CFG=Object.assign({},DEF,LS.get("cfg",{}));
+if(/2\.5-flash|gemini-flash-latest,/.test(CFG.models)&&!LS.get("models_tested",0)) CFG.models=DEF.models; // v3 migration
 let MEM=LS.get("mem",[]), REM=LS.get("rem",[]), TASK=LS.get("task",[]), CON=LS.get("con",[]), HIST=LS.get("hist",[]);
 const save=()=>{LS.set("cfg",CFG);LS.set("mem",MEM);LS.set("rem",REM);LS.set("task",TASK);LS.set("con",CON);LS.set("hist",HIST.slice(-40));};
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -97,32 +98,43 @@ const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
 /* ================= Gemini ================= */
 const API="https://generativelanguage.googleapis.com/v1beta/models/";
 const models=()=>CFG.models.split(",").map(s=>s.trim()).filter(Boolean);
-async function gemini(body,{signal,timeout=45000}={}){
+const NOTHINK={},BUSYMODEL={};
+async function gemini(body,{signal,timeout=40000,hedge=5000}={}){
   if(!CFG.key) throw new Error("NO_KEY");
-  let errs=[];
-  for(const m of models()){
-    for(let attempt=0;attempt<2;attempt++){
-      const ac=new AbortController(); const to=setTimeout(()=>ac.abort("timeout"),timeout);
-      const onUser=()=>ac.abort("user"); signal?.addEventListener("abort",onUser);
-      try{
-        PROG.model=m; PROG.t0=PROG.t0||Date.now();
-        const r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},body:JSON.stringify(body)});
-        const t=await r.text();
-        if(r.ok){const j=JSON.parse(t);j._model=m;return j;}
-        errs.push(m+" → "+r.status+" "+(t.match(/"message":\s*"([^"]{0,140})/)||[,""])[1]);
-        if(r.status===400&&/API key not valid|API_KEY_INVALID/i.test(t)) throw new Error("BAD_KEY");
-        if(r.status===403&&/key|permission|PERMISSION_DENIED/i.test(t)) throw new Error("BAD_KEY");
-        if(r.status===429||r.status>=500){await sleep(800*(attempt+1));continue;}
-        break;                                   // 400/404 etc → next model
-      }catch(e){
-        if(e.message==="BAD_KEY") throw e;
-        if(signal?.aborted) {const x=new Error("stopped");x.name="AbortError";throw x;}
-        errs.push(m+" → "+(ac.signal.aborted?"no reply in "+timeout/1000+"s":"network error: "+e.message));
-        if(ac.signal.aborted) break;
-      }finally{clearTimeout(to);signal?.removeEventListener("abort",onUser);}
-    }
-  }
-  const e=new Error(errs.slice(-4).join("\n")||"All models failed"); e.name="ModelsFailed"; throw e;
+  const ms=models(); const fresh=m=>!(Date.now()-(BUSYMODEL[m]||0)<90000);
+  const order=[...ms.filter(fresh),...ms.filter(m=>!fresh(m))];
+  const errs=[]; const ctrls=[]; let done=false, idx=0, running=0, badKey=false;
+  PROG.t0=PROG.t0||Date.now();
+  const one=async(m)=>{
+    const ac=new AbortController(); ctrls.push(ac); running++;
+    try{
+      for(let attempt=0;attempt<2;attempt++){
+        const think=/gemini-3/.test(m)&&!body.generationConfig?.thinkingConfig&&!NOTHINK[m];
+        const send={...body,...(think?{generationConfig:{...(body.generationConfig||{}),thinkingConfig:{thinkingLevel:body._think||"minimal"}}}:{})}; delete send._think;
+        let r,t;
+        try{ r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},body:JSON.stringify(send)}); t=await r.text(); }
+        catch(e){ if(ac.signal.aborted) return null; errs.push(m+" → network error"); if(attempt===0){await sleep(600);continue;} return null; }
+        if(r.ok){ const j=JSON.parse(t); j._model=m; PROG.model=m; return j; }
+        errs.push(m+" → "+r.status+" "+((t.match(/"message":\s*"([^"]{0,120})/)||[,""])[1]));
+        if(r.status===400&&/thinking/i.test(t)&&!NOTHINK[m]){NOTHINK[m]=1;continue;}
+        if((r.status===400&&/API key not valid|API_KEY_INVALID/i.test(t))||(r.status===403&&/key|PERMISSION_DENIED/i.test(t))){badKey=true;return null;}
+        if(r.status===429||r.status>=500){ if(!body.tools?.[0]?.google_search) BUSYMODEL[m]=Date.now(); }
+        return null;
+      }
+      return null;
+    }finally{running--;}
+  };
+  return await new Promise((resolve,reject)=>{
+    const finish=(v,err)=>{ if(done)return; done=true; clearTimeout(tAll); clearInterval(tH); ctrls.forEach(c=>{try{c.abort()}catch(e){}}); signal?.removeEventListener("abort",onUser); err?reject(err):resolve(v); };
+    const fail=()=>{ if(badKey) return finish(null,new Error("BAD_KEY")); const e=new Error(errs.slice(-4).join("\n")||"All models failed"); e.name="ModelsFailed"; finish(null,e); };
+    const launch=()=>{ if(done||idx>=order.length) return false; const m=order[idx++]; PROG.model=m;
+      one(m).then(j=>{ if(j) finish(j); else if(badKey) fail(); else if(!launch()&&running===0) fail(); }); return true; };
+    const onUser=()=>{const x=new Error("stopped");x.name="AbortError";finish(null,x);};
+    signal?.addEventListener("abort",onUser);
+    const tAll=setTimeout(()=>{errs.push("no reply in "+timeout/1000+" s");fail();},timeout);
+    const tH=setInterval(()=>{ if(!done) launch(); },hedge);   // hedge: if slow, race the next model too
+    launch();
+  });
 }
 async function listModels(key){
   const r=await fetch(API.replace("/models/","/models")+"?pageSize=200",{headers:{"x-goog-api-key":key}});
@@ -168,7 +180,7 @@ const TOOLS=[
 
 const SYS=()=>`You are J.A.R.V.I.S., the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
 Personality: calm, precise, quietly witty British butler; concise. Answer first, take a side, be specific.
-You are an AGENT: break goals into steps and use tools until the goal is done. Use web_search for anything current or factual you are not certain of (never invent prices, times, news). Run several tool calls when helpful. Use get_datetime before scheduling relative times.
+You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action (user approves). Save important new facts about the user with remember (quietly).
 Replies are spoken aloud: keep them under 90 words unless the user asks for detail; use short markdown (bold, bullet lists) only when it helps; no tables. Reply in the user's language (English, Hindi or Assamese as they use).
 Now: ${nowStr()} (${tz}). ${CFG.city?"Home city: "+CFG.city+".":""}
@@ -177,14 +189,29 @@ ${MEM.slice(-60).map(m=>"- ["+m.id+"] "+m.fact).join("\n")||"- (nothing yet)"}
 Saved contacts: ${CON.map(c=>c.name).join(", ")||"none"}.
 Open tasks: ${TASK.filter(t=>!t.done).length}. Upcoming reminders: ${REM.filter(r=>!r.done).length}.`;
 
-let SOURCES=[];
+let SOURCES=[], NOGROUND=false;
+async function bingSearch(query,news){
+  const u=news||/\b(news|today|latest|headline)/i.test(query)?"https://www.bing.com/news/search?format=rss&setlang=en-IN&cc=IN&q=":"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=";
+  const ac=new AbortController();setTimeout(()=>ac.abort(),20000);
+  const r=await fetch("https://r.jina.ai/"+u+encodeURIComponent(query),{signal:ac.signal});
+  const t=await r.text(); if(!r.ok) return {error:"Search service busy ("+r.status+"). Answer from knowledge and say it may be outdated."};
+  const items=[...t.matchAll(/###\s*\[([^\]]+)\]\(([^)]+)\)\s*\n+([\s\S]*?)(?=\n###|$)/g)].slice(0,8).map(m=>{
+     let url=m[2]; const mm=url.match(/[?&]url=([^&]+)/); if(mm) url=decodeURIComponent(mm[1]);
+     const body=m[3].replace(/\[https?:[^\]]*\]\([^)]*\)/g,"").replace(/\s+/g," ").trim();
+     return {title:m[1],url,snippet:body.slice(0,300)};});
+  items.slice(0,5).forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
+  return items.length?{results:items,note:"Snippets from Bing. Use read_webpage on the best result if details are needed."}:{error:"No results"};
+}
 const H={
  async web_search({query}){
    step("🔎 Searching: "+query);
    if(!CFG.key||!navigator.onLine) return {error:"Web search needs internet and a Gemini key."};
-   const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Query: "+query}]}],tools:[{google_search:{}}]});
-   const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
-   src.forEach(s=>SOURCES.push(s)); return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};
+   if(!NOGROUND){ try{
+     const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:25000});
+     const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
+     if(partsText(c)){src.forEach(s=>SOURCES.push(s)); return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};}
+   }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=true; } }
+   return await bingSearch(query);
  },
  async read_webpage({url,goal}){
    step("📄 Reading: "+url.replace(/^https?:\/\//,"").slice(0,50));
@@ -303,9 +330,9 @@ async function runCloud(text,img){
     contents.push(cand.content);
     const responses=[];
     for(const p of calls){
-      const {name,args}=p.functionCall; let out;
+      const {name,args,id}=p.functionCall; let out;
       try{ out=H[name]?await H[name](args||{}):{error:"unknown tool"}; }catch(e){ out={error:String(e.message||e)}; }
-      doneStep(); responses.push({functionResponse:{name,response:{result:out}}});
+      doneStep(); responses.push({functionResponse:{...(id?{id}:{}),name,response:{result:out}}});
     }
     contents.push({role:"user",parts:responses});
   }
@@ -454,8 +481,46 @@ function clearImage(){PENDING_IMG=null;$("prev").style.display="none";}
 /* ================= voice ================= */
 let LISTENING=false,SPEAKING=false,REC=null;
 function setState(s){STATE=s;$("state").textContent={idle:"Standing by",listen:"Listening…",think:"Thinking…",speak:"Speaking"}[s]||s;$("mic").classList.toggle("on",s==="listen");}
+let EARS=null;
+async function listenGemini(){
+  if(!navigator.mediaDevices?.getUserMedia){toast("Mic not available in this app view");return false;}
+  let stream; try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}
+  catch(e){toast("Microphone blocked – allow it for this site in Chrome settings");setState("idle");return true;}
+  const ctx=new (window.AudioContext||window.webkitAudioContext)(); const src=ctx.createMediaStreamSource(stream);
+  const proc=ctx.createScriptProcessor(4096,1,1); const chunks=[]; let voiced=false,lastVoice=Date.now(),t0=Date.now();
+  LISTENING=true; setState("listen"); $("state").textContent="Listening… speak now";
+  const finish=async(send)=>{ if(!EARS)return; EARS=null; proc.disconnect(); src.disconnect(); stream.getTracks().forEach(t=>t.stop()); const rate=ctx.sampleRate; ctx.close();
+    LISTENING=false; if(!send||!voiced){setState("idle");if(send)toast("I didn't hear anything");return;}
+    setState("think"); $("state").textContent="Understanding…";
+    const wav=encodeWav(chunks,rate,16000); const b64=await blobB64(wav);
+    try{ const j=await gemini({contents:[{role:"user",parts:[{text:"Transcribe this voice note exactly as spoken (English, Hindi or Assamese; keep the original language, Latin or native script as natural). Output ONLY the words. If there is no speech output: [silence]"},{inline_data:{mime_type:"audio/wav",data:b64}}]}],_think:"minimal"},{timeout:20000});
+      const text=partsText(j.candidates?.[0]).replace(/^["“]|["”]$/g,"").trim();
+      if(!text||/\[silence\]/i.test(text)){setState("idle");toast("I didn't catch that");return;}
+      run(text);
+    }catch(e){setState("idle");toast("Couldn't understand audio: "+(e.message||"").split("\n")[0]);}
+  };
+  EARS={stop:()=>finish(true),cancel:()=>finish(false)};
+  proc.onaudioprocess=ev=>{ const d=ev.inputBuffer.getChannelData(0); chunks.push(new Float32Array(d));
+    let s=0;for(let i=0;i<d.length;i+=4)s+=d[i]*d[i]; const rms=Math.sqrt(s/(d.length/4)); MICLV=Math.min(1,rms*12);
+    const now=Date.now(); if(rms>0.02){voiced=true;lastVoice=now;}
+    if((voiced&&now-lastVoice>1300)||now-t0>30000||(!voiced&&now-t0>8000)) EARS?.stop(); };
+  src.connect(proc); proc.connect(ctx.destination);
+  return true;
+}
+let MICLV=0;
+function encodeWav(chunks,inRate,outRate){
+  const len=chunks.reduce((a,c)=>a+c.length,0),all=new Float32Array(len);let o=0;chunks.forEach(c=>{all.set(c,o);o+=c.length;});
+  const ratio=inRate/outRate,n=Math.floor(len/ratio),buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+  const w=(p,s)=>[...s].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt(0)));
+  w(0,"RIFF");v.setUint32(4,36+n*2,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,outRate,true);v.setUint32(28,outRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++){const x=Math.max(-1,Math.min(1,all[Math.floor(i*ratio)]));v.setInt16(44+i*2,x<0?x*0x8000:x*0x7fff,true);}
+  return new Blob([buf],{type:"audio/wav"});
+}
+function blobB64(b){return new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(",")[1]);f.readAsDataURL(b);});}
 function listen(){
   stopSpeak(); const b=bridge();
+  if(EARS){EARS.stop();return;}
+  if(CFG.ears==="gemini"&&CFG.key&&navigator.onLine&&!b){ listenGemini(); return; }
   if(b?.startListeningWithLang||b?.startListening){
     try{ if(b.hasMicPermission&&!b.hasMicPermission()){b.requestMicPermission?.();toast("Allow the microphone, then tap 🎙 again");return;} }catch(e){}
     LISTENING=true;setState("listen");try{b.startListeningWithLang?b.startListeningWithLang(CFG.lang):b.startListening();}catch(e){LISTENING=false;setState("idle");toast("Mic error: "+e.message);}return;}
@@ -474,7 +539,7 @@ function listen(){
   LISTENING=true;setState("listen");
   try{REC.start();}catch(e){LISTENING=false;setState("idle");toast("Mic busy – try again");}
 }
-function stopListen(){LISTENING=false;try{REC?.stop();}catch(e){}try{bridge()?.stopListening?.();}catch(e){}setState("idle");}
+function stopListen(){if(EARS){EARS.stop();return;}LISTENING=false;try{REC?.stop();}catch(e){}try{bridge()?.stopListening?.();}catch(e){}setState("idle");}
 window.onAndroidSpeechPartial=t=>{$("inp").value=t;};
 window.onAndroidSpeechResult=t=>{LISTENING=false;$("inp").value="";if(t)run(t);else setState("idle");};
 window.onAndroidSpeechError=c=>{LISTENING=false;setState(BUSY?"think":"idle");toast({7:"I didn't catch that – tap 🎙 and speak",6:"No speech heard",9:"Microphone permission needed",2:"Voice needs internet",3:"Mic audio error","-1":"Mic permission needed","-2":"Speech service unavailable"}[c]||("Voice error "+c));};
@@ -482,16 +547,46 @@ window.onAndroidSpeechStart=()=>setState("listen");window.onAndroidSpeechEnd=()=
 function voices(){return window.speechSynthesis?.getVoices?.()||[];}
 function pickVoice(){const v=voices();return v.find(x=>x.name===CFG.voice)||v.find(x=>/en-GB/i.test(x.lang)&&/male|daniel|george|arthur/i.test(x.name))||v.find(x=>x.lang===CFG.lang)||v.find(x=>/en-GB/.test(x.lang))||v[0];}
 function clean(t){return t.replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/https?:\/\/\S+/g,"").replace(/[*#`_>|]/g,"").replace(/^[-•]\s*/gm,"").replace(/\s+/g," ").trim();}
-function speak(t,done){
-  if(!("speechSynthesis" in window)){setState("idle");done?.();return;}
-  speechSynthesis.cancel();const chunks=clean(t).match(/[^.!?।]+[.!?।]*/g)||[clean(t)];let i=0;SPEAKING=true;setState("speak");
+const TTS_MODELS=["gemini-3.8-flash-lite-tts","gemini-3.1-flash-tts-preview","gemini-2.5-flash-preview-tts"];
+let AUDIO=null, TTS_BAD=false;
+function pcmToWav(b64,rate=24000){const pcm=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const buf=new ArrayBuffer(44+pcm.length),v=new DataView(buf);
+  const w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));w(0,"RIFF");v.setUint32(4,36+pcm.length,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,"data");v.setUint32(40,pcm.length,true);new Uint8Array(buf,44).set(pcm);return new Blob([buf],{type:"audio/wav"});}
+async function geminiTTS(text){
+  for(const m of TTS_MODELS){
+    const ac=new AbortController();const to=setTimeout(()=>ac.abort(),15000);
+    try{const r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},
+        body:JSON.stringify({contents:[{parts:[{text}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:CFG.ttsVoice||"Charon"}}}}})});
+      if(!r.ok) continue; const j=await r.json(); const d=j.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData; if(!d) continue;
+      if(/wav/i.test(d.mimeType)) return new Blob([Uint8Array.from(atob(d.data),c=>c.charCodeAt(0))],{type:"audio/wav"});
+      return pcmToWav(d.data,+(d.mimeType.match(/rate=(\d+)/)||[,24000])[1]);
+    }catch(e){}finally{clearTimeout(to);}
+  }
+  return null;
+}
+async function speak(t,done){
+  const txt=clean(t).slice(0,700); if(!txt){setState("idle");done?.();return;}
+  SPEAKING=true; setState("speak");
+  if(CFG.tts==="gemini"&&CFG.key&&navigator.onLine&&!TTS_BAD){
+    $("state").textContent="Preparing voice…";
+    const blob=await geminiTTS(txt);
+    if(!SPEAKING) return;
+    if(blob){ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(blob); AUDIO.onended=()=>{SPEAKING=false;setState("idle");done?.();};
+        AUDIO.onerror=()=>{browserSpeak(txt,done);}; setState("speak"); await AUDIO.play(); return; }catch(e){} }
+    else TTS_BAD=true;
+  }
+  browserSpeak(txt,done);
+}
+function browserSpeak(txt,done){
+  if(!window.speechSynthesis){SPEAKING=false;setState("idle");done?.();return;}
+  speechSynthesis.cancel();const chunks=txt.match(/[^.!?।]+[.!?।]*/g)||[txt];let i=0;SPEAKING=true;setState("speak");
   const nx=()=>{if(!SPEAKING)return;if(i>=chunks.length){SPEAKING=false;setState("idle");done?.();return;}
     const u=new SpeechSynthesisUtterance(chunks[i++]);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang;}u.rate=+CFG.rate;u.pitch=+CFG.pitch;u.onend=nx;u.onerror=nx;speechSynthesis.speak(u);};
   nx();
 }
-function stopSpeak(){SPEAKING=false;try{speechSynthesis.cancel();}catch(e){}}
+function stopSpeak(){SPEAKING=false;try{AUDIO&&AUDIO.pause();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
 function stopAll(){stopSpeak();stopListen();ABORT?.abort();setState("idle");}
-function unlockAudio(){try{if(!unlockAudio.d){speechSynthesis.speak(new SpeechSynthesisUtterance(""));unlockAudio.d=1;}}catch(e){}}
+function unlockAudio(){if(unlockAudio.d)return;unlockAudio.d=1;try{AUDIO=AUDIO||new Audio();AUDIO.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";AUDIO.play().catch(()=>{});}catch(e){}try{window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));}catch(e){}}
 if("speechSynthesis" in window) speechSynthesis.onvoiceschanged=()=>{};
 
 /* ================= location ================= */
@@ -510,6 +605,9 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Your name</label><input id="sName" value="${esc(CFG.name)}"></div>
     <div class="fld"><label>Address me as</label><input id="sTitle" value="${esc(CFG.title)}"></div>
     <div class="fld"><label>Home city (fallback for weather)</label><input id="sCity" value="${esc(CFG.city)}" placeholder="Guwahati"></div>
+    <div class="fld"><label>JARVIS voice</label><select id="sTts"><option value="gemini" ${CFG.tts==="gemini"?"selected":""}>Gemini neural voice (natural)</option><option value="phone" ${CFG.tts==="phone"?"selected":""}>Phone voice (instant, offline)</option></select>
+      <select id="sTtsV">${["Charon","Fenrir","Orus","Algenib","Iapetus","Rasalgethi","Sadaltager","Puck","Kore"].map(v=>`<option ${v===CFG.ttsVoice?"selected":""}>${v}</option>`).join("")}</select></div>
+    <div class="fld"><label>Listening</label><select id="sEars"><option value="gemini" ${CFG.ears==="gemini"?"selected":""}>Gemini ears – understands Hindi/Assamese/English, auto-stops when you pause</option><option value="phone" ${CFG.ears==="phone"?"selected":""}>Phone speech recognition</option></select></div>
     <div class="fld"><label>Speech language</label><select id="sLang">${["en-IN","en-GB","en-US","hi-IN","as-IN","bn-IN"].map(l=>`<option ${l===CFG.lang?"selected":""}>${l}</option>`).join("")}</select></div>
     <div class="fld"><label>Voice</label><select id="sVoice"><option value="">Auto (British male if available)</option>${voices().map(v=>`<option ${v.name===CFG.voice?"selected":""} value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join("")}</select></div>
     <div class="fld"><label>Speed <span id="rv">${CFG.rate}</span>× · Pitch <span id="pv">${CFG.pitch}</span></label><input id="sRate" type="range" min=".6" max="1.6" step=".05" value="${CFG.rate}"><input id="sPitch" type="range" min=".5" max="1.5" step=".05" value="${CFG.pitch}"></div>
@@ -536,11 +634,20 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
 
 async function testKey(){const k=$("sKey").value.trim();const o=$("keyRes");if(!k){o.textContent="Paste a key first.";return;}
   o.textContent="Checking with Google…";
-  try{const names=await listModels(k);const lad=pickLadder(names);if(!lad.length){o.textContent="Key works, but no Gemini chat models are enabled for it.";return;}
-    CFG.key=k;CFG.models=lad.join(", ");$("sModels").value=CFG.models;save();
-    o.textContent="Checking a reply from "+lad[0]+"…";const t0=Date.now();
-    const j=await gemini({contents:[{role:"user",parts:[{text:"Reply with exactly: JARVIS online"}]}]},{timeout:30000});
-    o.textContent="✅ Key OK. "+j._model+" replied in "+((Date.now()-t0)/1000).toFixed(1)+" s: \""+partsText(j.candidates?.[0])+"\"\nModels: "+CFG.models;}
+  try{const names=await listModels(k);
+    const want=["gemini-3.1-flash-lite","gemini-3.5-flash-lite","gemini-flash-lite-latest","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3.5-flash","gemini-flash-latest","gemini-2.5-flash-lite","gemini-2.5-flash"];
+    const cand=[...want.filter(n=>names.includes(n)),...pickLadder(names).filter(n=>!want.includes(n))].slice(0,8);
+    const res=[];
+    await Promise.all(cand.map(async m=>{const t0=Date.now();
+      try{const r=await fetch(API+m+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":k},body:JSON.stringify({contents:[{role:"user",parts:[{text:"Say OK"}]}],...(/gemini-3/.test(m)?{generationConfig:{thinkingConfig:{thinkingLevel:"minimal"}}}:{})})});
+        res.push({m,ok:r.ok,code:r.status,ms:Date.now()-t0});}catch(e){res.push({m,ok:false,code:"net",ms:0});}}));
+    if(res.some(r=>r.code===400||r.code===403)&&!res.some(r=>r.ok)) throw new Error("BAD_KEY");
+    const good=res.filter(r=>r.ok).sort((a,b)=>a.ms-b.ms);
+    if(!good.length){o.textContent="❌ No model answered: "+res.map(r=>r.m+" "+r.code).join(", ");return;}
+    // fastest first, then keep one bigger "flash" for hard tasks
+    const lad=[...good.filter(r=>/lite/.test(r.m)).slice(0,3),...good.filter(r=>!/lite/.test(r.m)).slice(0,2)].map(r=>r.m);
+    CFG.key=k;CFG.models=lad.join(", ");$("sModels").value=CFG.models;LS.set("models_tested",1);save();
+    o.textContent="✅ Key OK. Working models (fastest first):\n"+good.map(r=>r.m+" – "+(r.ms/1000).toFixed(1)+" s").join("\n")+(res.filter(r=>!r.ok).length?"\nBusy/unavailable now: "+res.filter(r=>!r.ok).map(r=>r.m+" ("+r.code+")").join(", "):"");}
   catch(e){o.textContent="❌ "+(e.message==="BAD_KEY"?"Google refused this key. Make a new one at aistudio.google.com/apikey":e.message);}}
 async function dlLocal(){const k=$("sLocal").value,o=$("locRes");CFG.localModel=k;save();
   if(navigator.connection?.type==="cellular"&&!await sure("You're on mobile data. Download about "+LOCAL_MODELS[k].name.match(/\(([^,)]+)/)[1]+"?"))return;
@@ -557,9 +664,9 @@ function sure(q){return new Promise(res=>{const c=document.createElement("div");
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.ttsVoice=$("sTtsV").value;CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
-function testVoice(){CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak("At your service, "+($("sTitle").value||"Sir")+". All systems online.");}
+function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.ttsVoice=$("sTtsV").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak("At your service, "+($("sTitle").value||"Sir")+". All systems online.");}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
 function clearChat(){HIST=[];save();$("log").innerHTML="";closeSheet();greet();}
 function exportData(){const blob=new Blob([JSON.stringify({MEM,REM,TASK,CON,CFG:{...CFG,key:""}},null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-backup.json";a.click();}
@@ -568,7 +675,7 @@ function importData(f){if(!f)return;f.text().then(t=>{const d=JSON.parse(t);MEM=
 /* ================= arc reactor orb ================= */
 let STATE="idle";const cv=$("orb"),cx=cv.getContext("2d");let ph=0,lv=0;
 function draw(){ph+=0.016;const W=300,C=150;cx.clearRect(0,0,W,W);
-  const target={idle:.15,listen:.75,think:.5,speak:.9}[STATE]||.15;lv+=(target-lv)*.06;
+  const target=STATE==="listen"?.45+MICLV*.55:({idle:.15,think:.5,speak:.9}[STATE]||.15);lv+=(target-lv)*.06;
   const col=STATE==="listen"?"52,211,153":STATE==="think"?"251,191,36":"56,189,248";
   const g=cx.createRadialGradient(C,C,10,C,C,140);g.addColorStop(0,`rgba(${col},${.55+lv*.3})`);g.addColorStop(.35,`rgba(${col},.12)`);g.addColorStop(1,"rgba(0,0,0,0)");cx.fillStyle=g;cx.fillRect(0,0,W,W);
   for(let r=0;r<4;r++){const rad=46+r*20+Math.sin(ph*2+r)*lv*6;cx.beginPath();cx.strokeStyle=`rgba(${col},${.75-r*.15})`;cx.lineWidth=r===0?3:1.5;

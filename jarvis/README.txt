@@ -1,4 +1,4 @@
-J.A.R.V.I.S. AGENT v2.1  (29 Nov 2026)
+J.A.R.V.I.S. AGENT v3  (29 Nov 2026)
 ====================================
 A real tool-using agent: it plans, runs several tools in a row, and answers with sources.
 
@@ -38,3 +38,11 @@ v2.1 CHANGES
 - ON-DEVICE AI (offline, private): Settings > AI engine. Download Gemma 4 E2B (2.0 GB) once over Wi-Fi,
   or pick a .litertlm web model file. Runs on the phone GPU via Google LiteRT-LM (needs Chrome with WebGPU).
   Edge Gallery's own downloaded models are locked inside that app by Android, so JARVIS keeps its own copy.
+
+v3 CHANGES (tested with a live Gemini key, 29 Nov 2026)
+- Fast models: gemini-3.1-flash-lite first (≈1-2 s for chat), overloaded models skipped automatically,
+  slow replies raced against a backup model after 5 s. Retired gemini-2.5-flash removed.
+- Web search falls back to Bing when Google search quota is used up.
+- Natural JARVIS voice (Gemini neural TTS, voice "Charon"; change in Settings), phone voice as backup.
+- Gemini ears: tap 🎙, speak, it stops when you pause and understands English/Hindi/Assamese.
+- Test key now measures every model and keeps the fastest working ones.
