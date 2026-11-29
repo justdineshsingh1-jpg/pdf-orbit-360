@@ -1,4 +1,4 @@
-J.A.R.V.I.S. AGENT v2  (29 Nov 2026)
+J.A.R.V.I.S. AGENT v2.1  (29 Nov 2026)
 ====================================
 A real tool-using agent: it plans, runs several tools in a row, and answers with sources.
 
@@ -30,3 +30,11 @@ LIMITS
 - Reminders fire reliably in the APK (Android alarms). In browser mode they fire
   while JARVIS is open or recently used.
 - It cannot press Send inside WhatsApp for you – Android requires your tap.
+
+v2.1 CHANGES
+- No more endless "Thinking": every model call times out (45 s) and shows the real error.
+- Settings > "Test key & pick models": checks your key with Google and auto-selects models it can use.
+- Voice: clearer mic errors, sends what it heard even if Chrome ends early, tap mic while thinking = stop.
+- ON-DEVICE AI (offline, private): Settings > AI engine. Download Gemma 4 E2B (2.0 GB) once over Wi-Fi,
+  or pick a .litertlm web model file. Runs on the phone GPU via Google LiteRT-LM (needs Chrome with WebGPU).
+  Edge Gallery's own downloaded models are locked inside that app by Android, so JARVIS keeps its own copy.

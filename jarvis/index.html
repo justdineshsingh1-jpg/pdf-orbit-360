@@ -83,7 +83,7 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 /* ================= storage ================= */
 const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{const v=localStorage.getItem("jv_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>localStorage.setItem("jv_"+k,JSON.stringify(v))};
-const DEF={key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:false,models:"gemini-flash-latest, gemini-2.5-flash, gemini-flash-lite-latest, gemini-2.5-flash-lite",briefing:"08:00",city:""};
+const DEF={key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:false,models:"gemini-flash-latest, gemini-2.5-flash, gemini-flash-lite-latest, gemini-2.5-flash-lite",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
 let CFG=Object.assign({},DEF,LS.get("cfg",{}));
 let MEM=LS.get("mem",[]), REM=LS.get("rem",[]), TASK=LS.get("task",[]), CON=LS.get("con",[]), HIST=LS.get("hist",[]);
 const save=()=>{LS.set("cfg",CFG);LS.set("mem",MEM);LS.set("rem",REM);LS.set("task",TASK);LS.set("con",CON);LS.set("hist",HIST.slice(-40));};
@@ -97,24 +97,42 @@ const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
 /* ================= Gemini ================= */
 const API="https://generativelanguage.googleapis.com/v1beta/models/";
 const models=()=>CFG.models.split(",").map(s=>s.trim()).filter(Boolean);
-async function gemini(body,{signal}={}){
+async function gemini(body,{signal,timeout=45000}={}){
   if(!CFG.key) throw new Error("NO_KEY");
-  let last="";
+  let errs=[];
   for(const m of models()){
     for(let attempt=0;attempt<2;attempt++){
+      const ac=new AbortController(); const to=setTimeout(()=>ac.abort("timeout"),timeout);
+      const onUser=()=>ac.abort("user"); signal?.addEventListener("abort",onUser);
       try{
-        const r=await fetch(API+m+":generateContent",{method:"POST",signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},body:JSON.stringify(body)});
-        if(r.ok){const j=await r.json();j._model=m;return j;}
-        const t=await r.text(); last=m+" "+r.status+": "+t.slice(0,160);
-        if(r.status===400&&/API key/i.test(t)) throw new Error("BAD_KEY");
-        if(r.status===403) throw new Error("BAD_KEY");
-        if(r.status===404) break;                       // model not available → next
-        if(r.status===429||r.status>=500){await sleep(700*(attempt+1));continue;}
-        break;
-      }catch(e){ if(e.message==="BAD_KEY"||e.name==="AbortError") throw e; last=m+": "+e.message; }
+        PROG.model=m; PROG.t0=PROG.t0||Date.now();
+        const r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},body:JSON.stringify(body)});
+        const t=await r.text();
+        if(r.ok){const j=JSON.parse(t);j._model=m;return j;}
+        errs.push(m+" → "+r.status+" "+(t.match(/"message":\s*"([^"]{0,140})/)||[,""])[1]);
+        if(r.status===400&&/API key not valid|API_KEY_INVALID/i.test(t)) throw new Error("BAD_KEY");
+        if(r.status===403&&/key|permission|PERMISSION_DENIED/i.test(t)) throw new Error("BAD_KEY");
+        if(r.status===429||r.status>=500){await sleep(800*(attempt+1));continue;}
+        break;                                   // 400/404 etc → next model
+      }catch(e){
+        if(e.message==="BAD_KEY") throw e;
+        if(signal?.aborted) {const x=new Error("stopped");x.name="AbortError";throw x;}
+        errs.push(m+" → "+(ac.signal.aborted?"no reply in "+timeout/1000+"s":"network error: "+e.message));
+        if(ac.signal.aborted) break;
+      }finally{clearTimeout(to);signal?.removeEventListener("abort",onUser);}
     }
   }
-  throw new Error(last||"All models failed");
+  const e=new Error(errs.slice(-4).join("\n")||"All models failed"); e.name="ModelsFailed"; throw e;
+}
+async function listModels(key){
+  const r=await fetch(API.replace("/models/","/models")+"?pageSize=200",{headers:{"x-goog-api-key":key}});
+  const t=await r.text(); if(!r.ok) throw new Error(r.status+" "+((t.match(/"message":\s*"([^"]{0,160})/)||[,""])[1]));
+  return (JSON.parse(t).models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace("models/",""));
+}
+function pickLadder(names){
+  const ok=n=>/gemini/.test(n)&&!/tts|image|audio|live|embed|vision|learnlm|robotics|computer|native|exp-|preview-0|thinking/.test(n);
+  const score=n=>(/flash/.test(n)?100:/pro/.test(n)?40:0)-(/lite/.test(n)?15:0)+(/latest/.test(n)?8:0)+(parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/)||[,0])[1])*4)-(/preview/.test(n)?6:0);
+  return names.filter(ok).sort((a,b)=>score(b)-score(a)).slice(0,4);
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const partsText=c=>(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join("").trim();
@@ -163,6 +181,7 @@ let SOURCES=[];
 const H={
  async web_search({query}){
    step("🔎 Searching: "+query);
+   if(!CFG.key||!navigator.onLine) return {error:"Web search needs internet and a Gemini key."};
    const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Query: "+query}]}],tools:[{google_search:{}}]});
    const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
    src.forEach(s=>SOURCES.push(s)); return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};
@@ -231,51 +250,133 @@ const H={
 };
 
 /* ================= agent loop ================= */
+const PROG={model:"",t0:0};
+setInterval(()=>{if(BUSY&&STATE==="think"&&PROG.t0){$("state").textContent="Thinking… "+Math.round((Date.now()-PROG.t0)/1000)+"s"+(PROG.model?" · "+PROG.model:"");}},500);
 let BUSY=false, ABORT=null, PENDING_IMG=null, curSteps=null;
 async function run(text,{silent=false}={}){
-  if(BUSY){ABORT?.abort();await sleep(150);}
-  if(!CFG.key){addMsg("j","I need a Gemini API key to think, "+CFG.title+". Add yours in ⚙️ Settings (free at aistudio.google.com/apikey).");openSheet("set");return;}
+  if(BUSY){ABORT?.abort();await sleep(200);}
   const img=PENDING_IMG; clearImage();
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
-  BUSY=true; ABORT=new AbortController(); SOURCES=[]; setState("think");
+  const localOK=LOCAL.ready||LOCAL.stored;
+  let engine=CFG.engine;
+  if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":"cloud");
+  if(engine==="cloud"&&!CFG.key){addMsg("j","I need a Gemini API key to think in the cloud, "+CFG.title+". Add it in ⚙️ Settings, or switch AI engine to On-device.");openSheet("set");return;}
+  if(engine==="local"&&!localOK){addMsg("j","No on-device model yet. Open ⚙️ Settings → On-device model → Download (one time, about 2 GB on Wi-Fi).");openSheet("set");return;}
+  BUSY=true; ABORT=new AbortController(); SOURCES=[]; PROG.t0=Date.now(); PROG.model=""; setState("think");
   const box=addMsg("j",""); curSteps=document.createElement("div");curSteps.className="steps";box.appendChild(curSteps);
   const ans=document.createElement("div");box.appendChild(ans);
-  const userParts=[{text}]; if(img) userParts.push({inline_data:{mime_type:img.mime,data:img.b64}});
-  const contents=[...HIST.slice(-16).map(h=>({role:h.r==="u"?"user":"model",parts:[{text:h.t}]})),{role:"user",parts:userParts}];
   let final="";
   try{
-    for(let i=0;i<10;i++){
-      const j=await gemini({systemInstruction:{parts:[{text:SYS()}]},contents,tools:[{functionDeclarations:TOOLS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.6}},{signal:ABORT.signal});
-      const cand=j.candidates?.[0]; const parts=cand?.content?.parts||[];
-      $("sub").textContent="Agent · "+j._model;
-      const calls=parts.filter(p=>p.functionCall);
-      if(!calls.length){final=partsText(cand);break;}
-      contents.push(cand.content);
-      const responses=[];
-      for(const p of calls){
-        const {name,args}=p.functionCall; let out;
-        try{ out=H[name]?await H[name](args||{}):{error:"unknown tool"}; }catch(e){ out={error:String(e.message||e)}; }
-        doneStep(); responses.push({functionResponse:{name,response:{result:out}}});
+    if(engine==="local") final=await runLocal(text,img);
+    else{
+      try{ final=await runCloud(text,img); }
+      catch(e){
+        if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img); }
+        else throw e;
       }
-      contents.push({role:"user",parts:responses});
-      if(i===9) final="I've hit my step limit on this one, "+CFG.title+". Here's where I got to — ask me to continue.";
     }
   }catch(e){
-    if(e.name==="AbortError"){final="(stopped)";}
-    else if(e.message==="BAD_KEY"){final="Your Gemini key was refused. Please check it in ⚙️ Settings.";}
-    else if(e.message==="NO_KEY"){final="Add a Gemini key in ⚙️ Settings first.";}
-    else final="I couldn't reach my models: "+e.message;
+    if(e.name==="AbortError"||ABORT?.signal.aborted) final="(stopped)";
+    else if(e.message==="BAD_KEY") final="Google refused the Gemini key. Open ⚙️ Settings, paste a fresh key from aistudio.google.com/apikey and tap **Test key**.";
+    else final="⚠️ I couldn't get an answer:\n"+String(e.message||e)+"\n\nOpen ⚙️ Settings and tap **Test key** – it picks models your key can use.";
   }
-  doneStep();
-  final=final||"Done.";
-  ans.innerHTML=md(final);
+  doneStep(); PROG.t0=0;
+  ans.innerHTML=md(final||"Done.");
   const uniq=[...new Map(SOURCES.map(s=>[s.uri,s])).values()].slice(0,6);
   if(uniq.length){const d=document.createElement("div");d.className="src";d.innerHTML=uniq.map(s=>`<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title||s.uri)}</a>`).join("");box.appendChild(d);}
   if(!curSteps.children.length) curSteps.remove();
-  HIST.push({r:"u",t:text},{r:"j",t:final}); save(); scroll();
-  BUSY=false; ABORT=null;
-  if(CFG.speak) speak(final,()=>{ if(CFG.handsfree) listen(); }); else setState("idle");
+  if(final&&final!=="(stopped)"&&!final.startsWith("⚠️")) {HIST.push({r:"u",t:text},{r:"j",t:final}); save();}
+  scroll(); BUSY=false; ABORT=null;
+  if(CFG.speak&&final&&!final.startsWith("⚠️")) speak(final,()=>{ if(CFG.handsfree) listen(); }); else setState("idle");
+}
+async function runCloud(text,img){
+  const userParts=[{text}]; if(img) userParts.push({inline_data:{mime_type:img.mime,data:img.b64}});
+  const contents=[...HIST.slice(-16).map(h=>({role:h.r==="u"?"user":"model",parts:[{text:h.t}]})),{role:"user",parts:userParts}];
+  for(let i=0;i<10;i++){
+    const j=await gemini({systemInstruction:{parts:[{text:SYS()}]},contents,tools:[{functionDeclarations:TOOLS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.6}},{signal:ABORT.signal});
+    const cand=j.candidates?.[0]; const parts=cand?.content?.parts||[];
+    $("sub").textContent="Cloud · "+j._model;
+    if(!cand) throw Object.assign(new Error("Empty reply (blocked: "+(j.promptFeedback?.blockReason||"unknown")+")"),{name:"ModelsFailed"});
+    const calls=parts.filter(p=>p.functionCall);
+    if(!calls.length) return partsText(cand)||"(no text)";
+    contents.push(cand.content);
+    const responses=[];
+    for(const p of calls){
+      const {name,args}=p.functionCall; let out;
+      try{ out=H[name]?await H[name](args||{}):{error:"unknown tool"}; }catch(e){ out={error:String(e.message||e)}; }
+      doneStep(); responses.push({functionResponse:{name,response:{result:out}}});
+    }
+    contents.push({role:"user",parts:responses});
+  }
+  return "I've hit my step limit on this one, "+CFG.title+". Ask me to continue.";
+}
+
+/* ================= on-device model (LiteRT-LM, WebGPU) ================= */
+const LOCAL_MODELS={
+  e2b:{name:"Gemma 4 E2B (2.0 GB, recommended)",url:"https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.litertlm",file:"gemma-4-E2B-it-web.litertlm"},
+  e4b:{name:"Gemma 4 E4B (3.0 GB, smarter, needs 8 GB+ RAM)",url:"https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.litertlm",file:"gemma-4-E4B-it-web.litertlm"}
+};
+const LOCAL={engine:null,ready:false,stored:LS.get("local_stored",""),loading:null,lib:null};
+const LOCAL_TOOLS=["get_datetime","calculate","remember","recall","set_reminder","list_reminders","set_timer","add_task","list_tasks","complete_task","save_contact","find_contact","prepare_action","open_app","open_link","get_weather","web_search","device_status"];
+async function opfsDir(){return await (await navigator.storage.getDirectory()).getDirectoryHandle("models",{create:true});}
+async function downloadLocal(key,onp){
+  const m=LOCAL_MODELS[key]; if(!navigator.storage?.getDirectory) throw new Error("This browser can't store models (needs Chrome 109+).");
+  try{await navigator.storage.persist();}catch(e){}
+  const dir=await opfsDir(); const fh=await dir.getFileHandle(m.file+".part",{create:true});
+  const r=await fetch(m.url); if(!r.ok) throw new Error("Download failed: HTTP "+r.status);
+  const total=+r.headers.get("content-length")||0; const w=await fh.createWritable(); const rd=r.body.getReader(); let got=0;
+  for(;;){const {done,value}=await rd.read(); if(done)break; await w.write(value); got+=value.length; onp?.(got,total);}
+  await w.close();
+  if(total&&got<total) throw new Error("Download incomplete");
+  await fh.move?.(m.file).catch?.(()=>{}); 
+  let final; try{final=await dir.getFileHandle(m.file);}catch(e){final=fh;}
+  LOCAL.stored=final.name; LS.set("local_stored",final.name); return final.name;
+}
+async function localFile(){
+  if(LOCAL.picked) return LOCAL.picked;
+  const dir=await opfsDir(); return await (await dir.getFileHandle(LOCAL.stored)).getFile();
+}
+async function loadLocal(){
+  if(LOCAL.ready) return LOCAL.engine;
+  if(LOCAL.loading) return LOCAL.loading;
+  LOCAL.loading=(async()=>{
+    if(!navigator.gpu) throw new Error("This phone's browser has no WebGPU, so on-device AI can't run here. Update Chrome.");
+    step("🧩 Loading on-device model into GPU (first load ~20-60 s)");
+    LOCAL.lib=LOCAL.lib||await import("https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm");
+    const file=await localFile();
+    LOCAL.engine=await LOCAL.lib.Engine.create({model:file,mainExecutorSettings:{maxNumTokens:4096}});
+    LOCAL.ready=true; doneStep(); return LOCAL.engine;
+  })();
+  try{return await LOCAL.loading;}finally{LOCAL.loading=null;}
+}
+function localSys(){
+  const tl=TOOLS.filter(t=>LOCAL_TOOLS.includes(t.name)).map(t=>`- ${t.name}(${Object.keys(t.parameters.properties).join(", ")}): ${t.description.split(".")[0]}`).join("\n");
+  return SYS()+`
+
+TOOLS. To use a tool reply with ONLY one line exactly like:
+CALL {"name":"tool_name","args":{...}}
+Then wait for RESULT and continue. When finished, reply normally (no CALL). Available tools:
+${tl}`;
+}
+async function runLocal(text,img){
+  const eng=await loadLocal(); $("sub").textContent="On-device · "+(LOCAL.stored||"model").replace(/-web\.litertlm$/,"");
+  PROG.model="on-device";
+  const conv=await eng.createConversation({preface:{messages:[{role:"system",content:localSys()},...HIST.slice(-8).map(h=>({role:h.r==="u"?"user":"model",content:h.t}))]},sessionConfig:{maxOutputTokens:768}});
+  let msg=img?text+"\n(The user attached a photo, but on-device mode can't see images yet.)":text;
+  try{
+    for(let i=0;i<5;i++){
+      if(ABORT.signal.aborted){conv.cancel?.();throw Object.assign(new Error("stopped"),{name:"AbortError"});}
+      const r=await conv.sendMessage(msg);
+      const out=(r.content?.[0]?.text??(typeof r.content==="string"?r.content:"")).trim();
+      const m=out.match(/CALL\s*(\{[\s\S]*\})/);
+      if(!m) return out.replace(/^CALL.*$/gm,"").trim()||"(no answer)";
+      let call; try{call=JSON.parse(m[1]);}catch(e){msg="RESULT: invalid JSON, try again with valid JSON.";continue;}
+      let res; try{res=LOCAL_TOOLS.includes(call.name)&&H[call.name]?await H[call.name](call.args||{}):{error:"unknown tool"};}catch(e){res={error:String(e.message||e)};}
+      doneStep(); msg="RESULT "+call.name+": "+JSON.stringify(res).slice(0,3000);
+    }
+    return "I ran out of steps on-device. Try asking more simply.";
+  }finally{try{conv.delete?.();}catch(e){}}
 }
 function step(t){if(!curSteps)return;doneStep();const d=document.createElement("div");d.className="st run";d.textContent=t;curSteps.appendChild(d);scroll();}
 function doneStep(){curSteps?.querySelectorAll(".st.run").forEach(e=>e.classList.remove("run"));}
@@ -343,7 +444,7 @@ $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("
 
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
 $("inp").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(120,e.target.scrollHeight)+"px";$("mic").textContent=e.target.value.trim()||PENDING_IMG?"➤":"🎙";});
-$("mic").onclick=()=>{ if($("inp").value.trim()||PENDING_IMG) return send(); if(LISTENING) return stopListen(); if(BUSY||SPEAKING){stopAll();return;} listen(); };
+$("mic").onclick=()=>{ if($("inp").value.trim()||PENDING_IMG) return send(); if(LISTENING) return stopListen(); if(SPEAKING&&!BUSY){stopSpeak();} if(BUSY){stopAll();toast("Stopped");return;} unlockAudio(); listen(); };
 function send(){const t=$("inp").value.trim()||(PENDING_IMG?"What do you see? Help me with this.":"");if(!t)return;$("inp").value="";$("inp").style.height="auto";$("mic").textContent="🎙";unlockAudio();run(t);}
 $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Image();const rd=new FileReader();
   rd.onload=()=>{img.onload=()=>{const k=Math.min(1,1280/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
@@ -355,20 +456,30 @@ let LISTENING=false,SPEAKING=false,REC=null;
 function setState(s){STATE=s;$("state").textContent={idle:"Standing by",listen:"Listening…",think:"Thinking…",speak:"Speaking"}[s]||s;$("mic").classList.toggle("on",s==="listen");}
 function listen(){
   stopSpeak(); const b=bridge();
-  if(b?.startListeningWithLang){LISTENING=true;setState("listen");try{b.startListeningWithLang(CFG.lang);}catch(e){b.startListening?.();}return;}
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){toast("Voice input not supported here – type instead");return;}
-  REC=new SR();REC.lang=CFG.lang;REC.interimResults=true;REC.maxAlternatives=1;
-  REC.onresult=e=>{const r=e.results[e.results.length-1];$("inp").value=r[0].transcript;if(r.isFinal){const t=r[0].transcript;$("inp").value="";LISTENING=false;run(t);}};
-  REC.onerror=e=>{LISTENING=false;setState("idle");if(e.error==="not-allowed")toast("Microphone permission denied");};
-  REC.onend=()=>{if(LISTENING){LISTENING=false;setState(BUSY?"think":"idle");}};
-  LISTENING=true;setState("listen");try{REC.start();}catch(e){LISTENING=false;setState("idle");}
+  if(b?.startListeningWithLang||b?.startListening){
+    try{ if(b.hasMicPermission&&!b.hasMicPermission()){b.requestMicPermission?.();toast("Allow the microphone, then tap 🎙 again");return;} }catch(e){}
+    LISTENING=true;setState("listen");try{b.startListeningWithLang?b.startListeningWithLang(CFG.lang):b.startListening();}catch(e){LISTENING=false;setState("idle");toast("Mic error: "+e.message);}return;}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){toast("This browser has no voice input. Open JARVIS in Google Chrome.");return;}
+  if(location.protocol!=="https:"&&!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){toast("Voice needs the https link");return;}
+  try{REC?.abort();}catch(e){}
+  REC=new SR();REC.lang=CFG.lang;REC.interimResults=true;REC.continuous=false;REC.maxAlternatives=1;
+  let heard="",sent=false;
+  const fire=t=>{if(sent)return;t=(t||"").trim();if(!t)return;sent=true;LISTENING=false;$("inp").value="";$("inp").dispatchEvent(new Event("input"));run(t);};
+  REC.onresult=e=>{let fin="",tmp="";for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];(r.isFinal?(fin+=r[0].transcript):(tmp+=r[0].transcript));}
+    heard=(fin||tmp)||heard;$("inp").value=heard;$("state").textContent="Listening… “"+heard.slice(-40)+"”";if(fin)fire(fin);};
+  REC.onerror=e=>{const why={"not-allowed":"Microphone blocked – tap the 🔒 in the address bar → Permissions → Microphone → Allow","service-not-allowed":"Microphone blocked by the browser","no-speech":"I didn't hear anything – tap 🎙 and speak right away","audio-capture":"No microphone found / in use by another app","network":"Voice needs internet (Google speech service)","language-not-supported":"Speech language not supported – change it in ⚙️"}[e.error]||("Voice error: "+e.error);
+    if(e.error!=="aborted")toast(why);};
+  REC.onend=()=>{if(!sent&&heard)fire(heard);else if(!sent){LISTENING=false;setState(BUSY?"think":"idle");}};
+  LISTENING=true;setState("listen");
+  try{REC.start();}catch(e){LISTENING=false;setState("idle");toast("Mic busy – try again");}
 }
 function stopListen(){LISTENING=false;try{REC?.stop();}catch(e){}try{bridge()?.stopListening?.();}catch(e){}setState("idle");}
 window.onAndroidSpeechPartial=t=>{$("inp").value=t;};
 window.onAndroidSpeechResult=t=>{LISTENING=false;$("inp").value="";if(t)run(t);else setState("idle");};
-window.onAndroidSpeechError=c=>{LISTENING=false;setState("idle");if(c!==7)toast("Didn't catch that ("+c+")");};
+window.onAndroidSpeechError=c=>{LISTENING=false;setState(BUSY?"think":"idle");toast({7:"I didn't catch that – tap 🎙 and speak",6:"No speech heard",9:"Microphone permission needed",2:"Voice needs internet",3:"Mic audio error","-1":"Mic permission needed","-2":"Speech service unavailable"}[c]||("Voice error "+c));};
 window.onAndroidSpeechStart=()=>setState("listen");window.onAndroidSpeechEnd=()=>{};
-function voices(){return speechSynthesis?.getVoices?.()||[];}
+function voices(){return window.speechSynthesis?.getVoices?.()||[];}
 function pickVoice(){const v=voices();return v.find(x=>x.name===CFG.voice)||v.find(x=>/en-GB/i.test(x.lang)&&/male|daniel|george|arthur/i.test(x.name))||v.find(x=>x.lang===CFG.lang)||v.find(x=>/en-GB/.test(x.lang))||v[0];}
 function clean(t){return t.replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/https?:\/\/\S+/g,"").replace(/[*#`_>|]/g,"").replace(/^[-•]\s*/gm,"").replace(/\s+/g," ").trim();}
 function speak(t,done){
@@ -390,7 +501,12 @@ function locate(){return new Promise(res=>{if(!navigator.geolocation)return res(
 function openSheet(k){const i=$("shIn");$("sh").style.display="block";
   if(k==="set"){
     i.innerHTML=`<h3>SETTINGS</h3>
-    <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"></div>
+    <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"><button class="btn" style="margin-top:6px" onclick="testKey()">Test key &amp; pick models</button><small id="keyRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
+    <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
+    <div class="fld"><label>On-device model ${LOCAL.stored?"· saved: "+esc(LOCAL.stored):"· not downloaded"}${navigator.gpu?"":" · ⚠️ no WebGPU in this browser"}</label>
+      <select id="sLocal">${Object.entries(LOCAL_MODELS).map(([k,m])=>`<option value="${k}" ${k===CFG.localModel?"selected":""}>${m.name}</option>`).join("")}</select>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="dlLocal()">Download (Wi-Fi)</button><button class="btn" onclick="$('pickModel').click()">Use a .litertlm file</button><button class="btn" onclick="testLocal()">Test on-device</button></div>
+      <input type="file" id="pickModel" hidden onchange="pickLocal(this.files[0])"><small id="locRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
     <div class="fld"><label>Your name</label><input id="sName" value="${esc(CFG.name)}"></div>
     <div class="fld"><label>Address me as</label><input id="sTitle" value="${esc(CFG.title)}"></div>
     <div class="fld"><label>Home city (fallback for weather)</label><input id="sCity" value="${esc(CFG.city)}" placeholder="Guwahati"></div>
@@ -417,10 +533,31 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
      <div style="margin-top:12px;display:flex;gap:8px"><button class="btn pri" onclick="closeSheet();briefing(false)">Brief me now</button><button class="btn" onclick="closeSheet()">Close</button></div>`;
   }
 }
+
+async function testKey(){const k=$("sKey").value.trim();const o=$("keyRes");if(!k){o.textContent="Paste a key first.";return;}
+  o.textContent="Checking with Google…";
+  try{const names=await listModels(k);const lad=pickLadder(names);if(!lad.length){o.textContent="Key works, but no Gemini chat models are enabled for it.";return;}
+    CFG.key=k;CFG.models=lad.join(", ");$("sModels").value=CFG.models;save();
+    o.textContent="Checking a reply from "+lad[0]+"…";const t0=Date.now();
+    const j=await gemini({contents:[{role:"user",parts:[{text:"Reply with exactly: JARVIS online"}]}]},{timeout:30000});
+    o.textContent="✅ Key OK. "+j._model+" replied in "+((Date.now()-t0)/1000).toFixed(1)+" s: \""+partsText(j.candidates?.[0])+"\"\nModels: "+CFG.models;}
+  catch(e){o.textContent="❌ "+(e.message==="BAD_KEY"?"Google refused this key. Make a new one at aistudio.google.com/apikey":e.message);}}
+async function dlLocal(){const k=$("sLocal").value,o=$("locRes");CFG.localModel=k;save();
+  if(navigator.connection?.type==="cellular"&&!await sure("You're on mobile data. Download about "+LOCAL_MODELS[k].name.match(/\(([^,)]+)/)[1]+"?"))return;
+  o.textContent="Starting download…";
+  try{await downloadLocal(k,(g,t)=>o.textContent="Downloading "+(g/1048576).toFixed(0)+" / "+(t/1048576).toFixed(0)+" MB ("+(t?Math.floor(g*100/t):0)+"%) – keep this screen open");
+    LOCAL.ready=false;LOCAL.engine=null;o.textContent="✅ Saved on phone. Tap Test on-device.";}catch(e){o.textContent="❌ "+e.message;}}
+function pickLocal(f){if(!f)return;LOCAL.picked=f;LOCAL.stored=f.name;LOCAL.ready=false;LOCAL.engine=null;$("locRes").textContent="Using "+f.name+" for this session ("+(f.size/1048576).toFixed(0)+" MB). Tap Test on-device.";}
+async function testLocal(){const o=$("locRes");o.textContent="Loading model into GPU…";const t0=Date.now();
+  try{const eng=await loadLocal();const c=await eng.createConversation({sessionConfig:{maxOutputTokens:30}});const r=await c.sendMessage("Say: JARVIS online, offline mode.");
+    o.textContent="✅ On-device OK in "+((Date.now()-t0)/1000).toFixed(0)+" s: "+(r.content?.[0]?.text||"");c.delete?.();}catch(e){o.textContent="❌ "+e.message;}}
+function sure(q){return new Promise(res=>{const c=document.createElement("div");c.className="card";c.style.cssText="position:fixed;left:12px;right:12px;bottom:30%;z-index:120;max-width:none";
+  c.innerHTML=`<div class="b">${esc(q)}</div><div class="row"><button class="btn pri">Yes</button><button class="btn">No</button></div>`;document.body.appendChild(c);
+  const [y,n]=c.querySelectorAll("button");y.onclick=()=>{c.remove();res(true)};n.onclick=()=>{c.remove();res(false)};});}
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;save();closeSheet();toast("Saved");
+  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
 function testVoice(){CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak("At your service, "+($("sTitle").value||"Sir")+". All systems online.");}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
