@@ -6,12 +6,13 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.Toast;
 
-/** Opening the add-on just jumps to Accessibility settings. */
+/** Opening the add-on: ?notif=1 opens Notification access, otherwise Accessibility. */
 public class SetupActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        Toast.makeText(this, "Turn ON \"JARVIS Auto-Send\"", Toast.LENGTH_LONG).show();
-        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        boolean notif = getIntent() != null && getIntent().getBooleanExtra("notif", false);
+        Toast.makeText(this, notif ? "Turn ON \"JARVIS Auto-Send\" for notification access" : "Turn ON \"JARVIS Auto-Send\"", Toast.LENGTH_LONG).show();
+        startActivity(new Intent(notif ? Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS : Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
     }
 }

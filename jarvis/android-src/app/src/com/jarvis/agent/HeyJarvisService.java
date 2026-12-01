@@ -28,6 +28,7 @@ public class HeyJarvisService extends Service {
     static final String CH = "jarvis_listen";
     static volatile boolean running = false;
     static volatile long pausedUntil = 0;
+    static volatile boolean foreground = false;
     static String lang = "en-IN";
     static HeyJarvisService self;
 
@@ -87,11 +88,11 @@ public class HeyJarvisService extends Service {
             if (!SpeechRecognizer.isRecognitionAvailable(this)) { say("Speech recognition is not available on this phone."); stopSelf(); return; }
             sr = SpeechRecognizer.createSpeechRecognizer(this);
             sr.setRecognitionListener(new RecognitionListener() {
-                public void onReadyForSpeech(Bundle x) {}
+                public void onReadyForSpeech(Bundle x) { ui(true); }
                 public void onBeginningOfSpeech() {}
                 public void onRmsChanged(float r) {}
                 public void onBufferReceived(byte[] x) {}
-                public void onEndOfSpeech() {}
+                public void onEndOfSpeech() { ui(false); }
                 public void onPartialResults(Bundle x) {}
                 public void onEvent(int t, Bundle x) {}
                 public void onError(int e) {
@@ -117,6 +118,11 @@ public class HeyJarvisService extends Service {
 
     void handle(ArrayList<String> alts) {
         if (alts.isEmpty()) return;
+        if (foreground) { // app on screen: no wake word needed
+            Matcher fm = WAKE.matcher(alts.get(0).trim());
+            String cmd = fm.matches() && fm.group(4) != null ? fm.group(4).trim() : alts.get(0).trim();
+            if (!cmd.isEmpty()) dispatch(cmd); return;
+        }
         if (awaiting && System.currentTimeMillis() < awaitUntil) { awaiting = false; dispatch(alts.get(0)); return; }
         awaiting = false;
         for (String t : alts) {
@@ -137,6 +143,7 @@ public class HeyJarvisService extends Service {
         a.callJs("window.onBackgroundCommand&&window.onBackgroundCommand(" + JSONObject.quote(cmd) + ")");
     }
 
+    void ui(boolean on) { if (!foreground) return; MainActivity a = MainActivity.instance; if (a != null) a.callJs("window.onBgListening&&window.onBgListening(" + on + ")"); }
     void say(String t) { MainActivity a = MainActivity.instance; if (a != null) a.nativeSay(t); }
 
     @Override public void onDestroy() {

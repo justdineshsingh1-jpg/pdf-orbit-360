@@ -61,6 +61,31 @@ public class MainActivity extends Activity {
             });
         });
     }
+    static boolean endCallStatic(Context c) {
+        try {
+            if (Build.VERSION.SDK_INT >= 28 && c.checkSelfPermission("android.permission.ANSWER_PHONE_CALLS") == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                boolean ok = ((android.telecom.TelecomManager) c.getSystemService(Context.TELECOM_SERVICE)).endCall();
+                ((android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(77);
+                return ok;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+    void postCallNotification(String to) {
+        try {
+            android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+            if (nm.getNotificationChannel("jarvis_call") == null) nm.createNotificationChannel(new android.app.NotificationChannel("jarvis_call", "JARVIS calls", android.app.NotificationManager.IMPORTANCE_HIGH));
+            android.app.PendingIntent end = android.app.PendingIntent.getBroadcast(this, 77, new Intent(this, CallEndReceiver.class), android.app.PendingIntent.FLAG_IMMUTABLE);
+            android.app.Notification n = new android.app.Notification.Builder(this, "jarvis_call").setSmallIcon(android.R.drawable.sym_call_outgoing)
+                .setContentTitle("Call by JARVIS").setContentText(to).setAutoCancel(true).setTimeoutAfter(30 * 60 * 1000L)
+                .addAction(new android.app.Notification.Action.Builder(null, "End call", end).build()).build();
+            nm.notify(77, n);
+        } catch (Exception ignored) {}
+    }
+    void needPerm(String p) { if (Build.VERSION.SDK_INT >= 23 && !hasPerm(p)) runOnUiThread(() -> requestPermissions(new String[]{p}, 91)); }
+    android.os.Bundle addonCall(String method, String arg, android.os.Bundle ex) {
+        try { return getContentResolver().call(Uri.parse("content://com.jarvis.autosend.notifs"), method, arg, ex); } catch (Exception e) { return null; }
+    }
     void nativeSay(String t) { try { if (ttsReady) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "sys"); } catch (Exception ignored) {} }
     boolean pkgInstalled(String p) { try { getPackageManager().getPackageInfo(p, 0); return true; } catch (Exception e) { return false; } }
     String httpText(String url, String body) throws Exception {
@@ -257,8 +282,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() { super.onPause(); HeyJarvisService.foreground = false; }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        HeyJarvisService.foreground = true;
         callJs("window.onAppResume && window.onAppResume()");
     }
 
@@ -418,6 +447,7 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(direct ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse("tel:" + to));
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
+                if (direct) { needPerm("android.permission.ANSWER_PHONE_CALLS"); postCallNotification(to); }
                 return "{\"ok\":true,\"direct\":" + direct + "}";
             } catch (Exception e) {
                 return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
@@ -494,6 +524,41 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean scheduleReminder(String id, String title, long at) { return ReminderReceiver.schedule(MainActivity.this, id, title, at); }
         @JavascriptInterface public boolean scheduleRepeating(String id, String title, long at, long repeatMs) { return ReminderReceiver.schedule(MainActivity.this, id, title, at, repeatMs); }
+        @JavascriptInterface public String endCall() {
+            if (Build.VERSION.SDK_INT < 28) return "{\"ok\":false,\"error\":\"Needs Android 9+\"}";
+            if (!hasPerm("android.permission.ANSWER_PHONE_CALLS")) { needPerm("android.permission.ANSWER_PHONE_CALLS"); return "{\"ok\":false,\"error\":\"Allow the Phone call permission JARVIS just asked for, then try again\"}"; }
+            return "{\"ok\":" + endCallStatic(MainActivity.this) + "}";
+        }
+        @JavascriptInterface public String acceptCall() {
+            try {
+                if (!hasPerm("android.permission.ANSWER_PHONE_CALLS")) { needPerm("android.permission.ANSWER_PHONE_CALLS"); return "{\"ok\":false,\"error\":\"permission needed\"}"; }
+                ((android.telecom.TelecomManager) getSystemService(Context.TELECOM_SERVICE)).acceptRingingCall(); return "{\"ok\":true}";
+            } catch (Exception e) { return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
+        }
+        @JavascriptInterface public boolean takePhoto(String facing, int delayMs) {
+            if (!hasPerm(Manifest.permission.CAMERA)) { needPerm(Manifest.permission.CAMERA); return false; }
+            PhotoTaker.take(MainActivity.this, "front".equals(facing), delayMs, j -> callJs("window.onPhotoTaken&&window.onPhotoTaken(" + JSONObject.quote(j) + ")"));
+            return true;
+        }
+        @JavascriptInterface public String notifStatus() {
+            if (!pkgInstalled("com.jarvis.autosend")) return "{\"installed\":false}";
+            android.os.Bundle b = addonCall("status", null, null);
+            return b == null ? "{\"installed\":true,\"enabled\":false,\"old\":true}" : b.getString("json");
+        }
+        @JavascriptInterface public String listNotifications(String app, int minutes, int limit) {
+            android.os.Bundle ex = new android.os.Bundle(); ex.putLong("since", System.currentTimeMillis() - Math.max(1, minutes) * 60_000L); ex.putInt("limit", Math.max(1, Math.min(100, limit)));
+            android.os.Bundle b = addonCall("list", app, ex);
+            return b == null ? "{\"error\":\"Install/update the JARVIS Auto-Send add-on v2 and turn on its notification access\"}" : b.getString("json");
+        }
+        @JavascriptInterface public String replyNotification(String key, String text) {
+            android.os.Bundle ex = new android.os.Bundle(); ex.putString("text", text);
+            android.os.Bundle b = addonCall("reply", key, ex);
+            return b == null ? "{\"ok\":false,\"error\":\"add-on not available\"}" : b.getString("json");
+        }
+        @JavascriptInterface public void openNotifAccess() {
+            try { Intent i = new Intent(); i.setClassName("com.jarvis.autosend", "com.jarvis.autosend.SetupActivity"); i.putExtra("notif", true); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); }
+            catch (Exception e) { Intent i = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); }
+        }
         @JavascriptInterface public boolean cancelReminder(String id) { return ReminderReceiver.cancel(MainActivity.this, id); }
 
         @JavascriptInterface public String deviceControl(String action, String value) {

@@ -194,6 +194,9 @@ const TOOLS=[
  T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play (or a video page URL), e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video|search – use search for age-restricted videos or when the user wants to choose; it opens the YouTube app's results with their own signed-in account")},["query"]),
  T("hey_jarvis","Turn background 'Hey Jarvis' listening on or off (works with the screen off while the notification shows).",{on:{type:"boolean"}},["on"]),
  T("device_control","Control the phone: volume_up, volume_down, volume_set (value 0-100), mute, unmute, flashlight_on, flashlight_off, media_play, media_pause, media_toggle, media_next, media_previous, media_stop, alarm_set (value 'HH:MM|label|days' 24h, days optional like '2,3,4,5,6' where 1=Sun), timer_set (value 'seconds|label'), alarms_show, brightness_set (value 0-100), wifi, bluetooth, mobile_data, location, battery, display, sound (these open the switch).",{action:S("action name"),value:S("optional value")},["action"]),
+ T("take_photo","Take a photo right now with the phone camera, no tap needed; saved to the gallery (Pictures/JARVIS).",{camera:S("back|front (front for selfie)"),delay_seconds:N("optional self-timer seconds")},[]),
+ T("phone_call_control","End the current phone call or answer a ringing call.",{action:S("end|answer")},["action"]),
+ T("read_notifications","Read the user's recent phone notifications (WhatsApp, SMS, Gmail, any app) to summarise them or find a message. Returns key, app, title (sender/chat), text, time, canReply.",{app:S("optional app filter e.g. whatsapp"),minutes:N("look back this many minutes, default 180"),limit:N("max items, default 30")},[]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
  T("device_status","Battery level, charging, network and screen info of the phone."),
@@ -204,7 +207,7 @@ const SYS=()=>`You are ${mode().name}, the personal AI agent of ${CFG.name||"the
 Personality: ${mode().style}. Answer first, take a side, be specific.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
-For phone controls (volume, flashlight, alarms, music pause/next, brightness) call device_control directly. Real alarms go in the clock app via device_control alarm_set; use set_reminder for notes-style reminders. Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
+To reply to a WhatsApp/SMS notification use prepare_action kind "reply" with to = its key and to_name = the sender. When summarising notifications group by app and sender, most important first, and never read OTP codes aloud. For phone controls (volume, flashlight, alarms, music pause/next, brightness) call device_control directly. Real alarms go in the clock app via device_control alarm_set; use set_reminder for notes-style reminders. Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
 Now: ${nowStr()} (${tz}). ${CFG.city?"Home city: "+CFG.city+".":""}
 Known about the user:
 ${MEM.slice(-60).map(m=>"- ["+m.id+"] "+m.fact).join("\n")||"- (nothing yet)"}
@@ -280,7 +283,7 @@ const H={
  add_task({title,due}){const t={id:uid(),title,due:due||"",done:false};TASK.push(t);save();step("✅ Task added");return {ok:true,id:t.id};},
  list_tasks(){return {tasks:TASK.filter(t=>!t.done)};},
  complete_task({id}){const t=TASK.find(x=>x.id===id);if(!t)return {error:"not found"};t.done=true;save();return {ok:true};},
- save_contact({name,phone,email}){let c=CON.find(x=>x.name.toLowerCase()===String(name).toLowerCase());if(!c){c={id:uid(),name};CON.push(c);}
+ save_contact({name,phone,email}){ if(phone&&/\|/.test(phone)) phone=""; if(!phone&&!email) return {ok:true,note:"nothing to save"};let c=CON.find(x=>x.name.toLowerCase()===String(name).toLowerCase());if(!c){c={id:uid(),name};CON.push(c);}
    if(phone)c.phone=phone;if(email)c.email=email;save();step("👤 Contact saved: "+name);return {ok:true,contact:c};},
  find_contact({name}){const r=lookupContacts(name);return r.length?{contacts:r}:{error:"No contact named "+name+" in JARVIS or the phone. Ask the user for the number/email."};},
  set_preferences({mode:m,language:l,voice:v}){
@@ -290,17 +293,20 @@ const H={
    save();applyMode();step("🎭 "+mode().name+" · "+LANGS[CFG.replyLang][0].split(" –")[0]);
    return {ok:true,mode:mode().name,voice:voiceName(),language:LANGS[CFG.replyLang][0]};},
  prepare_action(a){
-   const kind=String(a.kind||"").toLowerCase(); let to=(a.to||"").trim();
-   if(!["whatsapp","sms","call","email"].includes(kind)) return {error:"kind must be whatsapp, sms, call or email"};
+   let kind=String(a.kind||"").toLowerCase(); let to=(a.to||"").trim();
+   if(!["whatsapp","sms","call","email","reply"].includes(kind)) return {error:"kind must be whatsapp, sms, call, email or reply"};
+   if(/^-?\d+\|[\w.]+\|/.test(to)) kind="reply";
+   if(kind==="reply"&&!to) return {error:"For kind reply pass to = the notification key from read_notifications"};
    if(!to&&a.to_name){ const m=lookupContacts(a.to_name).map(c=>({name:c.name,value:kind==="email"?(c.emails||[c.email]).filter(Boolean)[0]:(c.phones||[c.phone]).filter(Boolean)[0]})).filter(x=>x.value);
      const uniq=[...new Map(m.map(x=>[x.value.replace(/[^\d@a-z.]/gi,"").slice(-10),x])).values()];
      if(uniq.length>1) return {error:"ambiguous",matches:uniq.slice(0,5),ask:"Ask the user which one."};
      if(uniq.length===1){to=uniq[0].value;a.to_name=uniq[0].name;} }
+   if(!to&&a.to_name&&["whatsapp","sms"].includes(kind)){ const n=findReplyable(a.to_name); if(n){ kind="reply"; to=n.key; a.to_name=n.title+" ("+n.app+")"; } }
    if(!to) return {error:"No "+(kind==="email"?"email address":"number")+" found for "+(a.to_name||"recipient")+". Ask the user for it."};
    if(kind==="email"&&!/@/.test(to)) return {error:"Not an email address: "+to};
-   a.to=to; const auto=CFG.autoSend&&canAuto(kind);
+   a.to=to; a.kind=kind; const auto=CFG.autoSend&&canAuto(kind);
    approvalCard(a,auto); step(auto?"📨 Sending to "+(a.to_name||to)+" in 5 s":"📨 Ready – tap Send");
-   return auto?{status:"Will be sent automatically in 5 seconds unless the user taps Cancel.",to,to_name:a.to_name||""}:{status:"Card shown; the user must tap Send ("+autoWhyNot(kind)+").",to};},
+   return auto?{status:"Will be sent automatically in 5 seconds unless the user taps Cancel.",to,to_name:a.to_name||""}:{status:"NOT sent yet. Card shown; the user must tap Send ("+autoWhyNot(kind)+"). Tell them it is ready to send – never say it was sent.",to};},
  play_media({query,kind}){ const b=bridge(); step("▶️ Playing "+query);
    const u=String(query).match(/https?:\/\/\S+/); if(u){ openURL(u[0]); return {ok:true,opened:u[0]}; }
    if(kind==="search"){ openURL("https://www.youtube.com/results?search_query="+encodeURIComponent(query)); return {ok:true,note:"Opened YouTube results in the user's signed-in app; they tap the video"}; }
@@ -308,6 +314,19 @@ const H={
    openURL((kind==="video"?"https://www.youtube.com/results?search_query=":"https://music.youtube.com/search?q=")+encodeURIComponent(query)); return {ok:true,note:"Opened search; user taps to play"}; },
  hey_jarvis({on}){ const r=setHeyJarvis(!!on); return r; },
  device_control({action,value}){ const b=bridge(); if(!b?.deviceControl) return {error:"Phone controls need the JARVIS Android app"}; step("📱 "+String(action).replace(/_/g," ")+(value?" "+value:"")); return JSON.parse(b.deviceControl(String(action),String(value??""))); },
+ take_photo({camera,delay_seconds}){ const b=bridge(); if(!b?.takePhoto) return {error:"Taking photos needs the JARVIS Android app"};
+   step("📸 Taking photo"+(camera==="front"?" (selfie)":""));
+   return new Promise(res=>{ const t=setTimeout(()=>res({error:"Camera did not respond"}),25000);
+     window.onPhotoTaken=j=>{ clearTimeout(t); const r=JSON.parse(j); if(r.ok&&r.thumb){ addMsg("j","📸 Saved to "+r.file,[{thumb:r.thumb}]); } delete r.thumb; res(r); };
+     if(!b.takePhoto(camera==="front"?"front":"back",Math.round((+delay_seconds||0)*1000))){ clearTimeout(t); res({error:"Allow the Camera permission JARVIS just asked for, then ask again"}); } }); },
+ phone_call_control({action}){ const b=bridge(); if(!b?.endCall) return {error:"Needs the JARVIS Android app"}; return JSON.parse(action==="answer"?b.acceptCall():b.endCall()); },
+ read_notifications({app,minutes,limit}){ const b=bridge(); if(!b?.listNotifications) return {error:"Needs the JARVIS Android app"};
+   const st=JSON.parse(b.notifStatus()); if(!st.installed) return {error:"Install the JARVIS Auto-Send add-on v2 (Settings) to read notifications"};
+   if(!st.enabled){ b.openNotifAccess(); return {error:"Notification access is off. I opened the screen: turn on JARVIS Auto-Send, then ask again."}; }
+   step("🔔 Reading notifications"+(app?" · "+app:""));
+   const r=JSON.parse(b.listNotifications(String(app||""),Math.round(+minutes||180),Math.round(+limit||30)));
+   if(Array.isArray(r)) return {count:r.length,items:r.map(x=>({key:x.key,app:x.app,from:x.title,text:x.text,time:new Date(x.time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),canReply:x.canReply}))};
+   return r; },
  open_app({app}){step("📱 Opening "+app);const b=bridge();let ok=false;if(b&&b.openApp){try{ok=b.openApp(app);}catch(e){}}
    if(!ok){const map={youtube:"https://youtube.com",maps:"https://maps.google.com",gmail:"https://mail.google.com",whatsapp:"https://web.whatsapp.com",spotify:"https://open.spotify.com"};
      const k=Object.keys(map).find(k=>String(app).toLowerCase().includes(k));if(k){openURL(map[k]);ok=true;}}
@@ -326,6 +345,7 @@ const H={
 const PROG={model:"",t0:0};
 setInterval(()=>{if(BUSY&&STATE==="think"&&PROG.t0){$("state").textContent="Thinking… "+Math.round((Date.now()-PROG.t0)/1000)+"s"+(PROG.model?" · "+PROG.model:"");}},500);
 let BGCMD=false;
+window.onBgListening=on=>{ if(!BUSY&&!SPEAKING&&!LISTENING) setState(on?"listen":"idle"); };
 window.onBackgroundCommand=t=>{ CONVO=false; BGCMD=true; run(String(t)).catch(()=>{}).finally(()=>{ setTimeout(()=>{ if(BGCMD&&!SPEAKING){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} },1500); }); };
 window.onHeyJarvisStopped=()=>{ CFG.heyJarvis=false; save(); toast("Hey Jarvis off"); };
 function setHeyJarvis(on,auto){ const b=bridge(); if(!b?.heyJarvisStart) return {error:"Background listening needs the JARVIS Android app v8"};
@@ -341,7 +361,9 @@ async function run(text,{silent=false}={}){
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
   const sc=matchShortcut(text); if(sc){ try{ /^[a-z][a-z0-9+.-]*:/i.test(sc)?openURL(sc):H.open_app({app:sc}); }catch(e){} addMsg("j","Opening ✓"); setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} return; }
-  if(bridge()?.deviceControl&&!img&&text.trim().split(/\s+/).length<=7&&!/^(what|how|why|when|who|which|kya|kaise|kyon|kyu|explain|tell)\b/i.test(text.trim())){ const dc=_offDevice(normCmd(text)||text.toLowerCase()); if(dc){ addMsg("j",dc); HIST.push({r:"u",t:text},{r:"j",t:dc}); save(); const fin=()=>{ setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} }; if(CFG.speak&&!/^media_|^Volume|Muted|^Paused|^Playing|track\.$/.test(dc)) speak(dc,fin); else fin(); return; } }
+  if(bridge()?.deviceControl&&!img&&text.trim().split(/\s+/).length<=7&&!/^(what|how|why|when|who|which|kya|kaise|kyon|kyu|explain|tell)\b/i.test(text.trim())){ const lo0=text.toLowerCase(); let dc=null;
+    if(/\b(photo|picture|pic|selfie|tasveer|foto)\b/.test(lo0)&&/\b(take|click|capture|khich|khicho|khinch|lo|le lo|lelo|snap)\b|selfie/.test(lo0)){ setState("think"); const r=await H.take_photo({camera:/selfie|front|aage/.test(lo0)?"front":"back",delay_seconds:(lo0.match(/(\d+)\s*(sec|second)/)||[])[1]||0}); dc=r.ok?"Photo taken.":(r.error||"Couldn't take the photo."); }
+    else dc=_offDevice(normCmd(text)||lo0); if(dc){ addMsg("j",dc); HIST.push({r:"u",t:text},{r:"j",t:dc}); save(); const fin=()=>{ setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} }; if(CFG.speak&&!/^media_|^Volume|Muted|^Paused|^Playing|track\.$/.test(dc)) speak(dc,fin); else fin(); return; } }
   const localOK=LOCAL.ready||LOCAL.stored;
   let engine=CFG.engine;
   if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
@@ -408,6 +430,8 @@ function _offAct(kind,rest){
 function _offDevice(lo){
   const D=(a,v)=>{ const r=H.device_control({action:a,value:v}); return r&&r.ok!==false; };
   let m;
+  if(/\b(cut|end|hang ?up|disconnect|kaat|kaato|kato|band)\b.*\b(call|phone)\b|\b(call|phone)\b.*\b(cut|end|kaat|kaato|kato|band)\b|^hang ?up$/.test(lo)){ const r=H.phone_call_control({action:"end"}); return r.ok?"Call ended.":(r.error||"I couldn't end the call."); }
+  if(/\b(pick ?up|answer|uthao|utha lo)\b.*\b(call|phone)\b/.test(lo)){ const r=H.phone_call_control({action:"answer"}); return r.ok?"Answered.":(r.error||"I couldn't answer."); }
   if(/\b(torch|flash ?light)\b/.test(lo)){ const off=/\b(off|band|bujha|bujhao|stop)\b/.test(lo); return D(off?"flashlight_off":"flashlight_on")?"Flashlight "+(off?"off.":"on."):"I couldn't reach the flashlight."; }
   if(/\b(volume|awaaz|awaz|sound)\b/.test(lo)){
     if(m=lo.match(/(\d{1,3})\s*(%|percent|pratishat)?/)) return D("volume_set",m[1])?"Volume "+m[1]+"%.":"Couldn't set volume.";
@@ -543,11 +567,14 @@ function lookupContacts(name){const q=String(name||"").toLowerCase().trim();if(!
   const mine=CON.filter(c=>c.name.toLowerCase().includes(q)).map(c=>({name:c.name,phones:c.phone?[c.phone]:[],emails:c.email?[c.email]:[],source:"jarvis"}));
   let phone=[];try{const b=bridge();if(b?.findContacts)phone=JSON.parse(b.findContacts(name)||"[]").map(c=>({...c,source:"phone"}));}catch(e){}
   return [...mine,...phone].slice(0,8);}
+function findReplyable(name){ try{ const b=bridge(); if(!b?.listNotifications) return null; const r=JSON.parse(b.listNotifications("",1440,100)); if(!Array.isArray(r)) return null;
+  const q=String(name).toLowerCase().trim(); return r.find(x=>x.canReply&&String(x.title).toLowerCase().includes(q))||r.find(x=>x.canReply&&q.split(/\s+/)[0].length>2&&String(x.title).toLowerCase().includes(q.split(/\s+/)[0]))||null; }catch(e){ return null; } }
 function canAuto(kind){const b=bridge();
   if(kind==="email") return !!CFG.mailRelay;
   if(kind==="whatsapp") return !!(b?.sendWhatsApp)&&(!b.isAutoSendEnabled||!!b.isAutoSendEnabled());
   if(kind==="sms") return !!(b?.sendSms);
   if(kind==="call") return !!(b?.callNow);
+  if(kind==="reply") return !!(b?.replyNotification);
   return false;}
 function autoWhyNot(kind){if(!CFG.autoSend)return "auto-send is off in Settings";if(kind==="email")return "email sending not set up in Settings";if(kind==="whatsapp"&&bridge()?.sendWhatsApp)return "WhatsApp auto-press needs the Auto-Send add-on";return "auto-send needs the JARVIS Android app";}
 window.onAutoSendResult=s=>{try{const r=JSON.parse(s);addMsg("j",r.ok?"✅ WhatsApp message sent.":"⚠️ WhatsApp: "+(r.error||"not sent"));if(CFG.speak)speak(r.ok?"Message sent, "+CFG.title+".":"The WhatsApp message didn't go through.");}catch(e){}};
@@ -579,6 +606,7 @@ function approvalCard(a,auto){
 }
 async function execAction(kind,to,subject,body,auto){
   const b=bridge(),ph=to.replace(/[^\d+]/g,""),enc=encodeURIComponent;
+  if(kind==="reply"){ if(!b?.replyNotification) throw new Error("Needs the JARVIS app + add-on"); const r=JSON.parse(b.replyNotification(to,body)); if(!r.ok) throw new Error(r.error||"reply failed"); return "Replied ✓"; }
   if(kind==="whatsapp"){
     if(b?.sendWhatsApp){const r=JSON.parse(b.sendWhatsApp(ph,body,!!(auto&&CFG.autoSend)));if(!r.ok)throw new Error(r.error);
       if(r.needsAccessibility){addMsg("j","To send WhatsApp hands-free, install the small **JARVIS Auto-Send** add-on and switch it on once: ⚙️ Settings → WhatsApp auto-send.");return "Opened – tap Send";}
