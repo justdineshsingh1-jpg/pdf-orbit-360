@@ -100,6 +100,7 @@ const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","
 const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
 const mode=()=>MODES[CFG.mode]||MODES.jarvis;
 const voiceName=()=>CFG.voiceOverride||mode().voice;
+if(!LS.get("v8_fast",0)){ const ms=CFG.models.split(",").map(x=>x.trim()).filter(Boolean); const f="gemini-3.1-flash-lite"; CFG.models=[f,...ms.filter(x=>x!==f)].join(", "); LS.set("cfg",CFG); LS.set("v8_fast",1); }
 if(!LS.get("v7_fast",0)){ if(window.AndroidBridge){ CFG.ears="phone"; CFG.tts="phone"; LS.set("cfg",CFG); } LS.set("v7_fast",1); }
 if(!LS.get("v5_defaults",0)){ if(CFG.ttsVoice&&CFG.ttsVoice!=="Charon") CFG.voiceOverride=CFG.ttsVoice; LS.set("v5_defaults",1); }
 if(!LS.get("v4_defaults",0)){CFG.handsfree=true;CFG.autoSend=true;LS.set("v4_defaults",1);}
@@ -190,6 +191,8 @@ const TOOLS=[
  T("find_contact","Look up a saved contact by name.",{name:S("name or part")},["name"]),
  T("prepare_action","Send a WhatsApp message, SMS or email, or place a phone call, for the user. Pass to_name (and to if you know the number/email); the app looks up phone contacts itself. When auto-send is on it goes out automatically after a 5-second cancel countdown. If the result says the contact is ambiguous or missing, ask the user. Write the message in the user's voice (first person), ready to send.",
    {kind:S("whatsapp|sms|call|email"),to_name:S("recipient name"),to:S("phone number or email address"),subject:S("email subject"),body:S("message text")},["kind"]),
+ T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play, e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video")},["query"]),
+ T("hey_jarvis","Turn background 'Hey Jarvis' listening on or off (works with the screen off while the notification shows).",{on:{type:"boolean"}},["on"]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
  T("device_status","Battery level, charging, network and screen info of the phone."),
@@ -200,7 +203,7 @@ const SYS=()=>`You are ${mode().name}, the personal AI agent of ${CFG.name||"the
 Personality: ${mode().style}. Answer first, take a side, be specific.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
-Replies are spoken aloud: keep them under 90 words unless the user asks for detail; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
+Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
 Now: ${nowStr()} (${tz}). ${CFG.city?"Home city: "+CFG.city+".":""}
 Known about the user:
 ${MEM.slice(-60).map(m=>"- ["+m.id+"] "+m.fact).join("\n")||"- (nothing yet)"}
@@ -297,6 +300,10 @@ const H={
    a.to=to; const auto=CFG.autoSend&&canAuto(kind);
    approvalCard(a,auto); step(auto?"📨 Sending to "+(a.to_name||to)+" in 5 s":"📨 Ready – tap Send");
    return auto?{status:"Will be sent automatically in 5 seconds unless the user taps Cancel.",to,to_name:a.to_name||""}:{status:"Card shown; the user must tap Send ("+autoWhyNot(kind)+").",to};},
+ play_media({query,kind}){ const b=bridge(); step("▶️ Playing "+query);
+   if(b?.playMedia){ const r=JSON.parse(b.playMedia(String(query),String(kind||"song"))); return r; }
+   openURL((kind==="video"?"https://www.youtube.com/results?search_query=":"https://music.youtube.com/search?q=")+encodeURIComponent(query)); return {ok:true,note:"Opened search; user taps to play"}; },
+ hey_jarvis({on}){ const r=setHeyJarvis(!!on); return r; },
  open_app({app}){step("📱 Opening "+app);const b=bridge();let ok=false;if(b&&b.openApp){try{ok=b.openApp(app);}catch(e){}}
    if(!ok){const map={youtube:"https://youtube.com",maps:"https://maps.google.com",gmail:"https://mail.google.com",whatsapp:"https://web.whatsapp.com",spotify:"https://open.spotify.com"};
      const k=Object.keys(map).find(k=>String(app).toLowerCase().includes(k));if(k){openURL(map[k]);ok=true;}}
@@ -314,6 +321,12 @@ const H={
 /* ================= agent loop ================= */
 const PROG={model:"",t0:0};
 setInterval(()=>{if(BUSY&&STATE==="think"&&PROG.t0){$("state").textContent="Thinking… "+Math.round((Date.now()-PROG.t0)/1000)+"s"+(PROG.model?" · "+PROG.model:"");}},500);
+let BGCMD=false;
+window.onBackgroundCommand=t=>{ CONVO=false; BGCMD=true; run(String(t)).catch(()=>{}).finally(()=>{ setTimeout(()=>{ if(BGCMD&&!SPEAKING){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} },1500); }); };
+window.onHeyJarvisStopped=()=>{ CFG.heyJarvis=false; save(); toast("Hey Jarvis off"); };
+function setHeyJarvis(on){ const b=bridge(); if(!b?.heyJarvisStart) return {error:"Background listening needs the JARVIS Android app v8"};
+  if(on){ const ok=b.heyJarvisStart((LANGS[CFG.replyLang]||LANGS.auto)[1]==="en-IN"?CFG.lang:(LANGS[CFG.replyLang]||LANGS.auto)[1]); CFG.heyJarvis=!!ok; save(); if(ok) toast("Hey Jarvis on – say \"Jarvis\" and your command, even with the screen off"); return {ok:!!ok}; }
+  b.heyJarvisStop(); CFG.heyJarvis=false; save(); toast("Hey Jarvis off"); return {ok:true}; }
 let BUSY=false, ABORT=null, PENDING=[], FILECTX=[], curSteps=null;
 async function run(text,{silent=false}={}){
   if(BUSY){ABORT?.abort();await sleep(200);}
@@ -353,7 +366,7 @@ async function run(text,{silent=false}={}){
   if(!curSteps.children.length) curSteps.remove();
   if(final&&final!=="(stopped)"&&!final.startsWith("⚠️")) {HIST.push({r:"u",t:text},{r:"j",t:final}); save();}
   scroll(); BUSY=false; ABORT=null;
-  const again=()=>{ if(CFG.handsfree&&CONVO&&!document.hidden) setTimeout(()=>{ if(!BUSY&&!LISTENING&&!SPEAKING) listen(); },350); };
+  const again=()=>{ if(BGCMD){ BGCMD=false; try{bridge()?.bgResume?.();}catch(e){} return; } if(CFG.handsfree&&CONVO&&!document.hidden) setTimeout(()=>{ if(!BUSY&&!LISTENING&&!SPEAKING) listen(); },350); };
   if(/^(stop|bye|goodbye|thank you|thanks|that's all|ok bye|cancel)\b/i.test(text.trim())) CONVO=false;
   if(CFG.speak&&final&&!final.startsWith("⚠️")) speak(final,again); else {setState("idle"); again();}
 }
@@ -585,7 +598,8 @@ function md(s){let h=esc(s);
   h=h.replace(/(^|\n)((?:\s*[-*•] .+(?:\n|$))+)/g,(m,a,list)=>a+"<ul>"+list.trim().split(/\n/).map(l=>"<li>"+l.replace(/^\s*[-*•] /,"")+"</li>").join("")+"</ul>");
   return h.replace(/\n/g,"<br>");}
 const CHIPS=[["🎭 Mode",()=>{const ks=Object.keys(MODES);H.set_preferences({mode:ks[(ks.indexOf(CFG.mode)+1)%ks.length]});toast(mode().name+" – "+voiceName());if(CFG.speak){unlockAudio();speak(mode().name+" online.");}}],["☀️ Briefing",()=>briefing(false)],["🌦 Weather",()=>run("What's the weather here today and tomorrow?")],["📰 News",()=>run("Top news in Assam and India right now")],
-  ["⏰ Remind me",()=>{$("inp").value="Remind me tomorrow at 9 am to ";$("inp").focus();}],["📨 WhatsApp",()=>{$("inp").value="WhatsApp ";$("inp").focus();}],["🧭 Directions",()=>{$("inp").value="Directions to ";$("inp").focus();}]];
+  ["🎧 Hey Jarvis",()=>{const r=setHeyJarvis(!CFG.heyJarvis);if(r.error)toast(r.error);}],["🎵 Play",()=>{$("inp").value="Play ";$("inp").focus();}],["⏰ Remind me",()=>{$("inp").value="Remind me tomorrow at 9 am to ";$("inp").focus();}],["📨 WhatsApp",()=>{$("inp").value="WhatsApp ";$("inp").focus();}],["🧭 Directions",()=>{$("inp").value="Directions to ";$("inp").focus();}]];
+setTimeout(()=>{ try{ if(CFG.heyJarvis&&bridge()?.heyJarvisRunning&&!bridge().heyJarvisRunning()) setHeyJarvis(true); }catch(e){} },1500);
 $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;$("chips").appendChild(b);});
 
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
