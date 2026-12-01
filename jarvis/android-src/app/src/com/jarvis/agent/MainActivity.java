@@ -33,6 +33,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.net.ConnectivityManager;
@@ -48,6 +50,19 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     volatile boolean forceLocal = false;
+    TextToSpeech tts; volatile boolean ttsReady = false;
+    void initTts() {
+        tts = new TextToSpeech(this, st -> {
+            ttsReady = st == TextToSpeech.SUCCESS;
+            if (ttsReady) tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) {}
+                @Override public void onDone(String id) { if (id != null && id.startsWith("last")) jsCall("window.onAndroidTtsDone&&window.onAndroidTtsDone()"); }
+                @Override public void onError(String id) { jsCall("window.onAndroidTtsDone&&window.onAndroidTtsDone()"); }
+            });
+        });
+    }
+    void jsCall(String js) { runOnUiThread(() -> { if (webView != null) webView.evaluateJavascript(js, null); }); }
+
     boolean isOnline() {
         try { ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
@@ -161,6 +176,7 @@ public class MainActivity extends Activity {
         });
 
         askPerms();
+        initTts();
         IntentFilter f = new IntentFilter("com.jarvis.agent.AUTOSEND_RESULT");
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(resultRx, f, PERM, null, Context.RECEIVER_EXPORTED);
         else registerReceiver(resultRx, f, PERM, null);
@@ -469,6 +485,21 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public boolean ttsAvailable() { return ttsReady; }
+        @JavascriptInterface public boolean ttsSpeak(String text, String lang, float rate, float pitch) {
+            if (!ttsReady || text == null) return false;
+            try {
+                Locale loc = Locale.forLanguageTag(lang == null || lang.isEmpty() ? "en-IN" : lang);
+                if (tts.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) tts.setLanguage(loc);
+                tts.setSpeechRate(rate > 0 ? rate : 1f); tts.setPitch(pitch > 0 ? pitch : 1f);
+                String[] parts = text.split("(?<=[.!?\u0964])\\s+");
+                for (int i = 0; i < parts.length; i++)
+                    tts.speak(parts[i], i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, (i == parts.length - 1 ? "last" : "p") + i);
+                return true;
+            } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public void ttsStop() { try { if (tts != null) tts.stop(); } catch (Exception ignored) {} }
+
         @JavascriptInterface
         public void stopListening() {
             runOnUiThread(() -> { if (speechRecognizer != null) try { speechRecognizer.stopListening(); } catch (Exception ignored) {} });
@@ -478,6 +509,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (speechRecognizer != null) speechRecognizer.destroy();
+        try { if (tts != null) tts.shutdown(); } catch (Exception ignored) {}
         try { unregisterReceiver(resultRx); } catch (Exception ignored) {}
         if (instance == this) instance = null;
         super.onDestroy();

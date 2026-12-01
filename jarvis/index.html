@@ -100,6 +100,7 @@ const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","
 const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
 const mode=()=>MODES[CFG.mode]||MODES.jarvis;
 const voiceName=()=>CFG.voiceOverride||mode().voice;
+if(!LS.get("v7_fast",0)){ if(window.AndroidBridge){ CFG.ears="phone"; CFG.tts="phone"; LS.set("cfg",CFG); } LS.set("v7_fast",1); }
 if(!LS.get("v5_defaults",0)){ if(CFG.ttsVoice&&CFG.ttsVoice!=="Charon") CFG.voiceOverride=CFG.ttsVoice; LS.set("v5_defaults",1); }
 if(!LS.get("v4_defaults",0)){CFG.handsfree=true;CFG.autoSend=true;LS.set("v4_defaults",1);}
 let MEM=LS.get("mem",[]), REM=LS.get("rem",[]), TASK=LS.get("task",[]), CON=LS.get("con",[]), HIST=LS.get("hist",[]);
@@ -115,7 +116,7 @@ const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
 const API="https://generativelanguage.googleapis.com/v1beta/models/";
 const models=()=>CFG.models.split(",").map(s=>s.trim()).filter(Boolean);
 const NOTHINK={},BUSYMODEL={};
-async function gemini(body,{signal,timeout=40000,hedge=5000}={}){
+async function gemini(body,{signal,timeout=40000,hedge=2500}={}){
   if(!CFG.key) throw new Error("NO_KEY");
   const ms=models(); const fresh=m=>!(Date.now()-(BUSYMODEL[m]||0)<90000);
   const order=[...ms.filter(fresh),...ms.filter(m=>!fresh(m))];
@@ -543,7 +544,7 @@ async function execAction(kind,to,subject,body,auto){
       if(r.needsAccessibility){addMsg("j","To send WhatsApp hands-free, install the small **JARVIS Auto-Send** add-on and switch it on once: ⚙️ Settings → WhatsApp auto-send.");return "Opened – tap Send";}
       return r.mode==="auto"?"Sending…":"Opened ✓";}
     openURL("https://wa.me/"+ph.replace("+","")+"?text="+enc(body)); return "Opened – tap Send in WhatsApp";}
-  if(kind==="sms"){ if(b?.sendSms){const r=JSON.parse(b.sendSms(ph,body));if(!r.ok)throw new Error(r.error);return "Sent ✓";} location.href="sms:"+ph+"?body="+enc(body); return "Opened";}
+  if(kind==="sms"){ if(b?.sendSms){const r=JSON.parse(b.sendSms(ph,body));if(r.ok)return "Sent ✓";if(/permission/i.test(r.error||"")){ try{b.openUrl("sms:"+ph+"?body="+enc(body));}catch(e){} toast("SMS permission is off – opened Messages, tap Send. To auto-send: App info › JARVIS › ⋮ › Allow restricted settings, then Permissions › SMS › Allow"); return "Opened in Messages";}throw new Error(r.error);} location.href="sms:"+ph+"?body="+enc(body); return "Opened";}
   if(kind==="call"){ if(b?.callNow){const r=JSON.parse(b.callNow(ph));if(!r.ok)throw new Error(r.error);return "Calling ✓";} location.href="tel:"+ph; return "Opened";}
   if(kind==="email"){
     if(CFG.mailRelay){await sendEmailRelay(to,subject,body);addMsg("j","✅ Email sent to "+esc(to)+".");return "Sent ✓";}
@@ -628,7 +629,7 @@ async function listenGemini(){
   if(!navigator.mediaDevices?.getUserMedia){toast("Mic not available in this app view");return false;}
   let stream; try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}
   catch(e){toast("Microphone blocked – allow it for this site in Chrome settings");setState("idle");return true;}
-  const ctx=new (window.AudioContext||window.webkitAudioContext)(); const src=ctx.createMediaStreamSource(stream);
+  const ctx=new (window.AudioContext||window.webkitAudioContext)(); try{await ctx.resume();}catch(e){} const src=ctx.createMediaStreamSource(stream);
   const proc=ctx.createScriptProcessor(4096,1,1); const chunks=[]; let voiced=false,lastVoice=Date.now(),t0=Date.now();
   LISTENING=true; setState("listen"); $("state").textContent="Listening… speak now";
   const finish=async(send)=>{ if(!EARS)return; EARS=null; proc.disconnect(); src.disconnect(); stream.getTracks().forEach(t=>t.stop()); const rate=ctx.sampleRate; ctx.close();
@@ -718,21 +719,26 @@ async function speak(t,done){
   SPEAKING=true; setState("speak");
   if(CFG.tts==="gemini"&&CFG.key&&navigator.onLine&&!TTS_BAD){
     $("state").textContent="Preparing voice…";
-    const blob=await geminiTTS(txt);
+    const blob=await Promise.race([geminiTTS(txt),new Promise(r=>setTimeout(()=>r("slow"),2500))]);
     if(!SPEAKING) return;
+    if(blob==="slow"){ browserSpeak(txt,done); return; }
     if(blob){ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(blob); AUDIO.onended=()=>{SPEAKING=false;setState("idle");done?.();};
         AUDIO.onerror=()=>{browserSpeak(txt,done);}; setState("speak"); await AUDIO.play(); return; }catch(e){} }
   }
   browserSpeak(txt,done);
 }
+let TTS_DONE=null; window.onAndroidTtsDone=()=>{const d=TTS_DONE;TTS_DONE=null;if(!SPEAKING)return;SPEAKING=false;setState("idle");d?.();};
 function browserSpeak(txt,done){
+  const b=bridge();
+  if(b?.ttsSpeak){ try{ let L=(LANGS[CFG.replyLang]||LANGS.auto)[1]||CFG.lang||"en-IN"; if(CFG.replyLang==="auto"){ if(/[\u0900-\u097F]/.test(txt))L="hi-IN"; else if(/[\u0980-\u09FF]/.test(txt))L=/[ৰৱ]/.test(txt)?"as-IN":"bn-IN"; } SPEAKING=true; setState("speak"); TTS_DONE=done;
+      if(b.ttsSpeak(txt,L,+CFG.rate||1,+CFG.pitch||1)) return; }catch(e){} TTS_DONE=null; }
   if(!window.speechSynthesis){SPEAKING=false;setState("idle");done?.();return;}
   speechSynthesis.cancel();const chunks=txt.match(/[^.!?।]+[.!?।]*/g)||[txt];let i=0;SPEAKING=true;setState("speak");
   const nx=()=>{if(!SPEAKING)return;if(i>=chunks.length){SPEAKING=false;setState("idle");done?.();return;}
     const u=new SpeechSynthesisUtterance(chunks[i++]);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang;}u.rate=+CFG.rate;u.pitch=+CFG.pitch;u.onend=nx;u.onerror=nx;speechSynthesis.speak(u);};
   nx();
 }
-function stopSpeak(){SPEAKING=false;try{AUDIO&&AUDIO.pause();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
+function stopSpeak(){SPEAKING=false;TTS_DONE=null;try{bridge()?.ttsStop?.();}catch(e){}try{AUDIO&&AUDIO.pause();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
 function stopAll(){stopSpeak();stopListen();ABORT?.abort();setState("idle");}
 function unlockAudio(){if(unlockAudio.d)return;unlockAudio.d=1;try{AUDIO=AUDIO||new Audio();AUDIO.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";AUDIO.play().catch(()=>{});}catch(e){}try{window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));}catch(e){}}
 if("speechSynthesis" in window) speechSynthesis.onvoiceschanged=()=>{};
