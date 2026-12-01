@@ -33,6 +33,11 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import java.io.InputStream;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -42,6 +47,13 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
+    volatile boolean forceLocal = false;
+    boolean isOnline() {
+        try { ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception e) { return true; }
+    }
     static final String APP_URL = "https://justdineshsingh1-jpg.github.io/pdf-orbit-360/jarvis/";
     static final String APP_HOST = "justdineshsingh1-jpg.github.io";
     private static final int REQ_PERMS = 1001, REQ_FILE = 1002;
@@ -98,8 +110,22 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (u == null || !APP_HOST.equals(u.getHost()) || u.getPath() == null || !u.getPath().startsWith("/pdf-orbit-360/jarvis")) return null;
+                if (!forceLocal && isOnline()) return null;
+                String path = u.getPath().substring("/pdf-orbit-360/jarvis".length());
+                if (path.equals("") || path.equals("/")) path = "/index.html";
+                String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "application/javascript" : path.endsWith(".json") ? "application/json" : path.endsWith(".png") ? "image/png" : null;
+                if (mime == null) return null;
+                try { InputStream in = getAssets().open("www" + path); return new WebResourceResponse(mime, "utf-8", in); }
+                catch (Exception e) { return null; }
+            }
+
+            @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 if (failingUrl == null || !failingUrl.startsWith(APP_URL)) return;
+                if (!forceLocal) { forceLocal = true; view.loadUrl(APP_URL); return; }
                 String html = "<html><body style='background:#000;color:#e4e4e7;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px'>"
                         + "<h2 style='color:#38bdf8'>J.A.R.V.I.S. is offline</h2><p style='color:#a1a1aa'>Check your internet connection.</p>"
                         + "<button onclick=\"location.href='" + APP_URL + "'\" style='margin-top:16px;padding:12px 24px;border-radius:999px;border:none;background:#38bdf8;color:#000;font-weight:bold'>Retry</button></body></html>";

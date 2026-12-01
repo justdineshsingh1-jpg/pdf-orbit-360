@@ -321,7 +321,9 @@ async function run(text,{silent=false}={}){
   document.body.classList.add("chatting");
   const localOK=LOCAL.ready||LOCAL.stored;
   let engine=CFG.engine;
-  if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":"cloud");
+  if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
+  if(engine==="cloud"&&!navigator.onLine&&!localOK) engine="offline";
+  if(engine==="offline"){ const r=runOffline(text); addMsg("j",r); HIST.push({r:"u",t:text},{r:"j",t:r}); save(); if(CFG.speak) speak(r,()=>setState("idle")); return; }
   if(engine==="cloud"&&!CFG.key){addMsg("j","I need a Gemini API key to think in the cloud, "+CFG.title+". Add it in ⚙️ Settings, or switch AI engine to On-device.");openSheet("set");return;}
   if(engine==="local"&&!localOK){addMsg("j","No on-device model yet. Open ⚙️ Settings → On-device model → Download (one time, about 2 GB on Wi-Fi).");openSheet("set");return;}
   BUSY=true; ABORT=new AbortController(); SOURCES=[]; PROG.t0=Date.now(); PROG.model=""; setState("think");
@@ -334,6 +336,7 @@ async function run(text,{silent=false}={}){
       try{ final=await runCloud(text,img); }
       catch(e){
         if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img); }
+        else if(!navigator.onLine||e instanceof TypeError){ step("📴 No internet – offline mode"); final=runOffline(text); }
         else throw e;
       }
     }
@@ -353,6 +356,55 @@ async function run(text,{silent=false}={}){
   if(/^(stop|bye|goodbye|thank you|thanks|that's all|ok bye|cancel)\b/i.test(text.trim())) CONVO=false;
   if(CFG.speak&&final&&!final.startsWith("⚠️")) speak(final,again); else {setState("idle"); again();}
 }
+/* ================= offline mode (no internet, no on-device model) ================= */
+const _OU="(second|sec|minute|min|hour|hr|ghante|ghanta|minat|mint)";
+function _offTime(t){
+  const now=new Date(); let m;
+  if((m=t.match(new RegExp("(?:in|after|for)\\s*(\\d+)\\s*"+_OU,"i")))||(m=t.match(new RegExp("(\\d+)\\s*"+_OU+"\\w*\\s*(?:me|mein|baad|later)","i")))){
+    const n=+m[1],u=m[2].toLowerCase(); return new Date(now.getTime()+n*1000*(/^s/.test(u)?1:/^(h|g)/.test(u)?3600:60));}
+  if(m=t.match(/(?:\bat\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|baje)\b/i)||t.match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?()/i)){
+    let h=+m[1],mi=+(m[2]||0),ap=(m[3]||"").toLowerCase(); if(h>23||mi>59)return null;
+    if(ap==="pm"&&h<12)h+=12; if(ap==="am"&&h===12)h=0; if(/(shaam|evening|raat|night)/i.test(t)&&h<12)h+=12;
+    const d=new Date(now); if(/(tomorrow|\bkal\b)/i.test(t))d.setDate(d.getDate()+1); d.setHours(h,mi,0,0); if(d<=now)d.setDate(d.getDate()+1); return d;}
+  return null;
+}
+function _offAct(kind,rest){
+  rest=rest.trim(); let name,body="";
+  const m=rest.match(/^(?:to\s+)?(.+?)\s+(?:saying|that|ki|ko\s+bolo|ko\s+likho)\s+(.+)$/i);
+  if(m){name=m[1];body=m[2];} else name=rest.replace(/^to\s+/i,"");
+  name=name.replace(/\s+(ko|please|now|karo|lagao)$/i,"").trim();
+  if(!name) return "Who should I "+(kind==="call"?"call":"message")+"?";
+  if(kind!=="call"&&!body) return "What should the message to "+name+" say? Say it like: SMS "+name+" saying I'll be late.";
+  const num=/^[+\d][\d\s-]{6,}$/.test(name)?name.replace(/[\s-]/g,""):"";
+  const r=H.prepare_action({kind,to_name:num?"":name,to:num,body});
+  if(r.error==="ambiguous") return "I found more than one "+name+": "+r.matches.map(x=>x.name+" ("+x.value+")").join(", ")+". Say the full name.";
+  if(r.error) return r.error;
+  const auto=r.status&&/automatic/i.test(r.status);
+  return (kind==="call"?"Calling ":kind==="sms"?"SMS to ":"WhatsApp to ")+(r.to_name||r.to)+(auto?" in 5 seconds. Tap Cancel to stop.":". Tap Send on the card.");
+}
+function runOffline(text){
+  const t=String(text).trim(), lo=t.toLowerCase(); let m;
+  try{
+  if(/^(hi|hello|hey|namaste|namaskar|jarvis)\b/.test(lo)) return "Hello "+CFG.title+". I'm offline right now, but I can call, send SMS, set reminders and timers, add tasks, open apps, do maths and tell the time.";
+  if((m=t.match(/^(?:please\s+)?(?:call|phone|dial|ring)\s+(.+)$/i))||(m=t.match(/^(.+?)\s+ko\s+(?:call|phone)\b/i))) return _offAct("call",m[1]);
+  if(m=t.match(/^(?:send\s+)?(?:an?\s+)?(?:sms|text)\s+(?:to\s+)?(.+)$/i)) return _offAct("sms",m[1]);
+  if(m=t.match(/^(?:send\s+)?(?:a\s+)?(?:whatsapp|message|msg)\s+(?:message\s+)?(?:to\s+)?(.+)$/i)) return _offAct(navigator.onLine?"whatsapp":"sms",m[1]);
+  if(/(timer|countdown)/.test(lo)){ const d=_offTime(lo); if(!d) return "How long? Say: set a timer for 10 minutes.";
+    H.set_timer({seconds:Math.round((d-Date.now())/1000),label:"Timer"}); return "Timer set. It ends at "+fmt(d)+"."; }
+  if(/(remind|reminder|yaad)/.test(lo)){ const d=_offTime(lo); if(!d) return "When should I remind you? Say: remind me at 6 pm to call the office.";
+    let title=(t.match(/\bto\s+(.+?)(?:\s+(?:at|in|after|tomorrow)\b.*)?$/i)||[])[1]||"Reminder";
+    const r=H.set_reminder({title,when:d.toISOString()}); return r.error||("Done. I'll remind you to "+title+" at "+r.at+"."); }
+  if(/\b(time|samay|baje|date|today|aaj|day)\b/.test(lo)&&!/\d/.test(lo)){ const n=new Date(); return "It's "+n.toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"})+", "+n.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+"."; }
+  if(/(my tasks|to.?do list|list tasks)/.test(lo)){ const l=H.list_tasks().tasks; return l.length?"Your tasks: "+l.map(x=>x.title).join("; ")+".":"No open tasks."; }
+  if(m=t.match(/^(?:add task|add to.?do)\s*:?\s*(.+)$/i)){ H.add_task({title:m[1]}); return "Added: "+m[1]+"."; }
+  if(/(my reminders|list reminders)/.test(lo)){ const l=H.list_reminders().reminders; return l.length?l.map(x=>x.title+" at "+x.at).join("; "):"No reminders set."; }
+  if(m=t.match(/^open\s+(.+)$/i)){ const r=H.open_app({app:m[1]}); return r.ok?"Opening "+m[1]+".":"I couldn't open "+m[1]+"."; }
+  const ex=lo.replace(/what is|what's|calculate|kitna hai|kitna|=|\?/g,"").replace(/\bx\b/g,"*").replace(/percent of/g,"/100*").trim();
+  if(/^[\d\s+\-*/%().^]+$/.test(ex)&&/\d/.test(ex)){ const r=H.calculate({expression:ex}); if(!r.error) return ex+" = "+(+(+r.result).toFixed(6)); }
+  }catch(e){ return "Offline error: "+e.message; }
+  return "I'm offline, so I can't answer that one. Offline I can call someone, send an SMS, set a reminder or timer, add a task, open an app, tell the time and do maths. For full AI without internet, download the on-device model in ⚙️ Settings.";
+}
+
 async function runCloud(text,img){
   const userParts=[{text}]; if(img){ const fp=img.flatMap(attParts); userParts.push(...fp); FILECTX=fp; }
   const ctx=(!img&&FILECTX.length)?[{role:"user",parts:[{text:"(Files I shared earlier in this chat, for reference:)"},...FILECTX]},{role:"model",parts:[{text:"Noted, I have the files."}]}]:[];
@@ -452,11 +504,11 @@ function lookupContacts(name){const q=String(name||"").toLowerCase().trim();if(!
   return [...mine,...phone].slice(0,8);}
 function canAuto(kind){const b=bridge();
   if(kind==="email") return !!CFG.mailRelay;
-  if(kind==="whatsapp") return !!(b?.sendWhatsApp);
+  if(kind==="whatsapp") return !!(b?.sendWhatsApp)&&(!b.isAutoSendEnabled||!!b.isAutoSendEnabled());
   if(kind==="sms") return !!(b?.sendSms);
   if(kind==="call") return !!(b?.callNow);
   return false;}
-function autoWhyNot(kind){if(!CFG.autoSend)return "auto-send is off in Settings";if(kind==="email")return "email sending not set up in Settings";return "auto-send needs the JARVIS Android app";}
+function autoWhyNot(kind){if(!CFG.autoSend)return "auto-send is off in Settings";if(kind==="email")return "email sending not set up in Settings";if(kind==="whatsapp"&&bridge()?.sendWhatsApp)return "WhatsApp auto-press needs the Auto-Send add-on";return "auto-send needs the JARVIS Android app";}
 window.onAutoSendResult=s=>{try{const r=JSON.parse(s);addMsg("j",r.ok?"✅ WhatsApp message sent.":"⚠️ WhatsApp: "+(r.error||"not sent"));if(CFG.speak)speak(r.ok?"Message sent, "+CFG.title+".":"The WhatsApp message didn't go through.");}catch(e){}};
 window.onAppResume=()=>{tick();};
 async function sendEmailRelay(to,subject,body){
