@@ -193,6 +193,7 @@ const TOOLS=[
    {kind:S("whatsapp|sms|call|email"),to_name:S("recipient name"),to:S("phone number or email address"),subject:S("email subject"),body:S("message text")},["kind"]),
  T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play (or a video page URL), e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video|search – use search for age-restricted videos or when the user wants to choose; it opens the YouTube app's results with their own signed-in account")},["query"]),
  T("hey_jarvis","Turn background 'Hey Jarvis' listening on or off (works with the screen off while the notification shows).",{on:{type:"boolean"}},["on"]),
+ T("device_control","Control the phone: volume_up, volume_down, volume_set (value 0-100), mute, unmute, flashlight_on, flashlight_off, media_play, media_pause, media_toggle, media_next, media_previous, media_stop, alarm_set (value 'HH:MM|label|days' 24h, days optional like '2,3,4,5,6' where 1=Sun), timer_set (value 'seconds|label'), alarms_show, brightness_set (value 0-100), wifi, bluetooth, mobile_data, location, battery, display, sound (these open the switch).",{action:S("action name"),value:S("optional value")},["action"]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
  T("device_status","Battery level, charging, network and screen info of the phone."),
@@ -203,7 +204,7 @@ const SYS=()=>`You are ${mode().name}, the personal AI agent of ${CFG.name||"the
 Personality: ${mode().style}. Answer first, take a side, be specific.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
-Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
+For phone controls (volume, flashlight, alarms, music pause/next, brightness) call device_control directly. Real alarms go in the clock app via device_control alarm_set; use set_reminder for notes-style reminders. Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
 Now: ${nowStr()} (${tz}). ${CFG.city?"Home city: "+CFG.city+".":""}
 Known about the user:
 ${MEM.slice(-60).map(m=>"- ["+m.id+"] "+m.fact).join("\n")||"- (nothing yet)"}
@@ -273,7 +274,7 @@ const H={
    const r={id:uid(),title,when:t.getTime(),repeat:repeat||"none",done:false};REM.push(r);save();schedNative(r);step("⏰ Reminder: "+title+" · "+fmt(t));
    return {ok:true,id:r.id,at:fmt(t)};},
  list_reminders(){return {reminders:REM.filter(r=>!r.done).sort((a,b)=>a.when-b.when).map(r=>({id:r.id,title:r.title,at:fmt(new Date(r.when)),repeat:r.repeat}))};},
- cancel_reminder({id}){const r=REM.find(x=>x.id===id);if(!r)return {error:"not found"};r.done=true;save();return {ok:true};},
+ cancel_reminder({id}){const r=REM.find(x=>x.id===id);if(!r)return {error:"not found"};r.done=true;save();try{bridge()?.cancelReminder?.(id);}catch(e){}return {ok:true};},
  set_timer({seconds,label}){const t=Date.now()+seconds*1000;const r={id:uid(),title:"⏱ "+(label||"Timer")+" done",when:t,repeat:"none",done:false};REM.push(r);save();schedNative(r);
    step("⏱ Timer "+Math.round(seconds)+"s");return {ok:true,ends:fmt(new Date(t))};},
  add_task({title,due}){const t={id:uid(),title,due:due||"",done:false};TASK.push(t);save();step("✅ Task added");return {ok:true,id:t.id};},
@@ -306,6 +307,7 @@ const H={
    if(b?.playMedia){ const r=JSON.parse(b.playMedia(String(query),String(kind||"song"))); return r; }
    openURL((kind==="video"?"https://www.youtube.com/results?search_query=":"https://music.youtube.com/search?q=")+encodeURIComponent(query)); return {ok:true,note:"Opened search; user taps to play"}; },
  hey_jarvis({on}){ const r=setHeyJarvis(!!on); return r; },
+ device_control({action,value}){ const b=bridge(); if(!b?.deviceControl) return {error:"Phone controls need the JARVIS Android app"}; step("📱 "+String(action).replace(/_/g," ")+(value?" "+value:"")); return JSON.parse(b.deviceControl(String(action),String(value??""))); },
  open_app({app}){step("📱 Opening "+app);const b=bridge();let ok=false;if(b&&b.openApp){try{ok=b.openApp(app);}catch(e){}}
    if(!ok){const map={youtube:"https://youtube.com",maps:"https://maps.google.com",gmail:"https://mail.google.com",whatsapp:"https://web.whatsapp.com",spotify:"https://open.spotify.com"};
      const k=Object.keys(map).find(k=>String(app).toLowerCase().includes(k));if(k){openURL(map[k]);ok=true;}}
@@ -339,6 +341,7 @@ async function run(text,{silent=false}={}){
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
   const sc=matchShortcut(text); if(sc){ try{ /^[a-z][a-z0-9+.-]*:/i.test(sc)?openURL(sc):H.open_app({app:sc}); }catch(e){} addMsg("j","Opening ✓"); setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} return; }
+  if(bridge()?.deviceControl&&!img&&text.trim().split(/\s+/).length<=7&&!/^(what|how|why|when|who|which|kya|kaise|kyon|kyu|explain|tell)\b/i.test(text.trim())){ const dc=_offDevice(normCmd(text)||text.toLowerCase()); if(dc){ addMsg("j",dc); HIST.push({r:"u",t:text},{r:"j",t:dc}); save(); const fin=()=>{ setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} }; if(CFG.speak&&!/^media_|^Volume|Muted|^Paused|^Playing|track\.$/.test(dc)) speak(dc,fin); else fin(); return; } }
   const localOK=LOCAL.ready||LOCAL.stored;
   let engine=CFG.engine;
   if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
@@ -402,6 +405,23 @@ function _offAct(kind,rest){
   const auto=r.status&&/automatic/i.test(r.status);
   return (kind==="call"?"Calling ":kind==="sms"?"SMS to ":"WhatsApp to ")+(r.to_name||r.to)+(auto?" in 5 seconds. Tap Cancel to stop.":". Tap Send on the card.");
 }
+function _offDevice(lo){
+  const D=(a,v)=>{ const r=H.device_control({action:a,value:v}); return r&&r.ok!==false; };
+  let m;
+  if(/\b(torch|flash ?light)\b/.test(lo)){ const off=/\b(off|band|bujha|bujhao|stop)\b/.test(lo); return D(off?"flashlight_off":"flashlight_on")?"Flashlight "+(off?"off.":"on."):"I couldn't reach the flashlight."; }
+  if(/\b(volume|awaaz|awaz|sound)\b/.test(lo)){
+    if(m=lo.match(/(\d{1,3})\s*(%|percent|pratishat)?/)) return D("volume_set",m[1])?"Volume "+m[1]+"%.":"Couldn't set volume.";
+    if(/\b(up|increase|badha|badhao|tez|louder|zyada)\b/.test(lo)) return D("volume_up","2")?"Volume up.":"Couldn't change volume.";
+    if(/\b(down|decrease|kam|lower|dheere|dhire)\b/.test(lo)) return D("volume_down","2")?"Volume down.":"Couldn't change volume.";
+    if(/\b(mute|band)\b/.test(lo)) return D("mute")?"Muted.":"Couldn't mute."; }
+  if(/\b(next|agla)\s+(song|track|gaana|gana)\b/.test(lo)) return D("media_next")?"Next track.":"No player responded.";
+  if(/\b(previous|pichla|last)\s+(song|track|gaana|gana)\b/.test(lo)) return D("media_previous")?"Previous track.":"No player responded.";
+  if(/\b(pause|stop)\s+(the\s+)?(music|song|gaana|gana|video|playback)\b|\b(music|gaana|gana)\s+(band|roko|rok do)\b/.test(lo)) return D("media_pause")?"Paused.":"No player responded.";
+  if(/^(resume|continue)\b|\bresume (music|song)\b/.test(lo)) return D("media_play")?"Playing.":"No player responded.";
+  if(/\balarm\b/.test(lo)&&(m=lo.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|baje)?/))){ let h=+m[1]; const mi=+(m[2]||0); if(m[3]==="pm"&&h<12)h+=12; if(m[3]==="am"&&h===12)h=0; if(m[3]!=="am"&&m[3]!=="pm"&&/\b(shaam|sham|raat|evening|night|dopahar|afternoon)\b/.test(lo)&&h<12)h+=12;
+    return D("alarm_set",h+":"+String(mi).padStart(2,"0")+"|JARVIS")?"Alarm set for "+String(h).padStart(2,"0")+":"+String(mi).padStart(2,"0")+".":"Couldn't open the clock app."; }
+  return null;
+}
 function runOffline(text){
   const t=String(text).trim(), lo=t.toLowerCase(); let m;
   try{
@@ -409,6 +429,7 @@ function runOffline(text){
   if((m=t.match(/^(?:please\s+)?(?:call|phone|dial|ring)\s+(.+)$/i))||(m=t.match(/^(.+?)\s+ko\s+(?:call|phone)\b/i))) return _offAct("call",m[1]);
   if(m=t.match(/^(?:send\s+)?(?:an?\s+)?(?:sms|text)\s+(?:to\s+)?(.+)$/i)) return _offAct("sms",m[1]);
   if(m=t.match(/^(?:send\s+)?(?:a\s+)?(?:whatsapp|message|msg)\s+(?:message\s+)?(?:to\s+)?(.+)$/i)) return _offAct(navigator.onLine?"whatsapp":"sms",m[1]);
+  { const dc=_offDevice(lo); if(dc) return dc; }
   if(/(timer|countdown)/.test(lo)){ const d=_offTime(lo); if(!d) return "How long? Say: set a timer for 10 minutes.";
     H.set_timer({seconds:Math.round((d-Date.now())/1000),label:"Timer"}); return "Timer set. It ends at "+fmt(d)+"."; }
   if(/(remind|reminder|yaad)/.test(lo)){ const d=_offTime(lo); if(!d) return "When should I remind you? Say: remind me at 6 pm to call the office.";
@@ -573,7 +594,8 @@ async function execAction(kind,to,subject,body,auto){
 function openURL(u){const b=bridge();if(b?.openUrl){try{if(b.openUrl(u))return;}catch(e){}}window.open(u,"_blank","noopener");}
 
 /* ================= reminders engine ================= */
-function schedNative(r){const b=bridge();if(b?.scheduleReminder){try{b.scheduleReminder(r.id,r.title,r.when);}catch(e){}}}
+function schedNative(r){const b=bridge();const rep=r.repeat==="daily"?864e5:r.repeat==="weekly"?7*864e5:0;try{ if(rep&&b?.scheduleRepeating) b.scheduleRepeating(r.id,r.title,r.when,rep); else if(b?.scheduleReminder) b.scheduleReminder(r.id,r.title,r.when);}catch(e){}}
+if(!LS.get("v9_rem",0)){ setTimeout(()=>{ try{ if(bridge()?.scheduleRepeating){ REM.filter(r=>!r.done&&(r.when>Date.now()||r.repeat!=="none")).forEach(schedNative); LS.set("v9_rem",1);} }catch(e){} },2000); }
 function fmt(d){return d.toLocaleString("en-IN",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});}
 function localISO(d){const p=n=>String(n).padStart(2,"0");return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;}
 async function notify(title,body){

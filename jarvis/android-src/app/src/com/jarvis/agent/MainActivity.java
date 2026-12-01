@@ -492,18 +492,71 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public boolean scheduleReminder(String id, String title, long at) {
+        public boolean scheduleReminder(String id, String title, long at) { return ReminderReceiver.schedule(MainActivity.this, id, title, at); }
+        @JavascriptInterface public boolean scheduleRepeating(String id, String title, long at, long repeatMs) { return ReminderReceiver.schedule(MainActivity.this, id, title, at, repeatMs); }
+        @JavascriptInterface public boolean cancelReminder(String id) { return ReminderReceiver.cancel(MainActivity.this, id); }
+
+        @JavascriptInterface public String deviceControl(String action, String value) {
+            JSONObject o = new JSONObject();
             try {
-                AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-                Intent i = new Intent(MainActivity.this, ReminderReceiver.class);
-                i.putExtra("title", title);
-                int code = id != null ? id.hashCode() : (int) (at & 0xffff);
-                i.putExtra("notifId", code);
-                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-                PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, code, i, flags);
-                if (Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); else am.set(AlarmManager.RTC_WAKEUP, at, pi);
-                return true;
-            } catch (Exception e) { return false; }
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                int S = android.media.AudioManager.STREAM_MUSIC, max = am.getStreamMaxVolume(S);
+                String a = action == null ? "" : action.toLowerCase(Locale.ROOT); String v = value == null ? "" : value.trim();
+                switch (a) {
+                    case "volume_up": am.adjustStreamVolume(S, android.media.AudioManager.ADJUST_RAISE, android.media.AudioManager.FLAG_SHOW_UI);
+                        if (!v.isEmpty()) for (int k = 1; k < Math.min(10, Integer.parseInt(v.replaceAll("\\D", "0"))); k++) am.adjustStreamVolume(S, android.media.AudioManager.ADJUST_RAISE, 0); break;
+                    case "volume_down": am.adjustStreamVolume(S, android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI);
+                        if (!v.isEmpty()) for (int k = 1; k < Math.min(10, Integer.parseInt(v.replaceAll("\\D", "0"))); k++) am.adjustStreamVolume(S, android.media.AudioManager.ADJUST_LOWER, 0); break;
+                    case "volume_set": { int pc = Math.max(0, Math.min(100, Integer.parseInt(v.replaceAll("[^0-9]", "")))); am.setStreamVolume(S, Math.round(max * pc / 100f), android.media.AudioManager.FLAG_SHOW_UI); break; }
+                    case "mute": am.adjustStreamVolume(S, android.media.AudioManager.ADJUST_MUTE, android.media.AudioManager.FLAG_SHOW_UI); break;
+                    case "unmute": am.adjustStreamVolume(S, android.media.AudioManager.ADJUST_UNMUTE, android.media.AudioManager.FLAG_SHOW_UI); break;
+                    case "flashlight_on": case "flashlight_off": {
+                        android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                        String cam = null;
+                        for (String id : cm.getCameraIdList()) { Boolean f = cm.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE); if (f != null && f) { cam = id; break; } }
+                        if (cam == null) return o.put("ok", false).put("error", "No flashlight on this phone").toString();
+                        cm.setTorchMode(cam, a.endsWith("on")); break; }
+                    case "media_play": case "media_pause": case "media_toggle": case "media_next": case "media_previous": case "media_stop": {
+                        int key = a.equals("media_play") ? android.view.KeyEvent.KEYCODE_MEDIA_PLAY : a.equals("media_pause") ? android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+                            : a.equals("media_next") ? android.view.KeyEvent.KEYCODE_MEDIA_NEXT : a.equals("media_previous") ? android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                            : a.equals("media_stop") ? android.view.KeyEvent.KEYCODE_MEDIA_STOP : android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+                        am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key));
+                        am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key)); break; }
+                    case "alarm_set": { // value "HH:MM|label|days" days like 2,3,4 (Calendar.MONDAY=2)
+                        String[] p = v.split("\\|"); String[] hm = p[0].split(":");
+                        Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+                        i.putExtra(android.provider.AlarmClock.EXTRA_HOUR, Integer.parseInt(hm[0].trim()));
+                        i.putExtra(android.provider.AlarmClock.EXTRA_MINUTES, hm.length > 1 ? Integer.parseInt(hm[1].trim()) : 0);
+                        if (p.length > 1 && !p[1].isEmpty()) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, p[1]);
+                        if (p.length > 2 && !p[2].isEmpty()) { ArrayList<Integer> d = new ArrayList<>(); for (String x : p[2].split(",")) d.add(Integer.parseInt(x.trim())); i.putExtra(android.provider.AlarmClock.EXTRA_DAYS, d); }
+                        i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); break; }
+                    case "timer_set": { String[] p = v.split("\\|");
+                        Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_TIMER);
+                        i.putExtra(android.provider.AlarmClock.EXTRA_LENGTH, Integer.parseInt(p[0].trim()));
+                        if (p.length > 1) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, p[1]);
+                        i.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); break; }
+                    case "alarms_show": { Intent i = new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); break; }
+                    case "brightness_set": {
+                        int pc = Math.max(1, Math.min(100, Integer.parseInt(v.replaceAll("[^0-9]", ""))));
+                        if (android.provider.Settings.System.canWrite(MainActivity.this)) {
+                            android.provider.Settings.System.putInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE, 0);
+                            android.provider.Settings.System.putInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS, Math.round(255 * pc / 100f));
+                        } else {
+                            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + getPackageName()));
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i);
+                            return o.put("ok", false).put("needsPermission", "Turn on 'Modify system settings' for JARVIS once, then ask again").toString();
+                        } break; }
+                    case "wifi": case "bluetooth": case "mobile_data": case "location": case "battery": case "display": case "sound": {
+                        String act = a.equals("wifi") ? (Build.VERSION.SDK_INT >= 29 ? android.provider.Settings.Panel.ACTION_WIFI : android.provider.Settings.ACTION_WIFI_SETTINGS)
+                            : a.equals("bluetooth") ? android.provider.Settings.ACTION_BLUETOOTH_SETTINGS : a.equals("mobile_data") ? (Build.VERSION.SDK_INT >= 29 ? android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY : android.provider.Settings.ACTION_DATA_ROAMING_SETTINGS)
+                            : a.equals("location") ? android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS : a.equals("battery") ? Intent.ACTION_POWER_USAGE_SUMMARY
+                            : a.equals("display") ? android.provider.Settings.ACTION_DISPLAY_SETTINGS : android.provider.Settings.ACTION_SOUND_SETTINGS;
+                        Intent i = new Intent(act); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i);
+                        return o.put("ok", true).put("note", "Opened the " + a + " switch; Android lets only the user flip it").toString(); }
+                    default: return o.put("ok", false).put("error", "Unknown action " + action).toString();
+                }
+                return o.put("ok", true).put("action", a).put("volumePercent", Math.round(100f * am.getStreamVolume(S) / Math.max(1, max))).toString();
+            } catch (Exception e) { try { return o.put("ok", false).put("error", String.valueOf(e.getMessage())).toString(); } catch (Exception x) { return "{\"ok\":false}"; } }
         }
 
         @JavascriptInterface public void startListening() { startListeningWithLang(Locale.getDefault().toString()); }
