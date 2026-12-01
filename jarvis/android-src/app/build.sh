@@ -1,4 +1,5 @@
 #!/bin/bash
+: "${JARVIS_KS_PASS:?set JARVIS_KS_PASS to your keystore password}"
 set -eo pipefail
 cd "$(dirname "$0")"
 A=/workspace/work/android; export JAVA_HOME=$A/jdk-17.0.21.1+2; export PATH=$JAVA_HOME/bin:$PATH
@@ -10,7 +11,7 @@ java -cp $D8 com.android.tools.r8.D8 --release --min-api 26 --lib $AJ --output b
 aapt package -f -M AndroidManifest.xml -S res -I $AJ -F build/unsigned.apk
 (cd build/dex && aapt add ../unsigned.apk classes.dex >/dev/null)
 zipalign -f -p 4 build/unsigned.apk build/aligned.apk
-[ -f jarvis.keystore ] || keytool -genkeypair -keystore jarvis.keystore -alias jarvis -keyalg RSA -keysize 2048 -validity 10000 -storepass jarvis123 -keypass jarvis123 -dname "CN=JARVIS, O=Dinesh, C=IN" >/dev/null 2>&1
-apksigner sign --ks jarvis.keystore --ks-pass pass:jarvis123 --key-pass pass:jarvis123 --out build/JARVIS.apk build/aligned.apk
+[ -f jarvis.keystore ] || keytool -genkeypair -keystore jarvis.keystore -alias jarvis -keyalg RSA -keysize 2048 -validity 10000 -storepass "$JARVIS_KS_PASS" -keypass "$JARVIS_KS_PASS" -dname "CN=JARVIS, O=Dinesh, C=IN" >/dev/null 2>&1
+apksigner sign --ks jarvis.keystore --ks-pass pass:env:JARVIS_KS_PASS --key-pass pass:env:JARVIS_KS_PASS --out build/JARVIS.apk build/aligned.apk
 apksigner verify --print-certs build/JARVIS.apk | head -2
 ls -la build/JARVIS.apk
