@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.jarvis.agent" android:versionCode="9" android:versionName="8.1">
+    package="com.jarvis.agent" android:versionCode="10" android:versionName="8.2">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <permission android:name="com.jarvis.permission.AUTOSEND" android:protectionLevel="signature" />
     <uses-permission android:name="com.jarvis.permission.AUTOSEND" />

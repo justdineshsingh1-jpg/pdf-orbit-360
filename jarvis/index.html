@@ -191,7 +191,7 @@ const TOOLS=[
  T("find_contact","Look up a saved contact by name.",{name:S("name or part")},["name"]),
  T("prepare_action","Send a WhatsApp message, SMS or email, or place a phone call, for the user. Pass to_name (and to if you know the number/email); the app looks up phone contacts itself. When auto-send is on it goes out automatically after a 5-second cancel countdown. If the result says the contact is ambiguous or missing, ask the user. Write the message in the user's voice (first person), ready to send.",
    {kind:S("whatsapp|sms|call|email"),to_name:S("recipient name"),to:S("phone number or email address"),subject:S("email subject"),body:S("message text")},["kind"]),
- T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play (or a video page URL), e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video")},["query"]),
+ T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play (or a video page URL), e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video|search – use search for age-restricted videos or when the user wants to choose; it opens the YouTube app's results with their own signed-in account")},["query"]),
  T("hey_jarvis","Turn background 'Hey Jarvis' listening on or off (works with the screen off while the notification shows).",{on:{type:"boolean"}},["on"]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
@@ -302,6 +302,7 @@ const H={
    return auto?{status:"Will be sent automatically in 5 seconds unless the user taps Cancel.",to,to_name:a.to_name||""}:{status:"Card shown; the user must tap Send ("+autoWhyNot(kind)+").",to};},
  play_media({query,kind}){ const b=bridge(); step("▶️ Playing "+query);
    const u=String(query).match(/https?:\/\/\S+/); if(u){ openURL(u[0]); return {ok:true,opened:u[0]}; }
+   if(kind==="search"){ openURL("https://www.youtube.com/results?search_query="+encodeURIComponent(query)); return {ok:true,note:"Opened YouTube results in the user's signed-in app; they tap the video"}; }
    if(b?.playMedia){ const r=JSON.parse(b.playMedia(String(query),String(kind||"song"))); return r; }
    openURL((kind==="video"?"https://www.youtube.com/results?search_query=":"https://music.youtube.com/search?q=")+encodeURIComponent(query)); return {ok:true,note:"Opened search; user taps to play"}; },
  hey_jarvis({on}){ const r=setHeyJarvis(!!on); return r; },
@@ -329,11 +330,15 @@ function setHeyJarvis(on,auto){ const b=bridge(); if(!b?.heyJarvisStart) return 
   if(on){ const ok=b.heyJarvisStart((LANGS[CFG.replyLang]||LANGS.auto)[1]==="en-IN"?CFG.lang:(LANGS[CFG.replyLang]||LANGS.auto)[1]); if(!auto){CFG.heyJarvis=!!ok; save();} if(ok&&!auto) toast("Hey Jarvis on – say \"Jarvis\" and your command, even with the screen off"); return {ok:!!ok}; }
   b.heyJarvisStop(); CFG.heyJarvis=false; save(); toast("Hey Jarvis off"); return {ok:true}; }
 let BUSY=false, ABORT=null, PENDING=[], FILECTX=[], curSteps=null;
+function parseShortcuts(){ return String(CFG.shortcuts||"").split(/\n/).map(l=>{const i=l.indexOf("=");return i>0?[l.slice(0,i),l.slice(i+1).trim()]:null;}).filter(x=>x&&x[1]).map(([p,u])=>[normCmd(p),u]).filter(x=>x[0]); }
+function normCmd(t){ return String(t).toLowerCase().replace(/[.,!?'"।]/g," ").replace(/^\s*(hey |hi |ok |okay )?jarvis\b/," ").replace(/^\s*(please )?(open|play|start|launch|show|chalao|chala|kholo|khol do)\b/," ").replace(/\b(please|now|for me)\s*$/," ").replace(/\s+/g," ").trim(); }
+function matchShortcut(text){ const n=normCmd(text); if(!n) return null; for(const [p,u] of parseShortcuts()) if(n===p||n.startsWith(p+" ")||n.endsWith(" "+p)) return u; return null; }
 async function run(text,{silent=false}={}){
   if(BUSY){ABORT?.abort();await sleep(200);}
   const img=(!silent&&PENDING.length)?PENDING.slice():null; if(img) clearImage();
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
+  const sc=matchShortcut(text); if(sc){ try{ /^[a-z][a-z0-9+.-]*:/i.test(sc)?openURL(sc):H.open_app({app:sc}); }catch(e){} addMsg("j","Opening ✓"); setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} return; }
   const localOK=LOCAL.ready||LOCAL.stored;
   let engine=CFG.engine;
   if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
@@ -788,6 +793,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
       ${bridge()?.openAutoSendSettings?`<button class="btn" onclick="AndroidBridge.openAutoSendSettings()">${bridge().isAutoSendInstalled&&!bridge().isAutoSendInstalled()?"Get WhatsApp auto-send add-on":bridge().isAutoSendEnabled()?"✅ WhatsApp auto-send ON":"Enable WhatsApp auto-send"}</button>`:`<small>WhatsApp/SMS/call auto-send works in the JARVIS Android app.</small>`}</div>
     <div class="fld"><label>Email sending (your Gmail, via Google Apps Script) <a href="#" onclick="showMailSetup();return false" style="color:var(--a)">setup steps</a></label>
       <input id="sRelay" value="${esc(CFG.mailRelay)}" placeholder="Web app URL https://script.google.com/macros/s/…/exec"><input id="sRelayTok" type="password" value="${esc(CFG.mailToken)}" placeholder="Secret word (same as in the script)"></div>
+    <div class="fld"><label>Voice shortcuts – one per line: <b>phrase = link or app</b>. Saying the phrase opens it instantly, on the phone only (no AI).</label><textarea id="sShort" rows="4" placeholder="news = https://news.google.com&#10;music = youtube music">${esc(CFG.shortcuts||"")}</textarea></div>
     <div class="fld"><label>Daily briefing time (blank = off)</label><input id="sBrief" type="time" value="${esc(CFG.briefing)}"></div>
     <div class="fld"><label>Model ladder (first that works is used)</label><input id="sModels" value="${esc(CFG.models)}"></div>
     <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" onclick="saveSet()">Save</button><button class="btn" onclick="testVoice()">Test voice</button><button class="btn" onclick="exportData()">Export data</button><button class="btn" onclick="$('imp').click()">Import</button><button class="btn dng" onclick="clearChat()">Clear chat</button><button class="btn" onclick="closeSheet()">Close</button></div>
@@ -861,7 +867,7 @@ function showMailSetup(){const i=$("shIn");i.innerHTML=`<h3>EMAIL SENDING SETUP 
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
 function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
