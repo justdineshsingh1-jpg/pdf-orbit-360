@@ -48,7 +48,7 @@ public class HeyJarvisService extends Service {
     static void stop(Context c) { c.stopService(new Intent(c, HeyJarvisService.class)); }
     /** JS calls this when JARVIS finished answering, so listening resumes at once. */
     static void pauseFor(long ms) { pausedUntil = System.currentTimeMillis() + ms; HeyJarvisService s = self; if (s != null) s.h.post(() -> { try { if (s.sr != null) s.sr.cancel(); } catch (Exception ignored) {} s.h.postDelayed(s::listen, Math.min(ms, 1000)); }); }
-    static void resume() { pausedUntil = 0; HeyJarvisService s = self; if (s != null) s.h.post(s::listenSoon); }
+    static void resume() { pausedUntil = 0; HeyJarvisService s = self; if (s != null) { s.awaiting = true; s.awaitUntil = System.currentTimeMillis() + 9000; s.h.post(s::listenSoon); } }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         self = this;
@@ -65,7 +65,7 @@ public class HeyJarvisService extends Service {
         }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
         Notification n = b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("JARVIS is listening")
-                .setContentText("Say \"Jarvis\" and your command").setOngoing(true).setContentIntent(open)
+                .setContentText("Say \"Jarvis\" + command. Follow-ups need no wake word.").setOngoing(true).setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Stop", stopP).build()).build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(42, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(42, n);

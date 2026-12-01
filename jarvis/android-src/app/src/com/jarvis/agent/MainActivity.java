@@ -63,22 +63,41 @@ public class MainActivity extends Activity {
     }
     void nativeSay(String t) { try { if (ttsReady) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "sys"); } catch (Exception ignored) {} }
     boolean pkgInstalled(String p) { try { getPackageManager().getPackageInfo(p, 0); return true; } catch (Exception e) { return false; } }
+    String httpText(String url, String body) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setConnectTimeout(6000); c.setReadTimeout(8000);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36");
+        c.setRequestProperty("Accept-Language", "en-IN,en;q=0.9"); c.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI");
+        if (body != null) { c.setRequestMethod("POST"); c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json"); c.getOutputStream().write(body.getBytes("UTF-8")); }
+        java.io.InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0 && bo.size() < 3_000_000) bo.write(buf, 0, n); in.close();
+        return bo.toString("UTF-8");
+    }
+    String pickVideo(String t) {
+        if (t == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").matcher(t);
+        if (!m.find()) { m = java.util.regex.Pattern.compile("\"videoId\":\"([\\w-]{11})\"").matcher(t); if (!m.find()) return null; }
+        String id = m.group(1), title = "";
+        java.util.regex.Matcher tm = java.util.regex.Pattern.compile("\"title\":\\{\"runs\":\\[\\{\"text\":\"(.*?)\"").matcher(t);
+        if (tm.find(m.end())) title = tm.group(1);
+        return id + "|" + title;
+    }
     String firstYoutube(String q) {
         try {
-            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://www.youtube.com/results?hl=en&search_query=" + java.net.URLEncoder.encode(q, "UTF-8")).openConnection();
-            c.setConnectTimeout(6000); c.setReadTimeout(8000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36");
-            c.setRequestProperty("Accept-Language", "en-IN,en;q=0.9"); c.setRequestProperty("Cookie", "CONSENT=YES+1; SOCS=CAI");
-            java.io.InputStream in = c.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n;
-            while ((n = in.read(buf)) > 0 && bo.size() < 3_000_000) bo.write(buf, 0, n); in.close();
-            String html = bo.toString("UTF-8");
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([\\w-]{11})\"").matcher(html);
-            if (!m.find()) { m = java.util.regex.Pattern.compile("\"videoId\":\"([\\w-]{11})\"").matcher(html); if (!m.find()) return null; }
-            String id = m.group(1), title = "";
-            java.util.regex.Matcher t = java.util.regex.Pattern.compile("\"title\":\\{\"runs\":\\[\\{\"text\":\"(.*?)\"").matcher(html);
-            if (t.find(m.end())) title = t.group(1);
-            return id + "|" + title;
-        } catch (Exception e) { return null; }
+            JSONObject body = new JSONObject().put("query", q).put("context", new JSONObject().put("client",
+                new JSONObject().put("clientName", "WEB").put("clientVersion", "2.20241126.01.00").put("hl", "en").put("gl", "IN")));
+            String r = pickVideo(httpText("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", body.toString()));
+            if (r != null) return r;
+        } catch (Exception ignored) {}
+        try { return pickVideo(httpText("https://www.youtube.com/results?hl=en&search_query=" + java.net.URLEncoder.encode(q, "UTF-8"), null)); }
+        catch (Exception e) { return null; }
+    }
+    void openVideoId(String id, boolean music) {
+        String ytm = "com.google.android.apps.youtube.music";
+        boolean useMusic = music && pkgInstalled(ytm);
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse((useMusic ? "https://music.youtube.com/watch?v=" : "https://www.youtube.com/watch?v=") + id));
+        if (useMusic) i.setPackage(ytm); else if (pkgInstalled("com.google.android.youtube")) i.setPackage("com.google.android.youtube");
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP); startActivity(i);
     }
     void jsCall(String js) { runOnUiThread(() -> { if (webView != null) webView.evaluateJavascript(js, null); }); }
 
@@ -514,28 +533,26 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void bgResume() { HeyJarvisService.resume(); }
         @JavascriptInterface public String playMedia(String query, String kind) {
             try {
-                JSONObject o = new JSONObject();
-                String[] music = {"com.google.android.apps.youtube.music", "com.spotify.music", "com.jio.media.jiobeats", "com.gaana", "com.wynk.music"};
-                if (!"video".equals(kind)) for (String p : music) {
+                JSONObject o = new JSONObject(); boolean music = !"video".equals(kind);
+                String r = firstYoutube(query);
+                if (r != null) {
+                    String id = r.substring(0, 11), title = r.substring(12);
+                    openVideoId(id, music);
+                    return o.put("ok", true).put("playing", true).put("app", music && pkgInstalled("com.google.android.apps.youtube.music") ? "YouTube Music" : "YouTube").put("title", title).toString();
+                }
+                String[] apps = {"com.spotify.music", "com.jio.media.jiobeats", "com.google.android.apps.youtube.music"};
+                if (music) for (String p : apps) {
                     if (!pkgInstalled(p)) continue;
                     Intent i = new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
                     i.putExtra(android.app.SearchManager.QUERY, query); i.putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
                     i.setPackage(p); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     if (i.resolveActivity(getPackageManager()) == null) continue;
-                    startActivity(i); return o.put("ok", true).put("app", p).put("playing", query).toString();
-                }
-                String r = firstYoutube(query);
-                if (r != null) {
-                    String id = r.substring(0, 11), title = r.substring(12);
-                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + id + "&autoplay=1"));
-                    if (pkgInstalled("com.google.android.youtube")) i.setPackage("com.google.android.youtube");
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i);
-                    return o.put("ok", true).put("app", "YouTube").put("title", title).put("videoId", id).toString();
+                    startActivity(i); return o.put("ok", true).put("app", p).put("note", "asked the app to play; it may need a tap").toString();
                 }
                 Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)));
                 if (pkgInstalled("com.google.android.youtube")) i.setPackage("com.google.android.youtube");
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i);
-                return o.put("ok", true).put("app", "YouTube search").toString();
+                return o.put("ok", false).put("note", "Could not find the video (no internet?); opened YouTube search").toString();
             } catch (Exception e) { return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
         }
         @JavascriptInterface public boolean ttsAvailable() { return ttsReady; }

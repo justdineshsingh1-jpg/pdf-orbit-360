@@ -191,7 +191,7 @@ const TOOLS=[
  T("find_contact","Look up a saved contact by name.",{name:S("name or part")},["name"]),
  T("prepare_action","Send a WhatsApp message, SMS or email, or place a phone call, for the user. Pass to_name (and to if you know the number/email); the app looks up phone contacts itself. When auto-send is on it goes out automatically after a 5-second cancel countdown. If the result says the contact is ambiguous or missing, ask the user. Write the message in the user's voice (first person), ready to send.",
    {kind:S("whatsapp|sms|call|email"),to_name:S("recipient name"),to:S("phone number or email address"),subject:S("email subject"),body:S("message text")},["kind"]),
- T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play, e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video")},["query"]),
+ T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play (or a video page URL), e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video")},["query"]),
  T("hey_jarvis","Turn background 'Hey Jarvis' listening on or off (works with the screen off while the notification shows).",{on:{type:"boolean"}},["on"]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
@@ -301,6 +301,7 @@ const H={
    approvalCard(a,auto); step(auto?"📨 Sending to "+(a.to_name||to)+" in 5 s":"📨 Ready – tap Send");
    return auto?{status:"Will be sent automatically in 5 seconds unless the user taps Cancel.",to,to_name:a.to_name||""}:{status:"Card shown; the user must tap Send ("+autoWhyNot(kind)+").",to};},
  play_media({query,kind}){ const b=bridge(); step("▶️ Playing "+query);
+   const u=String(query).match(/https?:\/\/\S+/); if(u){ openURL(u[0]); return {ok:true,opened:u[0]}; }
    if(b?.playMedia){ const r=JSON.parse(b.playMedia(String(query),String(kind||"song"))); return r; }
    openURL((kind==="video"?"https://www.youtube.com/results?search_query=":"https://music.youtube.com/search?q=")+encodeURIComponent(query)); return {ok:true,note:"Opened search; user taps to play"}; },
  hey_jarvis({on}){ const r=setHeyJarvis(!!on); return r; },
@@ -324,8 +325,8 @@ setInterval(()=>{if(BUSY&&STATE==="think"&&PROG.t0){$("state").textContent="Thin
 let BGCMD=false;
 window.onBackgroundCommand=t=>{ CONVO=false; BGCMD=true; run(String(t)).catch(()=>{}).finally(()=>{ setTimeout(()=>{ if(BGCMD&&!SPEAKING){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} },1500); }); };
 window.onHeyJarvisStopped=()=>{ CFG.heyJarvis=false; save(); toast("Hey Jarvis off"); };
-function setHeyJarvis(on){ const b=bridge(); if(!b?.heyJarvisStart) return {error:"Background listening needs the JARVIS Android app v8"};
-  if(on){ const ok=b.heyJarvisStart((LANGS[CFG.replyLang]||LANGS.auto)[1]==="en-IN"?CFG.lang:(LANGS[CFG.replyLang]||LANGS.auto)[1]); CFG.heyJarvis=!!ok; save(); if(ok) toast("Hey Jarvis on – say \"Jarvis\" and your command, even with the screen off"); return {ok:!!ok}; }
+function setHeyJarvis(on,auto){ const b=bridge(); if(!b?.heyJarvisStart) return {error:"Background listening needs the JARVIS Android app v8"};
+  if(on){ const ok=b.heyJarvisStart((LANGS[CFG.replyLang]||LANGS.auto)[1]==="en-IN"?CFG.lang:(LANGS[CFG.replyLang]||LANGS.auto)[1]); if(!auto){CFG.heyJarvis=!!ok; save();} if(ok&&!auto) toast("Hey Jarvis on – say \"Jarvis\" and your command, even with the screen off"); return {ok:!!ok}; }
   b.heyJarvisStop(); CFG.heyJarvis=false; save(); toast("Hey Jarvis off"); return {ok:true}; }
 let BUSY=false, ABORT=null, PENDING=[], FILECTX=[], curSteps=null;
 async function run(text,{silent=false}={}){
@@ -598,8 +599,9 @@ function md(s){let h=esc(s);
   h=h.replace(/(^|\n)((?:\s*[-*•] .+(?:\n|$))+)/g,(m,a,list)=>a+"<ul>"+list.trim().split(/\n/).map(l=>"<li>"+l.replace(/^\s*[-*•] /,"")+"</li>").join("")+"</ul>");
   return h.replace(/\n/g,"<br>");}
 const CHIPS=[["🎭 Mode",()=>{const ks=Object.keys(MODES);H.set_preferences({mode:ks[(ks.indexOf(CFG.mode)+1)%ks.length]});toast(mode().name+" – "+voiceName());if(CFG.speak){unlockAudio();speak(mode().name+" online.");}}],["☀️ Briefing",()=>briefing(false)],["🌦 Weather",()=>run("What's the weather here today and tomorrow?")],["📰 News",()=>run("Top news in Assam and India right now")],
-  ["🎧 Hey Jarvis",()=>{const r=setHeyJarvis(!CFG.heyJarvis);if(r.error)toast(r.error);}],["🎵 Play",()=>{$("inp").value="Play ";$("inp").focus();}],["⏰ Remind me",()=>{$("inp").value="Remind me tomorrow at 9 am to ";$("inp").focus();}],["📨 WhatsApp",()=>{$("inp").value="WhatsApp ";$("inp").focus();}],["🧭 Directions",()=>{$("inp").value="Directions to ";$("inp").focus();}]];
-setTimeout(()=>{ try{ if(CFG.heyJarvis&&bridge()?.heyJarvisRunning&&!bridge().heyJarvisRunning()) setHeyJarvis(true); }catch(e){} },1500);
+  ["🎧 Hey Jarvis",()=>{const r=setHeyJarvis(!(bridge()?.heyJarvisRunning?.()));if(r.error)toast(r.error);}],["🎵 Play",()=>{$("inp").value="Play ";$("inp").focus();}],["⏰ Remind me",()=>{$("inp").value="Remind me tomorrow at 9 am to ";$("inp").focus();}],["📨 WhatsApp",()=>{$("inp").value="WhatsApp ";$("inp").focus();}],["🧭 Directions",()=>{$("inp").value="Directions to ";$("inp").focus();}]];
+const autoHJ=()=>{ try{ if(CFG.heyJarvis!==false&&bridge()?.heyJarvisRunning&&!bridge().heyJarvisRunning()) setHeyJarvis(true,true); }catch(e){} };
+setTimeout(autoHJ,1500); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(autoHJ,800); });
 $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;$("chips").appendChild(b);});
 
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
