@@ -52,6 +52,7 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}.tabs .btn.act{background:var(--a);color:#001018}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 12px 6px}.chips button{flex:none;background:#0a2236;border:1px solid var(--ln);color:var(--tx);border-radius:999px;padding:6px 11px;font-size:12.5px;cursor:pointer}
 .toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#0b2a40;border:1px solid var(--a);padding:8px 14px;border-radius:10px;z-index:99;display:none;font-size:13px}
+.cur{animation:blink 1s steps(2) infinite;opacity:.7}@keyframes blink{50%{opacity:0}}
 </style>
 </head>
 <body>
@@ -117,11 +118,12 @@ const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
 const API="https://generativelanguage.googleapis.com/v1beta/models/";
 const models=()=>CFG.models.split(",").map(s=>s.trim()).filter(Boolean);
 const NOTHINK={},BUSYMODEL={};
-async function gemini(body,{signal,timeout=40000,hedge=2500}={}){
+async function gemini(body,{signal,timeout=40000,hedge=2500,onText}={}){
   if(!CFG.key) throw new Error("NO_KEY");
   const ms=models(); const fresh=m=>!(Date.now()-(BUSYMODEL[m]||0)<90000);
   const order=[...ms.filter(fresh),...ms.filter(m=>!fresh(m))];
-  const errs=[]; const ctrls=[]; let done=false, idx=0, running=0, badKey=false;
+  const errs=[]; const ctrls=[]; let done=false, idx=0, running=0, badKey=false, winner=null;
+  const claim=ac=>{ if(winner&&winner!==ac) return false; winner=ac; ctrls.forEach(c=>{ if(c!==ac) try{c.abort()}catch(e){} }); return true; };
   PROG.t0=PROG.t0||Date.now();
   const one=async(m)=>{
     const ac=new AbortController(); ctrls.push(ac); running++;
@@ -130,8 +132,10 @@ async function gemini(body,{signal,timeout=40000,hedge=2500}={}){
         const think=/gemini-3/.test(m)&&!body.generationConfig?.thinkingConfig&&!NOTHINK[m];
         const send={...body,...(think?{generationConfig:{...(body.generationConfig||{}),thinkingConfig:{thinkingLevel:body._think||"minimal"}}}:{})}; delete send._think;
         let r,t;
-        try{ r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},body:JSON.stringify(send)}); t=await r.text(); }
-        catch(e){ if(ac.signal.aborted) return null; errs.push(m+" → network error"); if(attempt===0){await sleep(600);continue;} return null; }
+        try{ r=await fetch(API+m+(onText?":streamGenerateContent?alt=sse":":generateContent"),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},body:JSON.stringify(send)});
+          if(onText&&r.ok&&r.body){ if(!claim(ac)) return null; const j=await readSSE(r,onText); j._model=m; PROG.model=m; return j; }
+          t=await r.text(); }
+        catch(e){ if(ac.signal.aborted) return null; errs.push(m+" → network error"); if(winner===ac) return null; if(attempt===0){await sleep(600);continue;} return null; }
         if(r.ok){ const j=JSON.parse(t); j._model=m; PROG.model=m; return j; }
         errs.push(m+" → "+r.status+" "+((t.match(/"message":\s*"([^"]{0,120})/)||[,""])[1]));
         if(r.status===400&&/thinking/i.test(t)&&!NOTHINK[m]){NOTHINK[m]=1;continue;}
@@ -145,14 +149,28 @@ async function gemini(body,{signal,timeout=40000,hedge=2500}={}){
   return await new Promise((resolve,reject)=>{
     const finish=(v,err)=>{ if(done)return; done=true; clearTimeout(tAll); clearInterval(tH); ctrls.forEach(c=>{try{c.abort()}catch(e){}}); signal?.removeEventListener("abort",onUser); err?reject(err):resolve(v); };
     const fail=()=>{ if(badKey) return finish(null,new Error("BAD_KEY")); const e=new Error(errs.slice(-4).join("\n")||"All models failed"); e.name="ModelsFailed"; finish(null,e); };
-    const launch=()=>{ if(done||idx>=order.length) return false; const m=order[idx++]; PROG.model=m;
-      one(m).then(j=>{ if(j) finish(j); else if(badKey) fail(); else if(!launch()&&running===0) fail(); }); return true; };
+    const launch=()=>{ if(done||winner||idx>=order.length) return false; const m=order[idx++]; PROG.model=m;
+      one(m).then(j=>{ if(j) finish(j); else if(badKey) fail(); else { if(winner&&!j) winner=null; if(!launch()&&running===0) fail(); } }); return true; };
     const onUser=()=>{const x=new Error("stopped");x.name="AbortError";finish(null,x);};
     signal?.addEventListener("abort",onUser);
     const tAll=setTimeout(()=>{errs.push("no reply in "+timeout/1000+" s");fail();},timeout);
     const tH=setInterval(()=>{ if(!done) launch(); },hedge);   // hedge: if slow, race the next model too
     launch();
   });
+}
+async function readSSE(r,onText){
+  const rd=r.body.getReader(), dec=new TextDecoder(); let buf="", parts=[], txt="", last={};
+  const take=ev=>{ const d=ev.split("\n").filter(l=>l.startsWith("data:")).map(l=>l.slice(5).trim()).join(""); if(!d) return;
+    let j; try{ j=JSON.parse(d); }catch(e){ return; } last=j; const c=j.candidates?.[0]; if(!c) return;
+    for(const p of (c.content?.parts||[])){ const prev=parts[parts.length-1];
+      if(p.text!=null&&!p.thought&&!p.functionCall&&prev&&prev.text!=null&&!prev.thought&&!prev.functionCall){ prev.text+=p.text; if(p.thoughtSignature) prev.thoughtSignature=p.thoughtSignature; }
+      else parts.push({...p});
+      if(p.text&&!p.thought){ txt+=p.text; try{ onText(txt); }catch(e){} } }
+    if(c.groundingMetadata) last._gm=c.groundingMetadata; if(c.finishReason) last._fr=c.finishReason; };
+  for(;;){ const {done,value}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let k; while((k=buf.search(/\r?\n\r?\n/))>=0){ take(buf.slice(0,k)); buf=buf.slice(k).replace(/^\r?\n\r?\n/,""); } }
+  if(buf.trim()) take(buf);
+  if(!parts.length&&!last.candidates) return {promptFeedback:last.promptFeedback};
+  return {candidates:[{content:{role:"model",parts},finishReason:last._fr,groundingMetadata:last._gm}],usageMetadata:last.usageMetadata};
 }
 async function listModels(key){
   const r=await fetch(API.replace("/models/","/models")+"?pageSize=200",{headers:{"x-goog-api-key":key}});
@@ -367,20 +385,26 @@ async function run(text,{silent=false}={}){
   const localOK=LOCAL.ready||LOCAL.stored;
   let engine=CFG.engine;
   if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
+  if(engine==="pc"&&!navigator.onLine&&!CFG.pcUrl) engine=localOK?"local":"offline";
   if(engine==="cloud"&&!navigator.onLine&&!localOK) engine="offline";
   if(engine==="offline"){ const r=runOffline(text); addMsg("j",r); HIST.push({r:"u",t:text},{r:"j",t:r}); save(); if(CFG.speak) speak(r,()=>setState("idle")); return; }
   if(engine==="cloud"&&!CFG.key){addMsg("j","I need a Gemini API key to think in the cloud, "+CFG.title+". Add it in ⚙️ Settings, or switch AI engine to On-device.");openSheet("set");return;}
-  if(engine==="local"&&!localOK){addMsg("j","No on-device model yet. Open ⚙️ Settings → On-device model → Download (one time, about 2 GB on Wi-Fi).");openSheet("set");return;}
-  BUSY=true; ABORT=new AbortController(); SOURCES=[]; PROG.t0=Date.now(); PROG.model=""; setState("think");
+  if(engine==="local"&&!localOK){addMsg("j","No offline model yet. Open ⚙️ Settings → On-device model → Download once (Gemma 3 1B, 806 MB).");openSheet("set");return;}
+  if(engine==="local"&&!img){ const q=runOffline(text,true); if(q){ addMsg("j",q); HIST.push({r:"u",t:text},{r:"j",t:q}); save(); if(CFG.speak) speak(q,()=>setState("idle")); else setState("idle"); return; } }
+  BUSY=true; ABORT=new AbortController(); SOURCES=[]; PROG.t0=Date.now(); PROG.tStart=Date.now(); PROG.model=""; setState("think");
   const box=addMsg("j",""); curSteps=document.createElement("div");curSteps.className="steps";box.appendChild(curSteps);
   const ans=document.createElement("div");box.appendChild(ans);
   let final="";
+  const onText=t=>{ ans.innerHTML=md(t)+'<span class="cur">▍</span>'; scroll(); };
   try{
-    if(engine==="local") final=await runLocal(text,img);
+    const tS=Date.now();
+    if(engine==="pc"){ try{ final=await runPc(text,img,onText); }catch(e){ if(e.name==="AbortError") throw e; step("🖥️ PC not reachable – "+(localOK?"offline brain":"cloud")); final=localOK?(runOffline(text,true)||await runLocal(text,img,onText)):await runCloud(text,img,onText); } }
+    else if(engine==="local") final=await runLocal(text,img,onText);
     else{
-      try{ final=await runCloud(text,img); }
+      try{ final=await runCloud(text,img,onText); }
       catch(e){
-        if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img); }
+        if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img,onText); }
+        else if((!navigator.onLine||e instanceof TypeError)&&localOK){ step("📴 No internet – offline brain"); final=runOffline(text,true)||await runLocal(text,img,onText); }
         else if(!navigator.onLine||e instanceof TypeError){ step("📴 No internet – offline mode"); final=runOffline(text); }
         else throw e;
       }
@@ -390,7 +414,7 @@ async function run(text,{silent=false}={}){
     else if(e.message==="BAD_KEY") final="Google refused the Gemini key. Open ⚙️ Settings, paste a fresh key from aistudio.google.com/apikey and tap **Test key**.";
     else final="⚠️ I couldn't get an answer:\n"+String(e.message||e)+"\n\nOpen ⚙️ Settings and tap **Test key** – it picks models your key can use.";
   }
-  doneStep(); PROG.t0=0;
+  doneStep(); PROG.t0=0; try{ if(final&&!final.startsWith("⚠️")&&final!=="(stopped)") logStat(engine,Date.now()-(PROG.tStart||Date.now())); }catch(e){}
   ans.innerHTML=md(final||"Done.");
   const uniq=[...new Map(SOURCES.map(s=>[s.uri,s])).values()].slice(0,6);
   if(uniq.length){const d=document.createElement("div");d.className="src";d.innerHTML=uniq.map(s=>`<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title||s.uri)}</a>`).join("");box.appendChild(d);}
@@ -446,7 +470,7 @@ function _offDevice(lo){
     return D("alarm_set",h+":"+String(mi).padStart(2,"0")+"|JARVIS")?"Alarm set for "+String(h).padStart(2,"0")+":"+String(mi).padStart(2,"0")+".":"Couldn't open the clock app."; }
   return null;
 }
-function runOffline(text){
+function runOffline(text,strict){
   const t=String(text).trim(), lo=t.toLowerCase(); let m;
   try{
   if(/^(hi|hello|hey|namaste|namaskar|jarvis)\b/.test(lo)) return "Hello "+CFG.title+". I'm offline right now, but I can call, send SMS, set reminders and timers, add tasks, open apps, do maths and tell the time.";
@@ -467,15 +491,16 @@ function runOffline(text){
   const ex=lo.replace(/what is|what's|calculate|kitna hai|kitna|=|\?/g,"").replace(/\bx\b/g,"*").replace(/percent of/g,"/100*").trim();
   if(/^[\d\s+\-*/%().^]+$/.test(ex)&&/\d/.test(ex)){ const r=H.calculate({expression:ex}); if(!r.error) return ex+" = "+(+(+r.result).toFixed(6)); }
   }catch(e){ return "Offline error: "+e.message; }
+  if(strict) return null;
   return "I'm offline, so I can't answer that one. Offline I can call someone, send an SMS, set a reminder or timer, add a task, open an app, tell the time and do maths. For full AI without internet, download the on-device model in ⚙️ Settings.";
 }
 
-async function runCloud(text,img){
+async function runCloud(text,img,onText){
   const userParts=[{text}]; if(img){ const fp=img.flatMap(attParts); userParts.push(...fp); FILECTX=fp; }
   const ctx=(!img&&FILECTX.length)?[{role:"user",parts:[{text:"(Files I shared earlier in this chat, for reference:)"},...FILECTX]},{role:"model",parts:[{text:"Noted, I have the files."}]}]:[];
   const contents=[...ctx,...HIST.slice(-16).map(h=>({role:h.r==="u"?"user":"model",parts:[{text:h.t}]})),{role:"user",parts:userParts}];
   for(let i=0;i<10;i++){
-    const j=await gemini({systemInstruction:{parts:[{text:SYS()}]},contents,tools:[{functionDeclarations:TOOLS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.6}},{signal:ABORT.signal});
+    const j=await gemini({systemInstruction:{parts:[{text:SYS()}]},contents,tools:[{functionDeclarations:TOOLS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.6}},{signal:ABORT.signal,onText:CFG.stream===false?null:onText});
     const cand=j.candidates?.[0]; const parts=cand?.content?.parts||[];
     $("sub").textContent="Cloud · "+j._model;
     if(!cand) throw Object.assign(new Error("Empty reply (blocked: "+(j.promptFeedback?.blockReason||"unknown")+")"),{name:"ModelsFailed"});
@@ -495,41 +520,72 @@ async function runCloud(text,img){
 
 /* ================= on-device model (LiteRT-LM, WebGPU) ================= */
 const LOCAL_MODELS={
-  e2b:{name:"Gemma 4 E2B (2.0 GB, recommended)",url:"https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.litertlm",file:"gemma-4-E2B-it-web.litertlm"},
-  e4b:{name:"Gemma 4 E4B (3.0 GB, smarter, needs 8 GB+ RAM)",url:"https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.litertlm",file:"gemma-4-E4B-it-web.litertlm"}
+  g1:{name:"Gemma 3 1B – works on any phone (806 MB, recommended)",kind:"gguf",url:"https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf",file:"gemma-3-1b-it-Q4_K_M.gguf",mb:806},
+  q05:{name:"Qwen 2.5 0.5B – fastest, basic (490 MB)",kind:"gguf",url:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",file:"qwen2.5-0.5b-instruct-q4_k_m.gguf",mb:490},
+  q15:{name:"Qwen 2.5 1.5B – smarter, slower (986 MB)",kind:"gguf",url:"https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",file:"Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",mb:986},
+  e2b:{name:"Gemma 4 E2B – GPU phones only (2.0 GB)",kind:"litert",url:"https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.litertlm",file:"gemma-4-E2B-it-web.litertlm",mb:2000},
+  e4b:{name:"Gemma 4 E4B – GPU, 8 GB+ RAM (3.0 GB)",kind:"litert",url:"https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.litertlm",file:"gemma-4-E4B-it-web.litertlm",mb:3000}
 };
 const LOCAL={engine:null,ready:false,stored:LS.get("local_stored",""),loading:null,lib:null};
 const LOCAL_TOOLS=["set_preferences","get_datetime","calculate","remember","recall","set_reminder","list_reminders","set_timer","add_task","list_tasks","complete_task","save_contact","find_contact","prepare_action","open_app","open_link","get_weather","web_search","device_status"];
 async function opfsDir(){return await (await navigator.storage.getDirectory()).getDirectoryHandle("models",{create:true});}
+async function warmLib(){ if(!navigator.onLine) return; try{ await Promise.all([fetch("./lib/wllama/index.js"),fetch("./lib/wllama/wllama.wasm")].map(p=>p.then(r=>r.arrayBuffer()))); LS.set("lib_warm",1); }catch(e){} }
+setTimeout(()=>{ if(/\.gguf$/i.test(LOCAL.stored||"")&&!LS.get("lib_warm",0)) warmLib(); },8000);
 async function downloadLocal(key,onp){
-  const m=LOCAL_MODELS[key]; if(!navigator.storage?.getDirectory) throw new Error("This browser can't store models (needs Chrome 109+).");
+  const m=LOCAL_MODELS[key]; if(!navigator.storage?.getDirectory) throw new Error("This phone can't store models (needs Chrome 109+).");
   try{await navigator.storage.persist();}catch(e){}
-  const dir=await opfsDir(); const fh=await dir.getFileHandle(m.file+".part",{create:true});
-  const r=await fetch(m.url); if(!r.ok) throw new Error("Download failed: HTTP "+r.status);
-  const total=+r.headers.get("content-length")||0; const w=await fh.createWritable(); const rd=r.body.getReader(); let got=0;
-  for(;;){const {done,value}=await rd.read(); if(done)break; await w.write(value); got+=value.length; onp?.(got,total);}
-  await w.close();
-  if(total&&got<total) throw new Error("Download incomplete");
-  await fh.move?.(m.file).catch?.(()=>{}); 
-  let final; try{final=await dir.getFileHandle(m.file);}catch(e){final=fh;}
-  LOCAL.stored=final.name; LS.set("local_stored",final.name); return final.name;
+  const dir=await opfsDir();
+  if(m.kind==="gguf") warmLib();
+  try{ const f=await (await dir.getFileHandle(m.file)).getFile(); if(f.size>1e6){ LOCAL.stored=m.file; LS.set("local_stored",m.file); onp?.(f.size,f.size,true); return m.file; } }catch(e){}
+  const fh=await dir.getFileHandle(m.file+".part",{create:true});
+  let have=(await fh.getFile()).size;
+  const r=await fetch(m.url,have?{headers:{Range:"bytes="+have+"-"}}:{}); if(!r.ok) throw new Error("Download failed: HTTP "+r.status);
+  if(have&&r.status!==206) have=0;
+  const total=have+(+r.headers.get("content-length")||0);
+  const w=await fh.createWritable({keepExistingData:have>0}); if(have) await w.seek(have); else await w.truncate(0);
+  const rd=r.body.getReader(); let got=have, last=0;
+  try{ for(;;){const {done,value}=await rd.read(); if(done)break; await w.write(value); got+=value.length; if(got-last>2e6){last=got;onp?.(got,total);} } }
+  finally{ await w.close(); }
+  if(total&&got<total) throw new Error("Download paused at "+Math.floor(got*100/total)+"% – tap Download again to resume");
+  let ok=false; try{ await fh.move(m.file); ok=true; }catch(e){}
+  if(!ok){ const dst=await (await dir.getFileHandle(m.file,{create:true})).createWritable(); await (await fh.getFile()).stream().pipeTo(dst); await dir.removeEntry(m.file+".part").catch(()=>{}); }
+  LOCAL.stored=m.file; LS.set("local_stored",m.file); LOCAL.ready=false; LOCAL.engine=null; return m.file;
 }
 async function localFile(){
   if(LOCAL.picked) return LOCAL.picked;
   const dir=await opfsDir(); return await (await dir.getFileHandle(LOCAL.stored)).getFile();
 }
+const isGGUF=()=>/\.gguf$/i.test(LOCAL.stored||"");
 async function loadLocal(){
   if(LOCAL.ready) return LOCAL.engine;
   if(LOCAL.loading) return LOCAL.loading;
   LOCAL.loading=(async()=>{
-    if(!navigator.gpu) throw new Error("This phone's browser has no WebGPU, so on-device AI can't run here. Update Chrome.");
+    const file=await localFile();
+    if(isGGUF()){
+      step("🧩 Loading offline brain (first time ~10-30 s)");
+      const {Wllama}=await import("./lib/wllama/index.js");
+      const w=new Wllama({default:new URL("./lib/wllama/wllama.wasm",location.href).href},{logger:{debug(){},log(){},warn(){},error:console.error}});
+      await w.loadModel([file],{n_ctx:2048,n_threads:Math.min(4,navigator.hardwareConcurrency||2)});
+      LOCAL.engine={kind:"gguf",w}; LOCAL.ready=true; doneStep(); return LOCAL.engine;
+    }
+    if(!navigator.gpu) throw new Error("This model needs a GPU browser. Pick Gemma 3 1B in Settings – it works on any phone.");
     step("🧩 Loading on-device model into GPU (first load ~20-60 s)");
     LOCAL.lib=LOCAL.lib||await import("https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm");
-    const file=await localFile();
     LOCAL.engine=await LOCAL.lib.Engine.create({model:file,mainExecutorSettings:{maxNumTokens:4096}});
     LOCAL.ready=true; doneStep(); return LOCAL.engine;
   })();
   try{return await LOCAL.loading;}finally{LOCAL.loading=null;}
+}
+const GGUF_TOOLS=["set_reminder","add_task","remember","recall","prepare_action","open_app","calculate"];
+function ggufSys(){
+  const lang=CFG.replyLang==="auto"?"the user's language":(LANGS[CFG.replyLang]||LANGS.auto)[0];
+  return `You are JARVIS, a helpful phone assistant. Call the user ${CFG.title}. Today is ${new Date().toDateString()}. Answer in ${lang}, in 1-3 short sentences.`;
+}
+async function ggufChat(w,messages,onText){
+  let out="";
+  const it=await w.createChatCompletion({messages,max_tokens:320,temperature:0.5,top_k:40,top_p:0.9,stream:true});
+  for await(const c of it){ if(ABORT?.signal.aborted) break; const d=c.choices?.[0]?.delta?.content||""; if(d){ out+=d; if(!/^\s*CALL/.test(out)) onText?.(out); } }
+  return out.trim();
 }
 function localSys(){
   const tl=TOOLS.filter(t=>LOCAL_TOOLS.includes(t.name)).map(t=>`- ${t.name}(${Object.keys(t.parameters.properties).join(", ")}): ${t.description.split(".")[0]}`).join("\n");
@@ -540,8 +596,15 @@ CALL {"name":"tool_name","args":{...}}
 Then wait for RESULT and continue. When finished, reply normally (no CALL). Available tools:
 ${tl}`;
 }
-async function runLocal(text,img){
-  const eng=await loadLocal(); $("sub").textContent="On-device · "+(LOCAL.stored||"model").replace(/-web\.litertlm$/,"");
+async function runLocal(text,img,onText){
+  const eng=await loadLocal();
+  if(eng.kind==="gguf"){
+    $("sub").textContent="Offline · "+LOCAL.stored.replace(/\.gguf$/i,""); PROG.model="on-device";
+    const msgs=[{role:"system",content:ggufSys()},...HIST.slice(-4).map(h=>({role:h.r==="u"?"user":"assistant",content:String(h.t).slice(0,300)}))];
+    let msg=img?text+"\n"+img.map(a=>a.text?"[File "+a.name+"]\n"+a.text.slice(0,3000):"(Attached "+a.name+" – offline mode reads text files only.)").join("\n"):text;
+    msgs.push({role:"user",content:msg});
+    return (await ggufChat(eng.w,msgs,onText)).replace(/^CALL.*$/gm,"").trim()||"(no answer)";
+  } $("sub").textContent="On-device · "+(LOCAL.stored||"model").replace(/-web\.litertlm$/,"");
   PROG.model="on-device";
   const conv=await eng.createConversation({preface:{messages:[{role:"system",content:localSys()},...HIST.slice(-8).map(h=>({role:h.r==="u"?"user":"model",content:h.t}))]},sessionConfig:{maxOutputTokens:768}});
   let msg=img?text+"\n"+img.map(a=>a.text?"[File "+a.name+"]\n"+a.text.slice(0,6000):"(Attached "+a.name+" – on-device mode can only read text files.)").join("\n"):text;
@@ -817,15 +880,37 @@ if("speechSynthesis" in window) speechSynthesis.onvoiceschanged=()=>{};
 /* ================= location ================= */
 function locate(){return new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:10000,maximumAge:120000});});}
 
+/* ================= PC brain (OpenJarvis / Ollama, OpenAI-compatible) ================= */
+function pcBase(){ let u=CFG.pcUrl||""; if(!u) return ""; if(!/^https?:\/\//.test(u)) u="http://"+u; return /\/v1$/.test(u)?u:u+"/v1"; }
+async function pcModel(){ if(CFG.pcModel) return CFG.pcModel; try{ const r=await fetch(pcBase()+"/models",{signal:AbortSignal.timeout(4000)}); const j=await r.json(); return j.data?.[0]?.id||"default"; }catch(e){ return "default"; } }
+async function runPc(text,img,onText){
+  if(!pcBase()) throw new Error("Add your PC address in ⚙️ Settings → My PC brain.");
+  $("sub").textContent="PC · "+(CFG.pcModel||"OpenJarvis"); PROG.model="pc";
+  const messages=[{role:"system",content:ggufSys().replace("phone assistant","personal assistant")},...HIST.slice(-10).map(h=>({role:h.r==="u"?"user":"assistant",content:String(h.t)})),{role:"user",content:img?text+"\n"+img.map(a=>a.text?"[File "+a.name+"]\n"+a.text.slice(0,8000):"").join("\n"):text}];
+  const r=await fetch(pcBase()+"/chat/completions",{method:"POST",signal:ABORT.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({model:await pcModel(),messages,stream:true,temperature:0.6})});
+  if(!r.ok) throw new Error("PC said HTTP "+r.status);
+  const rd=r.body.getReader(),dec=new TextDecoder(); let buf="",out="";
+  for(;;){ const {done,value}=await rd.read(); if(done)break; buf+=dec.decode(value,{stream:true}); const lines=buf.split("\n"); buf=lines.pop();
+    for(const l of lines){ const d=l.replace(/^data:\s*/,"").trim(); if(!d||d==="[DONE]") continue; try{ const j=JSON.parse(d); const t=j.choices?.[0]?.delta?.content||j.choices?.[0]?.message?.content||j.message?.content||""; if(t){ out+=t; onText?.(out.replace(/<think>[\s\S]*?(<\/think>|$)/g,"")); } }catch(e){} } }
+  return out.replace(/<think>[\s\S]*?<\/think>/g,"").trim()||"(no answer)";
+}
+async function testPc(){ const o=$("pcRes"); CFG.pcUrl=$("sPc").value.trim().replace(/\/+$/,""); CFG.pcModel=$("sPcModel").value.trim(); save(); o.textContent="Checking…";
+  try{ const r=await fetch(pcBase()+"/models",{signal:AbortSignal.timeout(5000)}); const j=await r.json(); o.textContent="✅ PC online. Models: "+(j.data||[]).map(m=>m.id).slice(0,8).join(", "); }
+  catch(e){ o.textContent="❌ Can't reach "+pcBase()+". Same Wi-Fi? Server started with --host 0.0.0.0? Windows firewall allows the port?"; } }
+/* ================= usage stats (OpenJarvis-style telemetry, on phone only) ================= */
+function logStat(engine,ms){ const s=LS.get("stats",{}); const e=s[engine]||{n:0,ms:0}; e.n++; e.ms+=ms; s[engine]=e; LS.set("stats",s); }
+function statsText(){ const s=LS.get("stats",{}); const k=Object.keys(s); if(!k.length) return "No questions yet."; return k.map(x=>({cloud:"Cloud",local:"Offline brain",pc:"PC",offline:"Quick commands"}[x]||x)+": "+s[x].n+" answers, avg "+(s[x].ms/s[x].n/1000).toFixed(1)+" s").join("\n"); }
 /* ================= sheets ================= */
 function openSheet(k){const i=$("shIn");$("sh").style.display="block";
   if(k==="set"){
     i.innerHTML=`<h3>SETTINGS</h3>
     <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"><button class="btn" style="margin-top:6px" onclick="testKey()">Test key &amp; pick models</button><small id="keyRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
-    <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
-    <div class="fld"><label>On-device model ${LOCAL.stored?"· saved: "+esc(LOCAL.stored):"· not downloaded"}${navigator.gpu?"":" · ⚠️ no WebGPU in this browser"}</label>
+    <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"],["pc","My PC (OpenJarvis / Ollama on Wi-Fi)"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
+    <div class="fld"><label>My PC brain – OpenJarvis (jarvis serve --host 0.0.0.0 --port 8000) or Ollama (port 11434). Same Wi-Fi.</label><input id="sPc" value="${esc(CFG.pcUrl||"")}" placeholder="http://192.168.1.5:8000"><input id="sPcModel" style="margin-top:6px" value="${esc(CFG.pcModel||"")}" placeholder="model (blank = server default)"><button class="btn" style="margin-top:6px" onclick="testPc()">Test PC</button><small id="pcRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
+    <div class="fld"><label>Usage stats</label><small style="color:var(--mu);white-space:pre-wrap">${statsText()}</small></div>
+    <div class="fld"><label>On-device model ${LOCAL.stored?"· saved: "+esc(LOCAL.stored):"· not downloaded"}</label>
       <select id="sLocal">${Object.entries(LOCAL_MODELS).map(([k,m])=>`<option value="${k}" ${k===CFG.localModel?"selected":""}>${m.name}</option>`).join("")}</select>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="dlLocal()">Download (Wi-Fi)</button><button class="btn" onclick="$('pickModel').click()">Use a .litertlm file</button><button class="btn" onclick="testLocal()">Test on-device</button></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="dlLocal()">Download once</button><button class="btn" onclick="$('pickModel').click()">Use a .gguf file</button><button class="btn" onclick="testLocal()">Test on-device</button></div>
       <input type="file" id="pickModel" hidden onchange="pickLocal(this.files[0])"><small id="locRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
     <div class="fld"><label>Your name</label><input id="sName" value="${esc(CFG.name)}"></div>
     <div class="fld"><label>Address me as</label><input id="sTitle" value="${esc(CFG.title)}"></div>
@@ -882,13 +967,15 @@ async function testKey(){const k=$("sKey").value.trim();const o=$("keyRes");if(!
     o.textContent="✅ Key OK. Working models (fastest first):\n"+good.map(r=>r.m+" – "+(r.ms/1000).toFixed(1)+" s").join("\n")+(res.filter(r=>!r.ok).length?"\nBusy/unavailable now: "+res.filter(r=>!r.ok).map(r=>r.m+" ("+r.code+")").join(", "):"");}
   catch(e){o.textContent="❌ "+(e.message==="BAD_KEY"?"Google refused this key. Make a new one at aistudio.google.com/apikey":e.message);}}
 async function dlLocal(){const k=$("sLocal").value,o=$("locRes");CFG.localModel=k;save();
-  if(navigator.connection?.type==="cellular"&&!await sure("You're on mobile data. Download about "+LOCAL_MODELS[k].name.match(/\(([^,)]+)/)[1]+"?"))return;
+  if(LOCAL_MODELS[k].kind==="litert"&&!navigator.gpu){o.textContent="❌ This phone has no WebGPU. Pick Gemma 3 1B – it works on any phone.";return;}
+  if(navigator.connection?.type==="cellular"&&!await sure("You're on mobile data. Download about "+LOCAL_MODELS[k].mb+" MB?"))return;
   o.textContent="Starting download…";
-  try{await downloadLocal(k,(g,t)=>o.textContent="Downloading "+(g/1048576).toFixed(0)+" / "+(t/1048576).toFixed(0)+" MB ("+(t?Math.floor(g*100/t):0)+"%) – keep this screen open");
-    LOCAL.ready=false;LOCAL.engine=null;o.textContent="✅ Saved on phone. Tap Test on-device.";}catch(e){o.textContent="❌ "+e.message;}}
+  try{await downloadLocal(k,(g,t)=>(g,t,already)=>o.textContent=already?"Already on phone – no download needed.":"Downloading "+(g/1048576).toFixed(0)+" / "+(t/1048576).toFixed(0)+" MB ("+(t?Math.floor(g*100/t):0)+"%) – keep JARVIS open");
+    LOCAL.ready=false;LOCAL.engine=null;if(CFG.engine==="cloud"){CFG.engine="auto";save();}o.textContent="✅ Saved on phone for good. JARVIS now answers offline automatically. Tap Test.";}catch(e){o.textContent="❌ "+e.message;}}
 function pickLocal(f){if(!f)return;LOCAL.picked=f;LOCAL.stored=f.name;LOCAL.ready=false;LOCAL.engine=null;$("locRes").textContent="Using "+f.name+" for this session ("+(f.size/1048576).toFixed(0)+" MB). Tap Test on-device.";}
-async function testLocal(){const o=$("locRes");o.textContent="Loading model into GPU…";const t0=Date.now();
-  try{const eng=await loadLocal();const c=await eng.createConversation({sessionConfig:{maxOutputTokens:30}});const r=await c.sendMessage("Say: JARVIS online, offline mode.");
+async function testLocal(){const o=$("locRes");o.textContent="Loading offline model…";const t0=Date.now();
+  try{const eng=await loadLocal();
+    if(eng.kind==="gguf"){ ABORT=ABORT||null; const r=await ggufChat(eng.w,[{role:"user",content:"Say exactly: JARVIS online, offline mode."}]); o.textContent="✅ Offline brain OK in "+((Date.now()-t0)/1000).toFixed(0)+" s: "+r; return; }const c=await eng.createConversation({sessionConfig:{maxOutputTokens:30}});const r=await c.sendMessage("Say: JARVIS online, offline mode.");
     o.textContent="✅ On-device OK in "+((Date.now()-t0)/1000).toFixed(0)+" s: "+(r.content?.[0]?.text||"");c.delete?.();}catch(e){o.textContent="❌ "+e.message;}}
 function sure(q){return new Promise(res=>{const c=document.createElement("div");c.className="card";c.style.cssText="position:fixed;left:12px;right:12px;bottom:30%;z-index:120;max-width:none";
   c.innerHTML=`<div class="b">${esc(q)}</div><div class="row"><button class="btn pri">Yes</button><button class="btn">No</button></div>`;document.body.appendChild(c);
@@ -917,7 +1004,7 @@ function showMailSetup(){const i=$("shIn");i.innerHTML=`<h3>EMAIL SENDING SETUP 
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  CFG.pcUrl=($("sPc")?.value||"").trim().replace(/\/+$/,"");CFG.pcModel=($("sPcModel")?.value||"").trim();CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
 function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}

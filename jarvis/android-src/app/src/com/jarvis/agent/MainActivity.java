@@ -61,6 +61,21 @@ public class MainActivity extends Activity {
             });
         });
     }
+    WebResourceResponse localAsset(Uri u) {
+        if (u == null || !APP_HOST.equals(u.getHost()) || u.getPath() == null || !u.getPath().startsWith("/pdf-orbit-360/jarvis")) return null;
+        String path = u.getPath().substring("/pdf-orbit-360/jarvis".length());
+        boolean lib = path.startsWith("/lib/");
+        if (!lib && !forceLocal && isOnline()) return null;
+        if (path.equals("") || path.equals("/")) path = "/index.html";
+        String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "application/javascript" : path.endsWith(".json") ? "application/json" : path.endsWith(".png") ? "image/png" : path.endsWith(".wasm") ? "application/wasm" : null;
+        if (mime == null) return null;
+        try {
+            InputStream in = getAssets().open("www" + path);
+            WebResourceResponse r = new WebResourceResponse(mime, path.endsWith(".wasm") ? null : "utf-8", in);
+            java.util.HashMap<String, String> h = new java.util.HashMap<>(); h.put("Access-Control-Allow-Origin", "*"); h.put("Cache-Control", "no-cache"); r.setResponseHeaders(h);
+            return r;
+        } catch (Exception e) { return null; }
+    }
     static boolean endCallStatic(Context c) {
         try {
             if (Build.VERSION.SDK_INT >= 28 && c.checkSelfPermission("android.permission.ANSWER_PHONE_CALLS") == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -172,6 +187,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setUserAgentString(s.getUserAgentString() + " JarvisAgentApp/3");
 
@@ -188,17 +204,7 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                Uri u = req.getUrl();
-                if (u == null || !APP_HOST.equals(u.getHost()) || u.getPath() == null || !u.getPath().startsWith("/pdf-orbit-360/jarvis")) return null;
-                if (!forceLocal && isOnline()) return null;
-                String path = u.getPath().substring("/pdf-orbit-360/jarvis".length());
-                if (path.equals("") || path.equals("/")) path = "/index.html";
-                String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "application/javascript" : path.endsWith(".json") ? "application/json" : path.endsWith(".png") ? "image/png" : null;
-                if (mime == null) return null;
-                try { InputStream in = getAssets().open("www" + path); return new WebResourceResponse(mime, "utf-8", in); }
-                catch (Exception e) { return null; }
-            }
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) { return localAsset(req.getUrl()); }
 
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
@@ -243,6 +249,13 @@ public class MainActivity extends Activity {
         IntentFilter f = new IntentFilter("com.jarvis.agent.AUTOSEND_RESULT");
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(resultRx, f, PERM, null, Context.RECEIVER_EXPORTED);
         else registerReceiver(resultRx, f, PERM, null);
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+                    @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest req) { return localAsset(req.getUrl()); }
+                });
+            } catch (Exception ignored) {}
+        }
         webView.loadUrl(APP_URL);
     }
 
