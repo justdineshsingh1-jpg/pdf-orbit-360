@@ -187,7 +187,6 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setUserAgentString(s.getUserAgentString() + " JarvisAgentApp/3");
 
@@ -347,7 +346,13 @@ public class MainActivity extends Activity {
             public void onRmsChanged(float r) {}
             public void onBufferReceived(byte[] b) {}
             public void onEndOfSpeech() { callJs("window.onAndroidSpeechEnd&&window.onAndroidSpeechEnd()"); }
-            public void onError(int e) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(" + e + ")"); }
+            public void onError(int e) {
+                boolean retry = (e == 3 || e == 5 || e == 8 || e == 11 || e == 12 || e == 13) && !srRetried;
+                try { speechRecognizer.destroy(); } catch (Exception ignored) {}
+                speechRecognizer = null;
+                if (retry) { srRetried = true; if (e == 12 || e == 13) srNoOffline = true; new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> startRec(srLang), 400); return; }
+                callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(" + e + ")");
+            }
             public void onResults(Bundle r) {
                 ArrayList<String> m = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (m != null && !m.isEmpty()) callJs("window.onAndroidSpeechResult&&window.onAndroidSpeechResult(" + JSONObject.quote(m.get(0)) + ")");
@@ -359,6 +364,58 @@ public class MainActivity extends Activity {
             }
             public void onEvent(int t, Bundle b) {}
         });
+    }
+
+    boolean srRetried = false, srNoOffline = false; String srLang = "en-IN";
+    void startRec(String lang) {
+        try { if (speechRecognizer != null) speechRecognizer.destroy(); } catch (Exception ignored) {}
+        speechRecognizer = null; initSpeechRecognizer();
+        if (speechRecognizer == null) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(-1)"); return; }
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, TextUtils.isEmpty(lang) ? Locale.getDefault().toString() : lang);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L);
+        if (!srNoOffline && !isOnline()) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        try { speechRecognizer.startListening(i); } catch (Exception e) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(-2)"); }
+    }
+
+    /** Live location: freshest fix from GPS / network (works offline) + street address from the phone's geocoder. */
+    String locationJson() {
+        JSONObject o = new JSONObject();
+        try {
+            if (!hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) && !hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 77));
+                return o.put("error", "location permission needed").toString();
+            }
+            final android.location.LocationManager lm = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+            android.location.Location best = null;
+            for (String p : lm.getProviders(true)) {
+                try { android.location.Location l = lm.getLastKnownLocation(p); if (l != null && (best == null || l.getTime() > best.getTime() + 30000 || (Math.abs(l.getTime() - best.getTime()) <= 30000 && l.getAccuracy() < best.getAccuracy()))) best = l; } catch (SecurityException ignored) {}
+            }
+            if (best == null || System.currentTimeMillis() - best.getTime() > 120000) { // stale: ask for a fresh fix, wait up to 8 s
+                final android.location.Location[] got = {null};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                final String prov = lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ? android.location.LocationManager.GPS_PROVIDER : android.location.LocationManager.NETWORK_PROVIDER;
+                final android.location.LocationListener ll = new android.location.LocationListener() {
+                    public void onLocationChanged(android.location.Location l) { got[0] = l; latch.countDown(); }
+                    public void onStatusChanged(String p, int s, Bundle b) {}
+                    public void onProviderEnabled(String p) {}
+                    public void onProviderDisabled(String p) {}
+                };
+                runOnUiThread(() -> { try { lm.requestLocationUpdates(prov, 0, 0, ll, android.os.Looper.getMainLooper()); } catch (Exception e) { latch.countDown(); } });
+                latch.await(8, java.util.concurrent.TimeUnit.SECONDS);
+                runOnUiThread(() -> { try { lm.removeUpdates(ll); } catch (Exception ignored) {} });
+                if (got[0] != null) best = got[0];
+            }
+            if (best == null) return o.put("error", "no GPS fix – turn on Location").toString();
+            o.put("lat", best.getLatitude()).put("lon", best.getLongitude()).put("acc", best.getAccuracy()).put("ageSec", (System.currentTimeMillis() - best.getTime()) / 1000);
+            try {
+                java.util.List<android.location.Address> a = new android.location.Geocoder(this, new Locale("en", "IN")).getFromLocation(best.getLatitude(), best.getLongitude(), 1);
+                if (a != null && !a.isEmpty()) { StringBuilder sb = new StringBuilder(); for (int k = 0; k <= a.get(0).getMaxAddressLineIndex(); k++) sb.append(k > 0 ? ", " : "").append(a.get(0).getAddressLine(k)); o.put("address", sb.toString()); }
+            } catch (Exception ignored) {}
+            return o.toString();
+        } catch (Exception e) { return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
     }
 
     /** Called by AutoSendService after it pressed (or failed to press) Send. */
@@ -637,21 +694,18 @@ public class MainActivity extends Activity {
             } catch (Exception e) { try { return o.put("ok", false).put("error", String.valueOf(e.getMessage())).toString(); } catch (Exception x) { return "{\"ok\":false}"; } }
         }
 
+        @JavascriptInterface public boolean listenNow(String lang) { if (!hasPerm(Manifest.permission.RECORD_AUDIO)) return false; return HeyJarvisService.listenNow(); }
+        @JavascriptInterface public String getLocation() { return locationJson(); }
         @JavascriptInterface public void startListening() { startListeningWithLang(Locale.getDefault().toString()); }
 
         @JavascriptInterface
         public void startListeningWithLang(final String lang) {
             runOnUiThread(() -> {
                 if (!hasPerm(Manifest.permission.RECORD_AUDIO)) { askPerms(); return; }
+                srRetried = false; srLang = lang;
+                boolean svc = HeyJarvisService.running;
                 HeyJarvisService.pauseFor(15000);
-                if (speechRecognizer == null) initSpeechRecognizer();
-                if (speechRecognizer == null) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(-1)"); return; }
-                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, TextUtils.isEmpty(lang) ? Locale.getDefault().toString() : lang);
-                i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-                try { speechRecognizer.cancel(); speechRecognizer.startListening(i); }
-                catch (Exception e) { callJs("window.onAndroidSpeechError&&window.onAndroidSpeechError(-2)"); }
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> startRec(lang), svc ? 350 : 0);
             });
         }
 

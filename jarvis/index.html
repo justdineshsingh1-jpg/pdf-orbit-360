@@ -103,6 +103,7 @@ const mode=()=>MODES[CFG.mode]||MODES.jarvis;
 const voiceName=()=>CFG.voiceOverride||mode().voice;
 if(!LS.get("v8_fast",0)){ const ms=CFG.models.split(",").map(x=>x.trim()).filter(Boolean); const f="gemini-3.1-flash-lite"; CFG.models=[f,...ms.filter(x=>x!==f)].join(", "); LS.set("cfg",CFG); LS.set("v8_fast",1); }
 if(!LS.get("v7_fast",0)){ if(window.AndroidBridge){ CFG.ears="phone"; CFG.tts="phone"; LS.set("cfg",CFG); } LS.set("v7_fast",1); }
+if(!LS.get("v12_defaults",0)){ if(window.AndroidBridge){ CFG.ears="phone"; if(CFG.tts==="gemini") CFG.tts="phone"; } if(CFG.engine==="pc") CFG.engine="auto"; delete CFG.pcUrl; delete CFG.pcModel; LS.set("v12_defaults",1); try{localStorage.setItem("jv_cfg",JSON.stringify(CFG));}catch(e){} }
 if(!LS.get("v5_defaults",0)){ if(CFG.ttsVoice&&CFG.ttsVoice!=="Charon") CFG.voiceOverride=CFG.ttsVoice; LS.set("v5_defaults",1); }
 if(!LS.get("v4_defaults",0)){CFG.handsfree=true;CFG.autoSend=true;LS.set("v4_defaults",1);}
 let MEM=LS.get("mem",[]), REM=LS.get("rem",[]), TASK=LS.get("task",[]), CON=LS.get("con",[]), HIST=LS.get("hist",[]);
@@ -192,7 +193,7 @@ const TOOLS=[
  T("web_search","Search the live web (Google) for current facts, news, prices, schedules, places, how-tos. Returns a grounded summary with source links. Use several times for multi-part questions.",{query:S("precise search query")},["query"]),
  T("read_webpage","Open a specific URL and extract what matters for the goal.",{url:S("full https URL"),goal:S("what to extract")},["url"]),
  T("get_weather","Current weather and 3-day forecast. Omit place to use the user's current location.",{place:S("city or area, optional")}),
- T("get_location","Get the user's current GPS location and nearest address."),
+ T("get_location","Get the user's live GPS location and street address. Use it whenever the answer depends on where the user is: where am I, near me, nearby places, distance, directions, local weather, local time, sharing location."),
  T("get_datetime","Current local date, time, weekday and timezone."),
  T("calculate","Evaluate a math expression exactly (supports + - * / ^ % ( ) sqrt sin cos tan log ln abs round pi e).",{expression:S("expression")},["expression"]),
  T("remember","Save a durable fact or preference about the user for future conversations.",{fact:S("the fact, written as a full sentence"),category:S("people|work|preference|health|place|other")},["fact"]),
@@ -266,8 +267,9 @@ const H={
    catch(e){return {error:"Could not open page"};}
  },
  async get_location(){step("📍 Getting location");const p=await locate();if(!p)return {error:"Location unavailable or permission denied"};
-   let addr="";try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${p.lat}&lon=${p.lon}&zoom=16`);addr=(await r.json()).display_name;}catch(e){}
-   return {lat:p.lat,lon:p.lon,accuracy_m:p.acc,address:addr};},
+   let addr=p.address||"";if(!addr&&navigator.onLine){try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${p.lat}&lon=${p.lon}&zoom=16`,{signal:AbortSignal.timeout(5000)});addr=(await r.json()).display_name;}catch(e){}}
+   LS.set("last_loc",{...p,address:addr,at:Date.now()});
+   return {lat:+p.lat.toFixed(5),lon:+p.lon.toFixed(5),accuracy_m:p.acc,address:addr||"(address needs internet)",maps:`https://maps.google.com/?q=${p.lat},${p.lon}`};},
  async get_weather({place}){
    step("🌦 Weather"+(place?": "+place:""));
    let lat,lon,name=place;
@@ -385,7 +387,6 @@ async function run(text,{silent=false}={}){
   const localOK=LOCAL.ready||LOCAL.stored;
   let engine=CFG.engine;
   if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
-  if(engine==="pc"&&!navigator.onLine&&!CFG.pcUrl) engine=localOK?"local":"offline";
   if(engine==="cloud"&&!navigator.onLine&&!localOK) engine="offline";
   if(engine==="offline"){ const r=runOffline(text); addMsg("j",r); HIST.push({r:"u",t:text},{r:"j",t:r}); save(); if(CFG.speak) speak(r,()=>setState("idle")); return; }
   if(engine==="cloud"&&!CFG.key){addMsg("j","I need a Gemini API key to think in the cloud, "+CFG.title+". Add it in ⚙️ Settings, or switch AI engine to On-device.");openSheet("set");return;}
@@ -398,8 +399,7 @@ async function run(text,{silent=false}={}){
   const onText=t=>{ ans.innerHTML=md(t)+'<span class="cur">▍</span>'; scroll(); };
   try{
     const tS=Date.now();
-    if(engine==="pc"){ try{ final=await runPc(text,img,onText); }catch(e){ if(e.name==="AbortError") throw e; step("🖥️ PC not reachable – "+(localOK?"offline brain":"cloud")); final=localOK?(runOffline(text,true)||await runLocal(text,img,onText)):await runCloud(text,img,onText); } }
-    else if(engine==="local") final=await runLocal(text,img,onText);
+    if(engine==="local") final=await runLocal(text,img,onText);
     else{
       try{ final=await runCloud(text,img,onText); }
       catch(e){
@@ -478,6 +478,7 @@ function runOffline(text,strict){
   if(m=t.match(/^(?:send\s+)?(?:an?\s+)?(?:sms|text)\s+(?:to\s+)?(.+)$/i)) return _offAct("sms",m[1]);
   if(m=t.match(/^(?:send\s+)?(?:a\s+)?(?:whatsapp|message|msg)\s+(?:message\s+)?(?:to\s+)?(.+)$/i)) return _offAct(navigator.onLine?"whatsapp":"sms",m[1]);
   { const dc=_offDevice(lo); if(dc) return dc; }
+  if(/(where am i|my location|current location|meri location|main kaha|mai kaha|kahan hoon|kaha hu|location batao)/.test(lo)){ try{ const b=bridge(); const j=b?.getLocation?JSON.parse(b.getLocation()||"{}"):{}; if(j.lat) return "You're at "+(j.address||(j.lat.toFixed(5)+", "+j.lon.toFixed(5)))+(j.acc?" (within about "+Math.round(j.acc)+" m)":"")+"."; }catch(e){} return "I can't get a GPS fix right now. Turn on Location and try again."; }
   if(/(timer|countdown)/.test(lo)){ const d=_offTime(lo); if(!d) return "How long? Say: set a timer for 10 minutes.";
     H.set_timer({seconds:Math.round((d-Date.now())/1000),label:"Timer"}); return "Timer set. It ends at "+fmt(d)+"."; }
   if(/(remind|reminder|yaad)/.test(lo)){ const d=_offTime(lo); if(!d) return "When should I remind you? Say: remind me at 6 pm to call the office.";
@@ -801,6 +802,7 @@ function listen(){
   if(CFG.ears==="gemini"&&CFG.key&&navigator.onLine&&navigator.mediaDevices?.getUserMedia){ listenGemini(); return; }
   if(b?.startListeningWithLang||b?.startListening){
     try{ if(b.hasMicPermission&&!b.hasMicPermission()){b.requestMicPermission?.();toast("Allow the microphone, then tap 🎙 again");return;} }catch(e){}
+    try{ if(b.listenNow&&b.listenNow(CFG.lang)){ LISTENING=true; setState("listen"); return; } }catch(e){}
     LISTENING=true;setState("listen");try{b.startListeningWithLang?b.startListeningWithLang(CFG.lang):b.startListening();}catch(e){LISTENING=false;setState("idle");toast("Mic error: "+e.message);}return;}
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){toast("This browser has no voice input. Open JARVIS in Google Chrome.");return;}
@@ -820,7 +822,7 @@ function listen(){
 function stopListen(){if(EARS){EARS.stop();return;}LISTENING=false;try{REC?.stop();}catch(e){}try{bridge()?.stopListening?.();}catch(e){}setState("idle");}
 window.onAndroidSpeechPartial=t=>{$("inp").value=t;};
 window.onAndroidSpeechResult=t=>{LISTENING=false;$("inp").value="";if(t)run(t);else setState("idle");};
-window.onAndroidSpeechError=c=>{LISTENING=false;setState(BUSY?"think":"idle");toast({7:"I didn't catch that – tap 🎙 and speak",6:"No speech heard",9:"Microphone permission needed",2:"Voice needs internet",3:"Mic audio error","-1":"Mic permission needed","-2":"Speech service unavailable"}[c]||("Voice error "+c));};
+window.onAndroidSpeechError=c=>{LISTENING=false;setState(BUSY?"think":"idle");if([3,5,6,7,8,11,13,-2].includes(+c)){ if(+c===7||+c===6) $("state").textContent="Didn't catch that – tap 🎙"; return; } toast({7:"I didn't catch that – tap 🎙 and speak",6:"No speech heard",9:"Microphone permission needed",2:"Voice needs internet",3:"Mic audio error","-1":"Mic permission needed","-2":"Speech service unavailable"}[c]||("Voice error "+c));};
 window.onAndroidSpeechStart=()=>setState("listen");window.onAndroidSpeechEnd=()=>{};
 function voices(){return window.speechSynthesis?.getVoices?.()||[];}
 function pickVoice(){const v=voices();const fem=FEMALE_V.includes(voiceName());const L=(LANGS[CFG.replyLang]||LANGS.auto)[1];
@@ -848,9 +850,40 @@ async function geminiTTS(text){
   if(!geminiTTS.warned){geminiTTS.warned=1;toast("Neural voice daily free limit reached – using phone voice");}
   return null;
 }
+/* ================= ElevenLabs voices ================= */
+const EL_DEF={en_m:"JBFqnCBsd6RMkjVDRZzb",en_f:"EXAVITQu4vr4xnSDxMaL",hi_m:"JBFqnCBsd6RMkjVDRZzb",hi_f:"EXAVITQu4vr4xnSDxMaL"};
+function elSlot(txt){ const hi=/[\u0900-\u097F]/.test(txt)||CFG.replyLang==="hi"; const g=CFG.elGender==="female"?"f":"m"; return (hi?"hi_":"en_")+g; }
+const EL_MEM=new Map();
+async function elevenTTS(txt){
+  const slot=elSlot(txt), vid=(CFG.elVoices||{})[slot]||EL_DEF[slot], key=vid+"|"+txt;
+  if(EL_MEM.has(key)) return EL_MEM.get(key);
+  let cache=null; try{ cache=await caches.open("jarvis-voice"); const hit=await cache.match("/voice/"+encodeURIComponent(key)); if(hit){ const b=await hit.blob(); EL_MEM.set(key,b); return b; } }catch(e){}
+  if(!navigator.onLine) return null;
+  const r=await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${vid}/stream?output_format=mp3_44100_64&optimize_streaming_latency=3`,{method:"POST",signal:AbortSignal.timeout(9000),
+    headers:{"xi-api-key":CFG.elKey,"Content-Type":"application/json",accept:"audio/mpeg"},
+    body:JSON.stringify({text:txt,model_id:"eleven_flash_v2_5",language_code:slot.startsWith("hi")?"hi":"en",voice_settings:{stability:0.5,similarity_boost:0.8,speed:Math.min(1.2,Math.max(0.7,+CFG.rate||1))}})});
+  if(!r.ok){ const t=await r.text().catch(()=>""); if(r.status===401||r.status===402||/quota|credits/i.test(t)){ if(!elevenTTS.warned){elevenTTS.warned=1;toast(r.status===401?"ElevenLabs key not accepted – using phone voice":"ElevenLabs credits used up or voice needs a paid plan – using phone voice");} } return null; }
+  const b=await r.blob(); EL_MEM.set(key,b); if(txt.length<=120&&cache){ try{ await cache.put("/voice/"+encodeURIComponent(key),new Response(b)); }catch(e){} } return b;
+}
+async function elLoadVoices(){
+  const o=$("elRes"); CFG.elKey=$("sElKey").value.trim(); if(!CFG.elKey){o.textContent="Paste your ElevenLabs API key first.";return;} o.textContent="Loading your voices…";
+  try{ const r=await fetch("https://api.elevenlabs.io/v1/voices",{headers:{"xi-api-key":CFG.elKey}}); if(!r.ok) throw new Error("HTTP "+r.status); const j=await r.json();
+    const v=(j.voices||[]).map(x=>({id:x.voice_id,name:x.name,g:(x.labels?.gender||"").toLowerCase(),acc:((x.labels?.accent||"")+" "+(x.labels?.language||"")+" "+(x.verified_languages||[]).map(l=>l.language).join(" ")).toLowerCase()}));
+    LS.set("el_voices",v); const pick=(g,hi)=>(v.find(x=>x.g===g&&(hi?/hindi|\bhi\b|indian/.test(x.acc):/british|american|english|\ben\b/.test(x.acc)))||v.find(x=>x.g===g)||{}).id;
+    CFG.elVoices={en_m:pick("male",0),en_f:pick("female",0),hi_m:pick("male",1),hi_f:pick("female",1)}; save();
+    o.textContent="✅ "+v.length+" voices found. Picked: "+["en_m","en_f","hi_m","hi_f"].map(k=>k+" = "+((v.find(x=>x.id===CFG.elVoices[k])||{}).name||"default")).join(", ")+". Reopen ⚙️ to change them.";
+  }catch(e){ o.textContent="❌ "+e.message+" – check the key (ElevenLabs → Profile → API keys, allow Text to Speech + Voices read)."; } }
+function elSelect(slot,label){ const v=LS.get("el_voices",[]); const cur=(CFG.elVoices||{})[slot]||"";
+  return `<label style="font-size:12px;color:var(--mu)">${label}</label><select id="el_${slot}"><option value="">Default</option>${v.map(x=>`<option value="${x.id}" ${x.id===cur?"selected":""}>${esc(x.name)}${x.g?" ("+x.g+")":""}</option>`).join("")}</select>`; }
 async function speak(t,done){
   const txt=clean(t).slice(0,700); if(!txt){setState("idle");done?.();return;}
   SPEAKING=true; setState("speak");
+  if(CFG.tts==="eleven"&&CFG.elKey){
+    let blob=null; try{ blob=await Promise.race([elevenTTS(txt),new Promise(r=>setTimeout(()=>r(null),4000))]); }catch(e){}
+    if(!SPEAKING) return;
+    if(blob){ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(blob); AUDIO.onended=()=>{SPEAKING=false;setState("idle");done?.();}; AUDIO.onerror=()=>browserSpeak(txt,done); setState("speak"); await AUDIO.play(); return; }catch(e){} }
+    browserSpeak(txt,done); return;
+  }
   if(CFG.tts==="gemini"&&CFG.key&&navigator.onLine&&!TTS_BAD){
     $("state").textContent="Preparing voice…";
     const blob=await Promise.race([geminiTTS(txt),new Promise(r=>setTimeout(()=>r("slow"),2500))]);
@@ -878,35 +911,18 @@ function unlockAudio(){if(unlockAudio.d)return;unlockAudio.d=1;try{AUDIO=AUDIO||
 if("speechSynthesis" in window) speechSynthesis.onvoiceschanged=()=>{};
 
 /* ================= location ================= */
-function locate(){return new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:10000,maximumAge:120000});});}
+function locate(){ try{ const b=bridge(); if(b?.getLocation){ const j=JSON.parse(b.getLocation()||"{}"); if(j.lat) return Promise.resolve({lat:j.lat,lon:j.lon,acc:Math.round(j.acc||0),address:j.address||"",ageSec:j.ageSec}); } }catch(e){} return locateWeb(); }
+function locateWeb(){return new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lon:p.coords.longitude,acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:10000,maximumAge:120000});});}
 
-/* ================= PC brain (OpenJarvis / Ollama, OpenAI-compatible) ================= */
-function pcBase(){ let u=CFG.pcUrl||""; if(!u) return ""; if(!/^https?:\/\//.test(u)) u="http://"+u; return /\/v1$/.test(u)?u:u+"/v1"; }
-async function pcModel(){ if(CFG.pcModel) return CFG.pcModel; try{ const r=await fetch(pcBase()+"/models",{signal:AbortSignal.timeout(4000)}); const j=await r.json(); return j.data?.[0]?.id||"default"; }catch(e){ return "default"; } }
-async function runPc(text,img,onText){
-  if(!pcBase()) throw new Error("Add your PC address in ⚙️ Settings → My PC brain.");
-  $("sub").textContent="PC · "+(CFG.pcModel||"OpenJarvis"); PROG.model="pc";
-  const messages=[{role:"system",content:ggufSys().replace("phone assistant","personal assistant")},...HIST.slice(-10).map(h=>({role:h.r==="u"?"user":"assistant",content:String(h.t)})),{role:"user",content:img?text+"\n"+img.map(a=>a.text?"[File "+a.name+"]\n"+a.text.slice(0,8000):"").join("\n"):text}];
-  const r=await fetch(pcBase()+"/chat/completions",{method:"POST",signal:ABORT.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({model:await pcModel(),messages,stream:true,temperature:0.6})});
-  if(!r.ok) throw new Error("PC said HTTP "+r.status);
-  const rd=r.body.getReader(),dec=new TextDecoder(); let buf="",out="";
-  for(;;){ const {done,value}=await rd.read(); if(done)break; buf+=dec.decode(value,{stream:true}); const lines=buf.split("\n"); buf=lines.pop();
-    for(const l of lines){ const d=l.replace(/^data:\s*/,"").trim(); if(!d||d==="[DONE]") continue; try{ const j=JSON.parse(d); const t=j.choices?.[0]?.delta?.content||j.choices?.[0]?.message?.content||j.message?.content||""; if(t){ out+=t; onText?.(out.replace(/<think>[\s\S]*?(<\/think>|$)/g,"")); } }catch(e){} } }
-  return out.replace(/<think>[\s\S]*?<\/think>/g,"").trim()||"(no answer)";
-}
-async function testPc(){ const o=$("pcRes"); CFG.pcUrl=$("sPc").value.trim().replace(/\/+$/,""); CFG.pcModel=$("sPcModel").value.trim(); save(); o.textContent="Checking…";
-  try{ const r=await fetch(pcBase()+"/models",{signal:AbortSignal.timeout(5000)}); const j=await r.json(); o.textContent="✅ PC online. Models: "+(j.data||[]).map(m=>m.id).slice(0,8).join(", "); }
-  catch(e){ o.textContent="❌ Can't reach "+pcBase()+". Same Wi-Fi? Server started with --host 0.0.0.0? Windows firewall allows the port?"; } }
 /* ================= usage stats (OpenJarvis-style telemetry, on phone only) ================= */
 function logStat(engine,ms){ const s=LS.get("stats",{}); const e=s[engine]||{n:0,ms:0}; e.n++; e.ms+=ms; s[engine]=e; LS.set("stats",s); }
-function statsText(){ const s=LS.get("stats",{}); const k=Object.keys(s); if(!k.length) return "No questions yet."; return k.map(x=>({cloud:"Cloud",local:"Offline brain",pc:"PC",offline:"Quick commands"}[x]||x)+": "+s[x].n+" answers, avg "+(s[x].ms/s[x].n/1000).toFixed(1)+" s").join("\n"); }
+function statsText(){ const s=LS.get("stats",{}); const k=Object.keys(s); if(!k.length) return "No questions yet."; return k.map(x=>({cloud:"Cloud",local:"Offline brain",offline:"Quick commands"}[x]||x)+": "+s[x].n+" answers, avg "+(s[x].ms/s[x].n/1000).toFixed(1)+" s").join("\n"); }
 /* ================= sheets ================= */
 function openSheet(k){const i=$("shIn");$("sh").style.display="block";
   if(k==="set"){
     i.innerHTML=`<h3>SETTINGS</h3>
     <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"><button class="btn" style="margin-top:6px" onclick="testKey()">Test key &amp; pick models</button><small id="keyRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
-    <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"],["pc","My PC (OpenJarvis / Ollama on Wi-Fi)"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
-    <div class="fld"><label>My PC brain – OpenJarvis (jarvis serve --host 0.0.0.0 --port 8000) or Ollama (port 11434). Same Wi-Fi.</label><input id="sPc" value="${esc(CFG.pcUrl||"")}" placeholder="http://192.168.1.5:8000"><input id="sPcModel" style="margin-top:6px" value="${esc(CFG.pcModel||"")}" placeholder="model (blank = server default)"><button class="btn" style="margin-top:6px" onclick="testPc()">Test PC</button><small id="pcRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
+    <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
     <div class="fld"><label>Usage stats</label><small style="color:var(--mu);white-space:pre-wrap">${statsText()}</small></div>
     <div class="fld"><label>On-device model ${LOCAL.stored?"· saved: "+esc(LOCAL.stored):"· not downloaded"}</label>
       <select id="sLocal">${Object.entries(LOCAL_MODELS).map(([k,m])=>`<option value="${k}" ${k===CFG.localModel?"selected":""}>${m.name}</option>`).join("")}</select>
@@ -917,8 +933,13 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Home city (fallback for weather)</label><input id="sCity" value="${esc(CFG.city)}" placeholder="Guwahati"></div>
     <div class="fld"><label>Assistant mode</label><select id="sMode">${Object.entries(MODES).map(([k,m])=>`<option value="${k}" ${k===CFG.mode?"selected":""}>${m.name} – ${m.female?"female":"male"} voice (${m.voice})</option>`).join("")}</select></div>
     <div class="fld"><label>Reply language</label><select id="sRL">${Object.entries(LANGS).map(([k,l])=>`<option value="${k}" ${k===CFG.replyLang?"selected":""}>${l[0]}</option>`).join("")}</select></div>
-    <div class="fld"><label>Voice</label><select id="sTts"><option value="gemini" ${CFG.tts==="gemini"?"selected":""}>Gemini neural voice (natural)</option><option value="phone" ${CFG.tts==="phone"?"selected":""}>Phone voice (instant, offline)</option></select>
+    <div class="fld"><label>Voice</label><select id="sTts"><option value="gemini" ${CFG.tts==="gemini"?"selected":""}>Gemini neural voice (natural)</option><option value="phone" ${CFG.tts==="phone"?"selected":""}>Phone voice (instant, offline)</option><option value="eleven" ${CFG.tts==="eleven"?"selected":""}>ElevenLabs (best quality, Hindi + English)</option></select>
       <select id="sTtsV"><option value="">Mode default</option><optgroup label="Female">${FEMALE_V.map(v=>`<option ${v===CFG.voiceOverride?"selected":""}>${v}</option>`).join("")}</optgroup><optgroup label="Male">${MALE_V.map(v=>`<option ${v===CFG.voiceOverride?"selected":""}>${v}</option>`).join("")}</optgroup></select></div>
+    <div class="fld"><label>ElevenLabs – used when Voice = ElevenLabs. Offline it switches to the phone voice automatically.</label>
+      <input id="sElKey" type="password" value="${esc(CFG.elKey||"")}" placeholder="ElevenLabs API key">
+      <select id="sElG" style="margin-top:6px"><option value="male" ${CFG.elGender!=="female"?"selected":""}>Male voice</option><option value="female" ${CFG.elGender==="female"?"selected":""}>Female voice</option></select>
+      <button class="btn" style="margin-top:6px" onclick="elLoadVoices()">Load my voices</button><small id="elRes" style="color:var(--mu);white-space:pre-wrap"></small>
+      ${elSelect("en_m","English male")}${elSelect("en_f","English female")}${elSelect("hi_m","Hindi male")}${elSelect("hi_f","Hindi female")}</div>
     <div class="fld"><label>Listening</label><select id="sEars"><option value="gemini" ${CFG.ears==="gemini"?"selected":""}>Gemini ears – understands Hindi/Assamese/English, auto-stops when you pause</option><option value="phone" ${CFG.ears==="phone"?"selected":""}>Phone speech recognition</option></select></div>
     <div class="fld"><label>Speech language</label><select id="sLang">${["en-IN","en-GB","en-US","hi-IN","as-IN","bn-IN","ne-NP","ur-IN","or-IN","pa-IN","gu-IN","mr-IN","ta-IN","te-IN","kn-IN","ml-IN"].map(l=>`<option ${l===CFG.lang?"selected":""}>${l}</option>`).join("")}</select></div>
     <div class="fld"><label>Voice</label><select id="sVoice"><option value="">Auto (British male if available)</option>${voices().map(v=>`<option ${v.name===CFG.voice?"selected":""} value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join("")}</select></div>
@@ -1004,9 +1025,9 @@ function showMailSetup(){const i=$("shIn");i.innerHTML=`<h3>EMAIL SENDING SETUP 
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.pcUrl=($("sPc")?.value||"").trim().replace(/\/+$/,"");CFG.pcModel=($("sPcModel")?.value||"").trim();CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";CFG.elVoices={...(CFG.elVoices||{})};["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value)CFG.elVoices[k]=e.value;});CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
-function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
+function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value){CFG.elVoices=CFG.elVoices||{};CFG.elVoices[k]=e.value;}});CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
 function clearChat(){HIST=[];FILECTX=[];save();$("log").innerHTML="";closeSheet();greet();}
 function exportData(){const blob=new Blob([JSON.stringify({MEM,REM,TASK,CON,CFG:{...CFG,key:""}},null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-backup.json";a.click();}

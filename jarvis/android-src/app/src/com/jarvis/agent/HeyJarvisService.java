@@ -9,6 +9,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -35,6 +40,9 @@ public class HeyJarvisService extends Service {
     final Handler h = new Handler(Looper.getMainLooper());
     SpeechRecognizer sr;
     PowerManager.WakeLock wl;
+    int errs = 0;
+    boolean noOffline = false;
+    AudioDeviceCallback devCb;
     boolean awaiting = false;
     long awaitUntil = 0;
     static final Pattern WAKE = Pattern.compile("(?i)^(.*?\\b)?(hey |hi |ok |okay |hello |o )?(jarvis|jarvish|jervis|jarvees|charvis|jaarvis|जार्विस|जारविस|জাৰ্ভিছ|জার্ভিস)\\b[,.!?\\s]*(.*)$");
@@ -48,7 +56,11 @@ public class HeyJarvisService extends Service {
     }
     static void stop(Context c) { c.stopService(new Intent(c, HeyJarvisService.class)); }
     /** JS calls this when JARVIS finished answering, so listening resumes at once. */
-    static void pauseFor(long ms) { pausedUntil = System.currentTimeMillis() + ms; HeyJarvisService s = self; if (s != null) s.h.post(() -> { try { if (s.sr != null) s.sr.cancel(); } catch (Exception ignored) {} s.h.postDelayed(s::listen, Math.min(ms, 1000)); }); }
+    static void pauseFor(long ms) { pausedUntil = System.currentTimeMillis() + ms; HeyJarvisService s = self; if (s != null) s.h.post(() -> { s.killSr(); s.h.postDelayed(s::listen, Math.min(ms, 1000)); }); }
+    /** Mic button while the service runs: use THIS recognizer (one mic owner = no "voice error 11"). */
+    static boolean listenNow() { HeyJarvisService s = self; if (s == null || !running) return false; pausedUntil = 0; s.awaiting = true; s.awaitUntil = System.currentTimeMillis() + 9000; s.h.post(() -> { s.killSr(); s.h.removeCallbacksAndMessages(null); s.h.postDelayed(s::listen, 150); }); return true; }
+    void killSr() { try { if (sr != null) { sr.cancel(); sr.destroy(); } } catch (Exception ignored) {} sr = null; }
+    boolean online() { try { ConnectivityManager cm = getSystemService(ConnectivityManager.class); NetworkCapabilities c = cm.getNetworkCapabilities(cm.getActiveNetwork()); return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED); } catch (Exception e) { return true; } }
     static void resume() { pausedUntil = 0; HeyJarvisService s = self; if (s != null) { s.awaiting = true; s.awaitUntil = System.currentTimeMillis() + 9000; s.h.post(s::listenSoon); } }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -74,9 +86,18 @@ public class HeyJarvisService extends Service {
             wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:listen");
             wl.acquire(6 * 60 * 60 * 1000L);
         }
+        if (devCb == null && Build.VERSION.SDK_INT >= 23) { // headphones / Bluetooth plugged or unplugged: restart the mic cleanly
+            devCb = new AudioDeviceCallback() {
+                @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { restartMic(); }
+                @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { restartMic(); }
+            };
+            try { ((AudioManager) getSystemService(AUDIO_SERVICE)).registerAudioDeviceCallback(devCb, h); } catch (Exception ignored) {}
+        }
         if (!running) { running = true; listenSoon(); }
         return START_STICKY;
     }
+
+    void restartMic() { if (!running) return; killSr(); h.removeCallbacksAndMessages(null); h.postDelayed(this::listen, 800); }
 
     void listenSoon() { h.removeCallbacks(this::listen); h.postDelayed(this::listen, 250); }
 
@@ -97,11 +118,16 @@ public class HeyJarvisService extends Service {
                 public void onEvent(int t, Bundle x) {}
                 public void onError(int e) {
                     if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { say("Microphone permission is needed."); stopSelf(); return; }
-                    long d = (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || e == 11) ? 1500 : (e == SpeechRecognizer.ERROR_NETWORK || e == SpeechRecognizer.ERROR_SERVER) ? 3000 : 200;
-                    if (e == SpeechRecognizer.ERROR_CLIENT || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) { try { sr.destroy(); } catch (Exception ignored) {} sr = null; }
+                    ui(false);
+                    boolean normal = e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || e == SpeechRecognizer.ERROR_NO_MATCH;
+                    if (e == 12 || e == 13) noOffline = true;              // offline language pack missing: use online
+                    if (normal) errs = 0; else errs = Math.min(errs + 1, 6);
+                    if (!normal) killSr();                                  // 3 audio, 5 client, 8 busy, 11 disconnected: fresh recognizer
+                    long d = normal ? 100 : Math.min(300L << errs, 8000L);
                     h.postDelayed(HeyJarvisService.this::listen, d);
                 }
                 public void onResults(Bundle r) {
+                    errs = 0;
                     ArrayList<String> m = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     handle(m == null ? new ArrayList<>() : m);
                     listenSoon();
@@ -112,7 +138,8 @@ public class HeyJarvisService extends Service {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L);
+        if (!noOffline && !online()) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         try { sr.startListening(i); } catch (Exception e) { h.postDelayed(this::listen, 1000); }
     }
 
@@ -149,6 +176,7 @@ public class HeyJarvisService extends Service {
     @Override public void onDestroy() {
         running = false; self = null; h.removeCallbacksAndMessages(null);
         try { if (sr != null) sr.destroy(); } catch (Exception ignored) {}
+        try { if (devCb != null) ((AudioManager) getSystemService(AUDIO_SERVICE)).unregisterAudioDeviceCallback(devCb); } catch (Exception ignored) {}
         try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception ignored) {}
         super.onDestroy();
     }
