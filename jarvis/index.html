@@ -219,7 +219,7 @@ const TOOLS=[
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
  T("device_status","Battery level, charging, network and screen info of the phone."),
- T("set_preferences","Change the assistant persona/voice mode or reply language when the user asks (e.g. 'switch to Friday', 'female voice', 'talk in Bhojpuri').",{mode:S("jarvis (male butler) | friday (female) | dost (male desi buddy) | didi (female caring) | exec (male executive)"),language:S("auto|en|hi|bho|as|bn|ne|mai|ur|or|pa|gu|mr|ta|te|kn|ml|hinglish"),voice:S("optional exact voice name")})
+ T("set_preferences","Change the assistant persona/voice mode or reply language when the user asks (e.g. 'switch to Friday', 'female voice', 'talk in Bhojpuri', 'romantic voice', 'be energetic').",{mode:S("jarvis (male butler) | friday (female) | dost (male desi buddy) | didi (female caring) | exec (male executive)"),language:S("auto|en|hi|bho|as|bn|ne|mai|ur|or|pa|gu|mr|ta|te|kn|ml|hinglish"),voice:S("optional exact voice name"),mood:S("speaking mood: auto|normal|romantic|caring|energetic|cheerful|calm|friendly|funny|serious|news|whisper|sad|hopeful|angry")})
 ];
 
 const SYS=()=>`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
@@ -306,7 +306,8 @@ const H={
  save_contact({name,phone,email}){ if(phone&&/\|/.test(phone)) phone=""; if(!phone&&!email) return {ok:true,note:"nothing to save"};let c=CON.find(x=>x.name.toLowerCase()===String(name).toLowerCase());if(!c){c={id:uid(),name};CON.push(c);}
    if(phone)c.phone=phone;if(email)c.email=email;save();step("👤 Contact saved: "+name);return {ok:true,contact:c};},
  find_contact({name}){const r=lookupContacts(name);return r.length?{contacts:r}:{error:"No contact named "+name+" in JARVIS or the phone. Ask the user for the number/email."};},
- set_preferences({mode:m,language:l,voice:v}){
+ set_preferences({mode:m,language:l,voice:v,mood:md}){
+   if(md&&(MOODS[md]||md==="auto")){CFG.mood=md;}
    if(m&&MODES[m]){CFG.mode=m;CFG.voiceOverride="";}
    if(l&&LANGS[l]){CFG.replyLang=l;CFG.lang=LANGS[l][1];}
    if(v&&(FEMALE_V.includes(v)||MALE_V.includes(v)))CFG.voiceOverride=v;
@@ -380,6 +381,8 @@ async function run(text,{silent=false}={}){
   const img=(!silent&&PENDING.length)?PENDING.slice():null; if(img) clearImage();
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
+  LAST_USER=text;
+  if(!img&&/^\s*(?:jarvis\s+)?(?:use\s+|switch to\s+|be\s+)?(romantic|caring|energetic|cheerful|calm|friendly|funny|serious|news|whisper|sad|hopeful|angry|normal|auto)\s+(voice|mood|mode|awaaz|awaz|andaaz)\s*$/i.test(text)){ const r=runOffline(text.toLowerCase().replace(/^\s*(jarvis\s+)?(use\s+|switch to\s+|be\s+)?/,"")); addMsg("j",r); HIST.push({r:"u",t:text},{r:"j",t:r}); save(); if(CFG.speak) speak(r,()=>setState("idle")); else setState("idle"); return; }
   const sc=matchShortcut(text); if(sc){ try{ /^[a-z][a-z0-9+.-]*:/i.test(sc)?openURL(sc):H.open_app({app:sc}); }catch(e){} addMsg("j","Opening ✓"); setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} return; }
   if(bridge()?.deviceControl&&!img&&text.trim().split(/\s+/).length<=7&&!/^(what|how|why|when|who|which|kya|kaise|kyon|kyu|explain|tell)\b/i.test(text.trim())){ const lo0=text.toLowerCase(); let dc=null;
     if(/\b(photo|picture|pic|selfie|tasveer|foto)\b/.test(lo0)&&/\b(take|click|capture|khich|khicho|khinch|lo|le lo|lelo|snap)\b|selfie/.test(lo0)){ setState("think"); const r=await H.take_photo({camera:/selfie|front|aage/.test(lo0)?"front":"back",delay_seconds:(lo0.match(/(\d+)\s*(sec|second)/)||[])[1]||0}); dc=r.ok?"Photo taken.":(r.error||"Couldn't take the photo."); }
@@ -477,6 +480,7 @@ function runOffline(text,strict){
   if((m=t.match(/^(?:please\s+)?(?:call|phone|dial|ring)\s+(.+)$/i))||(m=t.match(/^(.+?)\s+ko\s+(?:call|phone)\b/i))) return _offAct("call",m[1]);
   if(m=t.match(/^(?:send\s+)?(?:an?\s+)?(?:sms|text)\s+(?:to\s+)?(.+)$/i)) return _offAct("sms",m[1]);
   if(m=t.match(/^(?:send\s+)?(?:a\s+)?(?:whatsapp|message|msg)\s+(?:message\s+)?(?:to\s+)?(.+)$/i)) return _offAct(navigator.onLine?"whatsapp":"sms",m[1]);
+  if(m=lo.match(/\b(romantic|caring|energetic|cheerful|calm|friendly|funny|serious|news|whisper|sad|hopeful|angry|normal|auto)\s+(voice|mood|mode|awaaz|awaz|andaaz)\b/)){ CFG.mood=m[1]; save(); return m[1]==="auto"?"Mood is on auto now.":"Okay, "+(MOODS[m[1]]||[m[1]])[0].replace(/[^\w ]/g,"").trim().toLowerCase()+" voice on."; }
   { const dc=_offDevice(lo); if(dc) return dc; }
   if(/(where am i|my location|current location|meri location|main kaha|mai kaha|kahan hoon|kaha hu|location batao)/.test(lo)){ try{ const b=bridge(); const j=b?.getLocation?JSON.parse(b.getLocation()||"{}"):{}; if(j.lat) return "You're at "+(j.address||(j.lat.toFixed(5)+", "+j.lon.toFixed(5)))+(j.acc?" (within about "+Math.round(j.acc)+" m)":"")+"."; }catch(e){} return "I can't get a GPS fix right now. Turn on Location and try again."; }
   if(/(timer|countdown)/.test(lo)){ const d=_offTime(lo); if(!d) return "How long? Say: set a timer for 10 minutes.";
@@ -875,9 +879,103 @@ async function elLoadVoices(){
   }catch(e){ o.textContent="❌ "+e.message+" – check the key (ElevenLabs → Profile → API keys, allow Text to Speech + Voices read)."; } }
 function elSelect(slot,label){ const v=LS.get("el_voices",[]); const cur=(CFG.elVoices||{})[slot]||"";
   return `<label style="font-size:12px;color:var(--mu)">${label}</label><select id="el_${slot}"><option value="">Default</option>${v.map(x=>`<option value="${x.id}" ${x.id===cur?"selected":""}>${esc(x.name)}${x.g?" ("+x.g+")":""}</option>`).join("")}</select>`; }
+/* ================= Voice Studio: Microsoft neural voices (same family as Edge Read Aloud) + moods ================= */
+const AZ_V={
+ en:{f:[["en-US-JennyNeural","Jenny (US) · 14 moods"],["en-US-AriaNeural","Aria (US) · 16 moods"],["en-US-SaraNeural","Sara (US) · 10 moods"],["en-US-SerenaMultilingualNeural","Serena (US, multilingual) · shy, relieved…"],["en-US-NancyMultilingualNeural","Nancy (US, multilingual) · funny, shy…"],["en-IN-NeerjaNeural","Neerja (India) · cheerful, caring, news"],["en-IN-AashiNeural","Aashi (India)"],["en-IN-AnanyaNeural","Ananya (India)"],["en-IN-KavyaNeural","Kavya (India)"],["en-IN-AartiNeural","Aarti (India)"]],
+     m:[["en-US-GuyNeural","Guy (US) · 11 moods"],["en-US-DavisNeural","Davis (US) · 11 moods"],["en-IN-PrabhatNeural","Prabhat (India)"],["en-IN-ArjunNeural","Arjun (India)"],["en-IN-AaravNeural","Aarav (India)"],["en-IN-KunalNeural","Kunal (India)"],["en-IN-RehaanNeural","Rehaan (India)"]]},
+ hi:{f:[["hi-IN-SwaraNeural","Swara · cheerful, caring, news"],["hi-IN-AartiNeural","Aarti"],["hi-IN-AnanyaNeural","Ananya"],["hi-IN-KavyaNeural","Kavya"],["en-US-SerenaMultilingualNeural","Serena (multilingual, speaks Hindi)"]],
+     m:[["hi-IN-MadhurNeural","Madhur"],["hi-IN-ArjunNeural","Arjun"],["hi-IN-KunalNeural","Kunal"],["hi-IN-AaravNeural","Aarav"],["hi-IN-RehaanNeural","Rehaan"]]},
+ as:{f:[["as-IN-YashicaNeural","Yashica"]],m:[["as-IN-PriyomNeural","Priyom"]]}
+};
+/* styles each voice really supports (Microsoft docs, Dec 2026); refreshed from your key's voice list */
+let AZ_STY=Object.assign({
+ "en-US-JennyNeural":"angry assistant chat cheerful customerservice excited friendly hopeful newscast sad shouting terrified unfriendly whispering",
+ "en-US-AriaNeural":"angry chat cheerful customerservice empathetic excited friendly hopeful narration-professional newscast-casual newscast-formal sad shouting terrified unfriendly whispering",
+ "en-US-SaraNeural":"angry cheerful excited friendly hopeful sad shouting terrified unfriendly whispering",
+ "en-US-SerenaMultilingualNeural":"empathetic excited friendly relieved sad serious shy",
+ "en-US-NancyMultilingualNeural":"excited friendly funny relieved shy",
+ "en-US-GuyNeural":"angry cheerful excited friendly hopeful newscast sad shouting terrified unfriendly whispering",
+ "en-US-DavisNeural":"angry chat cheerful excited friendly hopeful sad shouting terrified unfriendly whispering",
+ "en-IN-NeerjaNeural":"cheerful empathetic newscast","hi-IN-SwaraNeural":"cheerful empathetic newscast"},LS.get("az_sty",{}));
+/* mood = preferred styles (first one the voice has wins) + speed/pitch/volume shaping, so every voice changes */
+const MOODS={
+ normal:["Normal",[],0,0,0],
+ romantic:["Romantic 💕",["affectionate","gentle","shy","whispering","empathetic","friendly"],-12,-4,-15],
+ caring:["Caring 🤗",["empathetic","gentle","friendly","chat"],-8,-2,-5],
+ energetic:["Energetic ⚡",["excited","cheerful","hopeful"],14,6,10],
+ cheerful:["Cheerful 😄",["cheerful","friendly","excited"],5,4,0],
+ calm:["Calm 🌙",["calm","gentle","empathetic","chat"],-12,-3,-10],
+ friendly:["Friendly 🙂",["friendly","chat","cheerful"],0,2,0],
+ funny:["Funny 😂",["funny","cheerful","excited"],6,5,0],
+ serious:["Serious 🎯",["serious","narration-professional","newscast-formal","newscast"],-4,-3,0],
+ news:["News reader 📰",["newscast","newscast-formal","narration-professional"],0,0,0],
+ whisper:["Whisper 🤫",["whispering","shy","gentle"],-10,-4,-25],
+ sad:["Sad 😢",["sad","empathetic"],-14,-6,-10],
+ hopeful:["Hopeful 🌅",["hopeful","relieved","cheerful"],0,3,0],
+ angry:["Angry 😠",["angry","shouting","unfriendly"],6,-2,10]
+};
+function azLangOf(txt){ if(CFG.replyLang==="as"||/[ৰৱ]/.test(txt)) return "as"; if(/[\u0900-\u097F]/.test(txt)||["hi","bho","mai"].includes(CFG.replyLang)) return "hi"; return "en"; }
+function azGender(){ return CFG.azGender||(mode().female?"f":"m"); }
+function azVoice(txt){ const L=azLangOf(txt), g=azGender(); return (CFG.azVoices||{})[L+"_"+g]||AZ_V[L][g][0][0]; }
+function autoMood(txt){
+  const t=(LAST_USER||"")+" "+txt, lo=t.toLowerCase(), h=new Date().getHours();
+  if(/\b(love|miss you|darling|jaan|pyaar|pyar|i love|romantic|sweetheart)\b|प्यार|जान/.test(lo)) return "romantic";
+  if(/\b(sorry|sad|died|passed away|unfortunately|bad news|hurt|sick|ill|dukh|maaf)\b|दुख|माफ|बीमार/.test(lo)) return "caring";
+  if(/\b(congrat|great news|awesome|yay|won|success|happy birthday|badhai|mubarak)\b|बधाई|मुबारक/.test(lo)) return "energetic";
+  if(/\b(joke|funny|laugh|mazak|chutkula)\b|चुटकुला|मज़ाक/.test(lo)) return "funny";
+  if(/\b(warning|alert|danger|urgent|emergency|careful|savdhan)\b|सावधान|ख़तरा/.test(lo)) return "serious";
+  if(/\b(news|headlines|khabar)\b|ख़बर|समाचार/.test(lo)) return "news";
+  if(/\b(motivat|workout|gym|let'?s go|chalo)\b/.test(lo)) return "energetic";
+  if(h>=22||h<6) return "calm";
+  return "friendly";
+}
+function curMood(txt){ return CFG.mood&&CFG.mood!=="auto"&&MOODS[CFG.mood]?CFG.mood:autoMood(txt); }
+function xmlEsc(s){return s.replace(/[<>&'"]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[c]));}
+function azSSML(txt,voice,mood){
+  const M=MOODS[mood]||MOODS.normal, have=(AZ_STY[voice]||"").split(" "), style=M[1].find(x=>have.includes(x));
+  const rate=Math.round(((+CFG.rate||1)-1)*100+M[2]), pitch=M[3], vol=M[4], deg=(+CFG.moodStrength||1.3).toFixed(1);
+  const lang=voice.slice(0,5), L=azLangOf(txt), multi=/Multilingual/.test(voice)&&L!=="en";
+  let inner=`<prosody rate="${rate>=0?"+":""}${rate}%" pitch="${pitch>=0?"+":""}${pitch}%" volume="${vol>=0?"+":""}${vol}%">${xmlEsc(txt)}</prosody>`;
+  if(multi) inner=`<lang xml:lang="${L==="as"?"as-IN":"hi-IN"}">${inner}</lang>`;
+  if(style) inner=`<mstts:express-as style="${style}" styledegree="${deg}">${inner}</mstts:express-as>`;
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${lang}"><voice name="${voice}">${inner}</voice></speak>`;
+}
+const AZ_MEM=new Map();
+async function azureTTS(txt,moodOverride,voiceOverride){
+  const voice=voiceOverride||azVoice(txt), mood=moodOverride||curMood(txt), key=voice+"|"+mood+"|"+(CFG.rate||1)+"|"+txt;
+  if(AZ_MEM.has(key)) return AZ_MEM.get(key);
+  let cache=null; try{ cache=await caches.open("jarvis-voice"); const hit=await cache.match("/az/"+encodeURIComponent(key)); if(hit){ const b=await hit.blob(); AZ_MEM.set(key,b); return b; } }catch(e){}
+  if(!navigator.onLine||!CFG.azKey) return null;
+  const r=await fetch(`https://${(CFG.azRegion||"centralindia").trim()}.tts.speech.microsoft.com/cognitiveservices/v1`,{method:"POST",signal:AbortSignal.timeout(8000),
+    headers:{"Ocp-Apim-Subscription-Key":CFG.azKey,"Content-Type":"application/ssml+xml","X-Microsoft-OutputFormat":"audio-24khz-48kbitrate-mono-mp3"},body:azSSML(txt,voice,mood)});
+  if(!r.ok){ if(!azureTTS.warned){azureTTS.warned=1;toast(r.status===401?"Microsoft voice key/region not accepted – using phone voice":r.status===429?"Microsoft voice free limit reached – using phone voice":"Microsoft voice error "+r.status+" – using phone voice");} return null; }
+  const b=await r.blob(); AZ_MEM.set(key,b); if(txt.length<=140&&cache){ try{ await cache.put("/az/"+encodeURIComponent(key),new Response(b)); }catch(e){} } return b;
+}
+async function azLoadVoices(){
+  const o=$("azRes"); CFG.azKey=$("sAzKey").value.trim(); CFG.azRegion=$("sAzReg").value.trim()||"centralindia"; if(!CFG.azKey){o.textContent="Paste your Azure Speech key first.";return;} o.textContent="Checking key…";
+  try{ const r=await fetch(`https://${CFG.azRegion}.tts.speech.microsoft.com/cognitiveservices/voices/list`,{headers:{"Ocp-Apim-Subscription-Key":CFG.azKey}}); if(!r.ok) throw new Error("HTTP "+r.status);
+    const j=await r.json(); const st={}; j.forEach(v=>{ if(v.StyleList&&v.StyleList.length) st[v.ShortName]=v.StyleList.join(" "); }); AZ_STY=Object.assign(AZ_STY,st); LS.set("az_sty",st); save();
+    const n=j.filter(v=>/^(en-IN|en-US|hi-IN|as-IN)/.test(v.Locale)).length;
+    o.textContent="✅ Key works. "+j.length+" voices on your key ("+n+" English/Hindi/Assamese), "+Object.keys(st).length+" with real moods. Tap Test all moods.";
+  }catch(e){ o.textContent="❌ "+e.message+" – check the key and region (Azure portal → your Speech resource → Keys and Endpoint)."; } }
+function azSelect(L,g,label){ const cur=(CFG.azVoices||{})[L+"_"+g]||""; return `<label style="font-size:12px;color:var(--mu)">${label}</label><select id="az_${L}_${g}">${AZ_V[L][g].map(([v,n])=>`<option value="${v}" ${v===cur?"selected":""}>${esc(n)}</option>`).join("")}</select>`; }
+function readAzForm(){ if(!$("sAzKey")) return; CFG.azKey=$("sAzKey").value.trim(); CFG.azRegion=$("sAzReg").value.trim()||"centralindia"; CFG.azGender=$("sAzG").value; CFG.mood=$("sMood").value; CFG.moodStrength=+$("sMoodS").value;
+  CFG.azVoices={...(CFG.azVoices||{})}; ["en","hi","as"].forEach(L=>["f","m"].forEach(g=>{const e=$("az_"+L+"_"+g); if(e) CFG.azVoices[L+"_"+g]=e.value;})); }
+async function azTestMoods(){ unlockAudio(); readAzForm(); CFG.tts="azure"; const lines={en:"I'm right here for you. Let's make today wonderful.",hi:"मैं हमेशा आपके साथ हूँ। चलिए आज का दिन शानदार बनाते हैं।",as:"মই সদায় আপোনাৰ লগত আছোঁ।"};
+  const L=$("sAzTestL").value, txt=lines[L]; const list=["romantic","caring","energetic","cheerful","calm","serious","whisper","funny"]; const o=$("azRes");
+  for(const m of list){ if(azTestMoods.stop) break; o.textContent="▶ "+MOODS[m][0]; const b=await azureTTS(txt,m,(CFG.azVoices||{})[L+"_"+azGender()]); if(!b){o.textContent="❌ No audio – check key, region, internet.";return;}
+    await new Promise(res=>{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(b); AUDIO.onended=res; AUDIO.onerror=res; AUDIO.play().catch(res); }); }
+  o.textContent="✅ Done. Pick a mood or leave it on Auto."; }
+let LAST_USER="";
 async function speak(t,done){
   const txt=clean(t).slice(0,700); if(!txt){setState("idle");done?.();return;}
   SPEAKING=true; setState("speak");
+  if(CFG.tts==="azure"&&CFG.azKey){
+    let blob=null; try{ blob=await Promise.race([azureTTS(txt),new Promise(r=>setTimeout(()=>r(null),3500))]); }catch(e){}
+    if(!SPEAKING) return;
+    if(blob){ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(blob); AUDIO.onended=()=>{SPEAKING=false;setState("idle");done?.();}; AUDIO.onerror=()=>browserSpeak(txt,done); setState("speak"); await AUDIO.play(); return; }catch(e){} }
+    browserSpeak(txt,done); return;
+  }
   if(CFG.tts==="eleven"&&CFG.elKey){
     let blob=null; try{ blob=await Promise.race([elevenTTS(txt),new Promise(r=>setTimeout(()=>r(null),4000))]); }catch(e){}
     if(!SPEAKING) return;
@@ -933,8 +1031,16 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Home city (fallback for weather)</label><input id="sCity" value="${esc(CFG.city)}" placeholder="Guwahati"></div>
     <div class="fld"><label>Assistant mode</label><select id="sMode">${Object.entries(MODES).map(([k,m])=>`<option value="${k}" ${k===CFG.mode?"selected":""}>${m.name} – ${m.female?"female":"male"} voice (${m.voice})</option>`).join("")}</select></div>
     <div class="fld"><label>Reply language</label><select id="sRL">${Object.entries(LANGS).map(([k,l])=>`<option value="${k}" ${k===CFG.replyLang?"selected":""}>${l[0]}</option>`).join("")}</select></div>
-    <div class="fld"><label>Voice</label><select id="sTts"><option value="gemini" ${CFG.tts==="gemini"?"selected":""}>Gemini neural voice (natural)</option><option value="phone" ${CFG.tts==="phone"?"selected":""}>Phone voice (instant, offline)</option><option value="eleven" ${CFG.tts==="eleven"?"selected":""}>ElevenLabs (best quality, Hindi + English)</option></select>
+    <div class="fld"><label>Voice</label><select id="sTts"><option value="gemini" ${CFG.tts==="gemini"?"selected":""}>Gemini neural voice (natural)</option><option value="phone" ${CFG.tts==="phone"?"selected":""}>Phone voice (instant, offline)</option><option value="azure" ${CFG.tts==="azure"?"selected":""}>Microsoft neural – Edge-style voices with moods (Hindi, English, Assamese)</option><option value="eleven" ${CFG.tts==="eleven"?"selected":""}>ElevenLabs (best quality, Hindi + English)</option></select>
       <select id="sTtsV"><option value="">Mode default</option><optgroup label="Female">${FEMALE_V.map(v=>`<option ${v===CFG.voiceOverride?"selected":""}>${v}</option>`).join("")}</optgroup><optgroup label="Male">${MALE_V.map(v=>`<option ${v===CFG.voiceOverride?"selected":""}>${v}</option>`).join("")}</optgroup></select></div>
+    <div class="fld"><label>🎙 Voice Studio – Microsoft neural voices with moods. Free Azure Speech key (500,000 characters a month), stored only on this phone. Bhojpuri is read by the Hindi voice.</label>
+      <input id="sAzKey" type="password" value="${esc(CFG.azKey||"")}" placeholder="Azure Speech key"><input id="sAzReg" value="${esc(CFG.azRegion||"centralindia")}" placeholder="Region, e.g. centralindia" style="margin-top:6px">
+      <select id="sAzG" style="margin-top:6px"><option value="" ${!CFG.azGender?"selected":""}>Gender from assistant mode</option><option value="f" ${CFG.azGender==="f"?"selected":""}>Always female</option><option value="m" ${CFG.azGender==="m"?"selected":""}>Always male</option></select>
+      <label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what JARVIS says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
+      <label style="font-size:12px;color:var(--mu)">Mood strength</label><input id="sMoodS" type="range" min="0.6" max="2" step="0.1" value="${CFG.moodStrength||1.3}">
+      ${azSelect("en","f","English female")}${azSelect("en","m","English male")}${azSelect("hi","f","Hindi / Bhojpuri female")}${azSelect("hi","m","Hindi / Bhojpuri male")}${azSelect("as","f","Assamese female")}${azSelect("as","m","Assamese male")}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="azLoadVoices()">Check key</button><select id="sAzTestL" style="width:auto"><option value="en">English</option><option value="hi">Hindi</option><option value="as">Assamese</option></select><button class="btn" onclick="azTestMoods.stop=0;azTestMoods()">Test all moods</button><button class="btn" onclick="azTestMoods.stop=1;stopSpeak()">Stop</button></div>
+      <small id="azRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
     <div class="fld"><label>ElevenLabs – used when Voice = ElevenLabs. Offline it switches to the phone voice automatically.</label>
       <input id="sElKey" type="password" value="${esc(CFG.elKey||"")}" placeholder="ElevenLabs API key">
       <select id="sElG" style="margin-top:6px"><option value="male" ${CFG.elGender!=="female"?"selected":""}>Male voice</option><option value="female" ${CFG.elGender==="female"?"selected":""}>Female voice</option></select>
@@ -1025,9 +1131,9 @@ function showMailSetup(){const i=$("shIn");i.innerHTML=`<h3>EMAIL SENDING SETUP 
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";CFG.elVoices={...(CFG.elVoices||{})};["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value)CFG.elVoices[k]=e.value;});CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  readAzForm();CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";CFG.elVoices={...(CFG.elVoices||{})};["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value)CFG.elVoices[k]=e.value;});CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
-function testVoice(){unlockAudio();CFG.tts=$("sTts").value;CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value){CFG.elVoices=CFG.elVoices||{};CFG.elVoices[k]=e.value;}});CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
+function testVoice(){unlockAudio();readAzForm();CFG.tts=$("sTts").value;CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value){CFG.elVoices=CFG.elVoices||{};CFG.elVoices[k]=e.value;}});CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
 function clearChat(){HIST=[];FILECTX=[];save();$("log").innerHTML="";closeSheet();greet();}
 function exportData(){const blob=new Blob([JSON.stringify({MEM,REM,TASK,CON,CFG:{...CFG,key:""}},null,1)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-backup.json";a.click();}
