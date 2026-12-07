@@ -1,4 +1,4 @@
-const C="nova-v3";
+const C="nova-v4";
 const CORE=["./","index.html","app.js","manifest.json","lib/th/talkinghead.mjs","lib/th/lipsync-en.mjs","lib/th/lipsync-bn.mjs","lib/th/lipsync-bnx.mjs","lib/th/lipsync-hi.mjs","lib/th/lipsync-as.mjs","lib/th/dynamicbones.mjs","lib/th/retargeter.mjs","lib/th/playback-worklet.js","lib/three/core/three.module.js","lib/three/core/three.core.js","avatars/avaturn.glb"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));});

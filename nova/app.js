@@ -43,10 +43,13 @@ async function initAvatar(){
     url: "./avatars/avaturn.glb", body: "F", avatarMood: "neutral", lipsyncLang: "en",
     baseline: { headRotateX: -0.05, eyeBlinkLeft: 0.15, eyeBlinkRight: 0.15 }
   }, ev => { if (ev.lengthComputable) $("bar").firstChild.style.width = Math.round(ev.loaded/ev.total*100)+"%"; });
+  setHair(CFG.hair||"black");
   $("load").style.opacity=0; setTimeout(()=>$("load").remove(),600);
   document.addEventListener("visibilitychange",()=>{ document.hidden ? head.stop() : head.start(); });
 }
 
+const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0.24],original:[1,1,1]};
+function setHair(c){ const v=HAIR[c]||HAIR.black; head.armature.traverse(o=>{ if(o.isMesh&&/hair/i.test(o.name+(o.material?.name||""))){ const ms=Array.isArray(o.material)?o.material:[o.material]; ms.forEach(m=>{ if(m.color){ m.color.setRGB(v[0],v[1],v[2]); m.needsUpdate=true; } }); } }); }
 function setFace(m){ const f=(MOODS[m]||[])[1]||"neutral"; if(f!==CUR_MOOD){ CUR_MOOD=f; try{ head.setMood(f); }catch(e){} } }
 
 /* ---------- brain (Gemini) ---------- */
@@ -214,10 +217,12 @@ function openSettings(){
   <label>Gemini API key (stays on this phone)</label><input id="sKey" type="password" placeholder="AIza…" value="${CFG.key?"••••••••":""}">
   <label>Language</label><select id="sLang">${Object.entries(LANGS).map(([k,v])=>`<option value="${k}" ${CFG.lang===k?"selected":""}>${v}</option>`).join("")}</select>
   <label>Her voice – tap to hear</label><div class="vg">${FEMALE_V.map(v=>`<button class="chip ${CFG.voice===v?"on":""}" data-v="${v}">${v}</button>`).join("")}</div>
+  <label>Hair colour</label><div class="vg">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([k,t])=>`<button class="chip ${(CFG.hair||"black")===k?"on":""}" data-h="${k}">${t}</button>`).join("")}</div>
   <label><input type="checkbox" id="sBarge" ${CFG.bargeIn?"checked":""} style="width:auto"> I use headphones (talk over her to interrupt)</label>
   <button class="btn pri" id="sSave">Save</button><button class="btn" id="sClear">New conversation</button><button class="btn" id="sClose">Close</button>`;
   $("sheet").classList.add("show");
   s.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>{ CFG.voice=b.dataset.v; save(); s.querySelectorAll("[data-v]").forEach(x=>x.classList.toggle("on",x===b)); interrupt(); const L=CFG.lang==="as"?"নমস্কাৰ, মই "+CFG.name+"।":CFG.lang==="en"?"Hi, I'm "+CFG.name+". Nice to see you!":"नमस्ते, मैं "+CFG.name+" हूँ। आपसे मिलकर अच्छा लगा!"; if(CFG.key) say(L,"happy"); });
+  s.querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>{ CFG.hair=b.dataset.h; save(); setHair(CFG.hair); s.querySelectorAll("[data-h]").forEach(x=>x.classList.toggle("on",x===b)); });
   $("sSave").onclick=()=>{ CFG.name=$("sName").value.trim()||"Nova"; CFG.user=$("sUser").value.trim(); const k=$("sKey").value.trim(); if(k&&!k.startsWith("•")) CFG.key=k; CFG.lang=$("sLang").value; CFG.bargeIn=$("sBarge").checked; save(); $("nm").textContent=CFG.name; document.title=CFG.name; $("sheet").classList.remove("show"); toast("Saved"); };
   $("sClear").onclick=()=>{ HISTORY=[]; LS.set("hist",[]); toast("Fresh start"); };
   $("sClose").onclick=()=>$("sheet").classList.remove("show");
