@@ -62,7 +62,11 @@ html,body{background:radial-gradient(120% 80% at 50% 20%,#1d2740 0%,#0b0f17 70%)
 #orb{display:none!important}
 #state{background:rgba(11,15,23,.55);padding:3px 10px;border-radius:10px;font-size:12px}
 #log{flex:0 1 auto!important;max-height:30vh;-webkit-mask-image:linear-gradient(transparent,#000 22%);mask-image:linear-gradient(transparent,#000 22%)}
-body.facefull #log{display:none}
+body.facefull #log{-webkit-mask-image:none;mask-image:none;max-height:46vh}
+body.facefull #log>*:not(.card),body.facefull #log>.card.done,body.facefull #chips{display:none}
+#expBar{display:none;gap:6px;overflow-x:auto;padding:6px 10px;scrollbar-width:none}
+body.exp #expBar{display:flex}
+#expBar button{flex:0 0 auto;font-size:24px;background:rgba(11,15,23,.6);border:1px solid #2a3a55;border-radius:14px;padding:4px 8px}
 header{background:linear-gradient(rgba(11,15,23,.75),transparent)}
 footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
 #faceLoad{position:fixed;top:45%;left:0;right:0;text-align:center;color:#8a97ab;font-size:14px;z-index:0}
@@ -78,12 +82,14 @@ footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
     <div><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div></div>
     <span class="sp"></span>
     <button class="ib" title="Reminders & tasks" onclick="openSheet('plan')">⏰</button>
-    <button class="ib" title="Show or hide chat" onclick="document.body.classList.toggle('facefull')">💬</button>
+    <button class="ib" title="Expressions" onclick="document.body.classList.toggle('exp')">😊</button>
+    <button class="ib" title="Show or hide chat" onclick="document.body.classList.toggle('facefull');LS.set('showchat',!document.body.classList.contains('facefull'))">💬</button>
     <button class="ib" title="Memory" onclick="openSheet('mem')">🧠</button>
     <button class="ib" title="Settings" onclick="openSheet('set')">⚙️</button>
   </header>
   <div id="orbWrap"><canvas id="orb" width="300" height="300"></canvas><div id="state">Standing by</div></div>
   <div id="log"></div>
+  <div id="expBar"></div>
   <div class="chips" id="chips"></div>
   <div id="attMenu" style="display:none;gap:8px;padding:4px 12px"><button class="btn" onclick="$('cam').click();toggleAttach()">📷 Camera</button><button class="btn" onclick="$('file').accept='image/*';$('file').click();toggleAttach()">🖼 Photos</button><button class="btn" onclick="$('file').accept='image/*,application/pdf,text/*,.txt,.csv,.json,.md,.docx,.xlsx,.xls,audio/*,.kml,.xml,.html';$('file').click();toggleAttach()">📄 Files / PDF</button></div>
   <div id="prev" style="display:none;gap:6px;flex-wrap:wrap;padding:4px 12px"></div>
@@ -126,6 +132,8 @@ if(!LS.get("v12_defaults",0)){ if(window.AndroidBridge){ CFG.ears="phone"; if(CF
 if(!LS.get("v5_defaults",0)){ if(CFG.ttsVoice&&CFG.ttsVoice!=="Charon") CFG.voiceOverride=CFG.ttsVoice; LS.set("v5_defaults",1); }
 if(!LS.get("v4_defaults",0)){CFG.handsfree=true;CFG.autoSend=true;LS.set("v4_defaults",1);}
 if(!LS.get("nova_init",0)){ CFG.mode="nova"; CFG.tts="gemini"; CFG.hair=CFG.hair||"black"; LS.set("cfg",CFG); LS.set("nova_init",1); }
+if(!LS.get("showchat",false)) document.body.classList.add("facefull");
+setTimeout(()=>{ const bar=$("expBar"); [["smile","😊"],["grin","😁"],["laugh","😂"],["wink","😉"],["naughty","😜"],["smirk","😏"],["kiss","😘"],["flyingkiss","😚"],["love","😍"],["adore","🥰"],["blush","😳"],["puppy","🥺"],["crazy","🤪"],["angel","😇"],["think","🤔"],["eyeroll","🙄"],["shock","😱"],["sad","😞"],["cry","😭"],["angry","😠"],["sleepy","😴"],["yum","😋"],["wave","👋"],["thumbsup","👍"],["ok","👌"],["shrug","🤷‍♀️"],["namaste","🙏"],["yes","🙂‍↕️"],["no","🙂‍↔️"]].forEach(([n,e])=>{ const b=document.createElement("button"); b.textContent=e; b.title=n; b.onclick=()=>window.FACE?.express(n); bar.appendChild(b); }); },0);
 let MEM=LS.get("mem",[]), REM=LS.get("rem",[]), TASK=LS.get("task",[]), CON=LS.get("con",[]), HIST=LS.get("hist",[]);
 const save=()=>{LS.set("cfg",CFG);LS.set("mem",MEM);LS.set("rem",REM);LS.set("task",TASK);LS.set("con",CON);LS.set("hist",HIST.slice(-40));};
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -242,7 +250,8 @@ const TOOLS=[
  T("set_preferences","Change the assistant persona/voice mode or reply language when the user asks (e.g. 'switch to Friday', 'female voice', 'talk in Bhojpuri', 'romantic voice', 'be energetic').",{mode:S("jarvis (male butler) | friday (female) | dost (male desi buddy) | didi (female caring) | exec (male executive)"),language:S("auto|en|hi|bho|as|bn|ne|mai|ur|or|pa|gu|mr|ta|te|kn|ml|hinglish"),voice:S("optional exact voice name"),mood:S("speaking mood: auto|normal|romantic|caring|energetic|cheerful|calm|friendly|funny|serious|news|whisper|sad|hopeful|angry")})
 ];
 
-const SYS=()=>`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
+const NOVA_FACE=" You appear to the user as a real 3D face on a video call, and your voice and face are synced. To make a facial expression or gesture, put ONE emoji at that point in your reply, chosen only from: 😊 😁 😂 😆 😉 😜 😏 😘 😍 🥰 😳 🥺 😞 😭 😠 🙄 🤔 😱 😬 😴 😇 👋 👍 👌 🤷‍♀️ 🙏. Use one or two per reply when it fits the feeling (a wink for teasing, a laugh for jokes, a kiss or 🥰 for affection). Never write actions or stage directions in asterisks. Keep spoken replies short and natural.";
+const SYS=()=>(CFG.mode==="nova"?NOVA_FACE:"")+`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
 Personality: ${mode().style}. Answer first, take a side, be specific.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
@@ -402,6 +411,8 @@ async function run(text,{silent=false}={}){
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
   LAST_USER=text;
+  { const ex=expCmd(text); if(ex&&!img){ window.FACE?.express(ex); setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} return; } }
+  try{ window.FACE?.express("think"); }catch(e){}
   if(!img&&/^\s*(?:(?:jarvis|nova)\s+)?(?:use\s+|switch to\s+|be\s+)?(romantic|caring|energetic|cheerful|calm|friendly|funny|serious|news|whisper|sad|hopeful|angry|normal|auto)\s+(voice|mood|mode|awaaz|awaz|andaaz)\s*$/i.test(text)){ const r=runOffline(text.toLowerCase().replace(/^\s*(jarvis\s+)?(use\s+|switch to\s+|be\s+)?/,"")); addMsg("j",r); HIST.push({r:"u",t:text},{r:"j",t:r}); save(); if(CFG.speak) speak(r,()=>setState("idle")); else setState("idle"); return; }
   const sc=matchShortcut(text); if(sc){ try{ /^[a-z][a-z0-9+.-]*:/i.test(sc)?openURL(sc):H.open_app({app:sc}); }catch(e){} addMsg("j","Opening ✓"); setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} return; }
   if(bridge()?.deviceControl&&!img&&text.trim().split(/\s+/).length<=7&&!/^(what|how|why|when|who|which|kya|kaise|kyon|kyu|explain|tell)\b/i.test(text.trim())){ const lo0=text.toLowerCase(); let dc=null;
@@ -682,12 +693,12 @@ function approvalCard(a,auto){
    ${kind!=="call"?`<textarea class="b" style="width:100%;background:#0003;border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:6px;min-height:60px">${esc(a.body||"")}</textarea>`:""}
    <div class="row"><button class="btn pri">${kind==="call"?"Call now":"Send now"}</button><button class="btn dng">Cancel</button><span class="cd f" style="align-self:center"></span></div>`;
   const [go,no]=c.querySelectorAll("button"), cd=c.querySelector(".cd"); let timer=null,left=5;
-  const fire=async()=>{clearInterval(timer);cd.textContent="";go.disabled=true;no.disabled=true;go.textContent=kind==="call"?"Calling…":"Sending…";
+  const fire=async()=>{setTimeout(()=>c.classList.add("done"),6000);clearInterval(timer);cd.textContent="";go.disabled=true;no.disabled=true;go.textContent=kind==="call"?"Calling…":"Sending…";
     const t=c.querySelector(".to").value.trim(),body=c.querySelector(".b")?.value||"",sub=c.querySelector(".sub")?.value||a.subject||"";
     try{const res=await execAction(kind,t,sub,body,true);go.textContent=res||"Done ✓";}catch(e){go.textContent="Failed";go.disabled=false;addMsg("j","⚠️ "+kind+" failed: "+e.message);}
     if(a.to_name&&t&&!CON.find(x=>x.name.toLowerCase()===String(a.to_name).toLowerCase())&&!lookupContacts(a.to_name).length) H.save_contact(kind==="email"?{name:a.to_name,email:t}:{name:a.to_name,phone:t});};
-  go.onclick=fire;
-  no.onclick=()=>{clearInterval(timer);c.querySelector(".row").innerHTML='<span class="f">Cancelled.</span>';};
+  go.onclick=()=>{fire();setTimeout(()=>c.classList.add('done'),4000);};
+  no.onclick=()=>{clearInterval(timer);c.querySelector(".row").innerHTML='<span class="f">Cancelled.</span>';setTimeout(()=>c.classList.add('done'),1500);};
   c.querySelectorAll("input,textarea").forEach(el=>el.addEventListener("focus",()=>{if(timer){clearInterval(timer);timer=null;cd.textContent="Paused – tap Send now";}}));
   if(auto){cd.textContent="Sending in 5…";timer=setInterval(()=>{left--;if(left<=0)fire();else cd.textContent="Sending in "+left+"…";},1000);}
   $("log").appendChild(c);scroll();
@@ -731,6 +742,10 @@ function tick(){
 function briefing(auto){run("Give me my "+(auto?"morning ":"")+"briefing: today's weather here, my reminders and tasks for today, and the 3 most important news headlines for India and Assam (search). Keep it tight.",{silent:auto});}
 
 /* ================= UI ================= */
+const EXP_WORDS=[[/\b(wink|aankh ?maar\w*|aankh dabao)\b/,"wink"],[/\b(naughty|shararat\w*|tongue|jeebh|cheeky)\b/,"naughty"],[/\b(laugh|hans\w*|haso|hanso|lol)\b/,"laugh"],[/\b(giggle)\b/,"giggle"],[/\b(flying kiss|blow a kiss)\b/,"flyingkiss"],[/\b(kiss|chumma|pappi)\b/,"kiss"],[/\b(blush|shy|sharma\w*)\b/,"blush"],[/\b(smirk)\b/,"smirk"],[/\b(big smile|grin)\b/,"grin"],[/\b(smile|muskura\w*|has ke dikhao)\b/,"smile"],[/\b(crazy|pagal)\b/,"crazy"],[/\b(love|pyaar|heart eyes)\b/,"love"],[/\b(sad|udaas|dukhi)\b/,"sad"],[/\b(cry|ro ke|rona|roo)\b/,"cry"],[/\b(angry|gussa\w*|naraz)\b/,"angry"],[/\b(eye ?roll|roll your eyes)\b/,"eyeroll"],[/\b(think|soch\w*)\b/,"think"],[/\b(shock\w*|surprise\w*|hairan)\b/,"shock"],[/\b(pout|puppy)\b/,"puppy"],[/\b(sleepy|neend)\b/,"sleepy"],[/\b(wave|bye|hello wave)\b/,"wave"],[/\b(thumbs? up)\b/,"thumbsup"],[/\b(thumbs? down)\b/,"thumbsdown"],[/\b(shrug)\b/,"shrug"],[/\b(namaste|namaskar)\b/,"namaste"],[/\b(nod|haan bolo)\b/,"yes"],[/\b(shake your head|na bolo)\b/,"no"],[/\b(angel|innocent|masoom)\b/,"angel"],[/\b(yum|tasty)\b/,"yum"]];
+function expCmd(text){ const lo=String(text).toLowerCase().replace(/[.,!?।'"]/g," ").replace(/^\s*(hey |hi |ok )?(nova|jarvis)\b/," ").replace(/\s+/g," ").trim(); const n=lo.split(" ").length; if(!lo||n>7) return null;
+  const isCmd=/\b(give|make|do|show|send|karo|kijiye|kro|kar|dikhao|maaro|maro|maar)\b/.test(lo)||/\bface\b/.test(lo)||(n<=2&&!/\byou\b|\bu\b/.test(lo));
+  if(!isCmd) return null; for(const [r,x] of EXP_WORDS) if(r.test(lo)) return x; return null; }
 function addMsg(who,text,img){const d=document.createElement("div");d.className="m "+who;
   d.innerHTML=(img?img.map(a=>a.thumb?`<img class="att" style="max-width:160px;border-radius:10px;display:block;margin-bottom:6px" src="${a.thumb}">`:`<div class="att" style="margin-bottom:6px">📄 <span>${esc(a.name)}</span></div>`).join(""):"")+(who==="u"?esc(text):md(text));$("log").appendChild(d);scroll();return d;}
 function scroll(){const l=$("log");l.scrollTop=l.scrollHeight;}
@@ -999,7 +1014,8 @@ let LAST_USER="";
 const MOOD_DIR={romantic:"in a soft, warm, loving and romantic tone, slowly",caring:"in a gentle, caring and comforting tone",energetic:"with high energy, excited and upbeat",cheerful:"in a bright, cheerful and happy tone",calm:"in a calm, slow and soothing tone",friendly:"in a friendly, relaxed tone",funny:"in a playful, funny tone, like telling a joke",serious:"in a serious, firm and clear tone",news:"like a professional news reader",whisper:"in a soft whisper",sad:"in a sad, low tone",hopeful:"in a hopeful, encouraging tone",angry:"in an angry, stern tone"};
 const EL_MOOD={romantic:[0.35,0.45],caring:[0.55,0.3],energetic:[0.25,0.7],cheerful:[0.35,0.55],calm:[0.75,0.1],friendly:[0.45,0.35],funny:[0.3,0.6],serious:[0.7,0.2],news:[0.75,0.15],whisper:[0.6,0.2],sad:[0.45,0.4],hopeful:[0.4,0.45],angry:[0.25,0.7]};
 function moodShape(txt){ const M=MOODS[curMood(txt)]||MOODS.normal; return {rate:1+M[2]/100, pitch:1+M[3]/100*1.6}; }
-function splitSpeech(t){ const parts=t.match(/[^.!?।\n]+[.!?।]*\s*/g)||[t]; const out=[]; let cur=""; for(const p of parts){ if((cur+p).length>220&&cur){out.push(cur.trim());cur="";} cur+=p; if(!out.length&&cur.length>=40){out.push(cur.trim());cur="";} } if(cur.trim())out.push(cur.trim()); return out.length?out:[t]; }
+function splitSpeech(t){ let parts=t.match(/[^.!?।\n]+[.!?।]*\s*/g)||[t]; if(parts[0].length>70){ const m=parts[0].match(/^(.{18,70}?[,;:—])\s+(.*)$/s); if(m) parts=[m[1]+" ",m[2],...parts.slice(1)]; }
+  const out=[]; let cur=""; for(const p of parts){ if((cur+p).length>220&&cur){out.push(cur.trim());cur="";} cur+=p; if(!out.length&&cur.length>=18){out.push(cur.trim());cur="";} } if(cur.trim())out.push(cur.trim()); return out.length?out:[t]; }
 /* plays the first sentence as soon as it is ready while the rest is fetched in parallel */
 async function playChunks(txt,fetcher,firstWait,done){
   const parts=splitSpeech(txt), jobs=parts.map((p,i)=>i===0?fetcher(p):null); for(let i=1;i<parts.length;i++) jobs[i]=fetcher(parts[i]).catch(()=>null);
@@ -1029,7 +1045,13 @@ async function testAllVoices(){ unlockAudio(); testAllVoices.stop=0; const o=$("
   CFG.voiceOverride=saved.vo; CFG.azVoices=saved.az; CFG.azGender=saved.g; CFG.mood=saved.mood;
   const bad=res.filter(x=>x.startsWith("❌")); o.textContent=(bad.length?"Problems: "+bad.length+"\n"+bad.join("\n")+"\n":"All voices worked ✅\n")+res.length+" checks.";
 }
+const ACT2EM=[[/wink/i,"wink"],[/kiss/i,"kiss"],[/laugh|giggl|haha|chuckl/i,"laugh"],[/blush|shy/i,"blush"],[/tongue|naughty|cheeky|mischiev|cross(es)? eyes|puff/i,"naughty"],[/smirk/i,"smirk"],[/eye.?roll|rolls? (her |my )?eyes/i,"eyeroll"],[/pout|puppy/i,"puppy"],[/think|ponder|hmm/i,"think"],[/shrug/i,"shrug"],[/wave|waving/i,"wave"],[/cry|sob|tear/i,"cry"],[/sigh|sad/i,"sad"],[/gasp|shock|surpris/i,"shock"],[/angry|frown/i,"angry"],[/thumbs? up/i,"thumbsup"],[/namaste|fold(s|ed)? hands/i,"namaste"],[/nod/i,"yes"],[/shak(es|ing) (her |my )?head/i,"no"],[/love|heart/i,"love"],[/smil|grin|beam/i,"smile"]];
+const EM_RE=/(?:\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}])(?:\uFE0F|\u200D(?:\p{Extended_Pictographic}|[\u2640\u2642])\uFE0F?|[\u{1F3FB}-\u{1F3FF}])*/gu;
+function faceText(t){ const cues=[]; let out=String(t).replace(/\*([^*\n]{1,80})\*/g,(m,a)=>{ const h=ACT2EM.find(([r])=>r.test(a)); return h?(window.FACE?.EXP?.[h[1]]||""):""; });
+  let plain="", last=0; out.replace(EM_RE,(m,off)=>{ plain+=out.slice(last,off); last=off+m.length; cues.push({em:m.replace(/\u{1F3FB}-\u{1F3FF}/gu,""),at:Math.round(plain.replace(/\s+/g," ").length*(/[\u0900-\u09FF]/.test(out)?75:62))}); return ""; });
+  plain+=out.slice(last); return {text:plain.replace(/\s+([,.!?।])/g,"$1"),cues:cues.slice(0,4)}; }
 async function speak(t,done){
+  { const fc=faceText(t); t=fc.text; try{ window.FACE?.cues(fc.cues); }catch(e){} }
   const txt=clean(t).slice(0,700); if(!txt){setState("idle");done?.();return;}
   SPEAKING=true; setState("speak"); try{ window.FACE?.mood(curMood(txt)); }catch(e){}
   if(CFG.tts==="azure"&&CFG.azKey){ const m=curMood(txt); if(await playChunks(txt,p=>azureTTS(p,m),4000,done)) return; if(!SPEAKING) return; browserSpeak(txt,done); return; }
@@ -1107,7 +1129,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>🎙 Voice Studio – Microsoft neural voices with moods. Free Azure Speech key (500,000 characters a month), stored only on this phone. Bhojpuri is read by the Hindi voice.</label>
       <input id="sAzKey" type="password" value="${esc(CFG.azKey||"")}" placeholder="Azure Speech key"><input id="sAzReg" value="${esc(CFG.azRegion||"centralindia")}" placeholder="Region, e.g. centralindia" style="margin-top:6px">
       <select id="sAzG" style="margin-top:6px"><option value="" ${!CFG.azGender?"selected":""}>Gender from assistant mode</option><option value="f" ${CFG.azGender==="f"?"selected":""}>Always female</option><option value="m" ${CFG.azGender==="m"?"selected":""}>Always male</option></select>
-      <label style="font-size:12px;color:var(--mu)">Hair colour</label><select id="sHair" onchange="CFG.hair=this.value;save();window.FACE?.setHair(this.value)">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([v,n])=>`<option value="${v}" ${(CFG.hair||"black")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
+      <label style="font-size:12px;color:var(--mu)">Face</label><select id="sFace" onchange="CFG.face=this.value;save();window.FACE?.setFace(this.value)">${Object.entries(window.FACE?.FACES||{avaturn:"Nova (realistic)"}).map(([v,n])=>`<option value="${v}" ${(CFG.face||"avaturn")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Hair colour</label><select id="sHair" onchange="CFG.hair=this.value;save();window.FACE?.setHair(this.value)">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([v,n])=>`<option value="${v}" ${(CFG.hair||"black")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
       <label style="font-size:12px;color:var(--mu)">Mood strength</label><input id="sMoodS" type="range" min="0.6" max="2" step="0.1" value="${CFG.moodStrength||1.3}">
       ${azSelect("en","f","English female")}${azSelect("en","m","English male")}${azSelect("hi","f","Hindi / Bhojpuri female")}${azSelect("hi","m","Hindi / Bhojpuri male")}${azSelect("as","f","Assamese female")}${azSelect("as","m","Assamese male")}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="azLoadVoices()">Check key</button><select id="sAzTestL" style="width:auto"><option value="en">English</option><option value="hi">Hindi</option><option value="as">Assamese</option></select><button class="btn" onclick="azTestMoods.stop=0;azTestMoods()">Test all moods</button><button class="btn" onclick="azTestMoods.stop=1;stopSpeak()">Stop</button></div>
@@ -1236,13 +1258,30 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator
 <script type="module">
 import { TalkingHead } from "talkinghead";
 const FACE = window.FACE = { ready:false };
-let head=null, cur="neutral", waitRes=null;
+let head=null, cur="neutral", waitRes=null, cueTimers=[];
 const MAP={romantic:"love",whisper:"love",caring:"neutral",calm:"neutral",serious:"neutral",news:"neutral",friendly:"happy",cheerful:"happy",energetic:"happy",funny:"happy",hopeful:"happy",sad:"sad",angry:"angry",normal:"neutral",auto:"neutral"};
 const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0.24],original:[1,1,1]};
+const FACES={
+ avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true},
+ brunette:{label:"Riya (cartoon, glasses)",url:"./avatars/brunette.glb",body:"F",hair:true},
+ vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}}
+};
+FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
+// expressions: name -> TalkingHead emoji
+const EXP={smile:"😊",grin:"😁",laugh:"😂",giggle:"😆",wink:"😉",naughty:"😜",tongue:"😝",crazy:"🤪",smirk:"😏",kiss:"😘",flyingkiss:"😚",love:"😍",adore:"🥰",starstruck:"🤩",blush:"😳",shy:"😳",
+ puppy:"🥺",pout:"🥺",sad:"😞",cry:"😭",angry:"😠",furious:"😡",eyeroll:"🙄",unamused:"😒",think:"🤔",shock:"😱",grimace:"😬",sleepy:"😴",lookaround:"👀",neutral:"😐",upsidedown:"🙃",angel:"😇",yum:"😋",
+ wave:"👋",thumbsup:"👍",thumbsdown:"👎",ok:"👌",shrug:"🤷‍♀️",namaste:"🙏",handup:"✋",yes:"yes",no:"no"};
+FACE.EXP=EXP;
 const scriptLang=t=>/[\u0980-\u09FF]/.test(t)?"as":/[\u0900-\u097F]/.test(t)?"hi":"en";
 function cfg(){ try{ return JSON.parse(localStorage.getItem("nv_cfg")||"{}"); }catch(e){ return {}; } }
 FACE.setHair=c=>{ if(!head) return; const v=HAIR[c]||HAIR.black; head.armature.traverse(o=>{ if(o.isMesh&&/hair/i.test(o.name+(o.material?.name||""))){ (Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{ if(m.color){ m.color.setRGB(v[0],v[1],v[2]); m.needsUpdate=true; } }); } }); };
 FACE.mood=m=>{ if(!head) return; const f=MAP[m]||(["happy","sad","angry","love","fear","neutral"].includes(m)?m:"neutral"); if(f!==cur){ cur=f; try{ head.setMood(f); }catch(e){} } };
+// play an expression right now, even while she is talking
+FACE.express=x=>{ if(!head) return false; const em=EXP[x]||x; let e=head.animEmojis[em]; if(e&&e.link) e=head.animEmojis[e.link]; if(!e) return false;
+  try{ head.lookAtCamera(400); head.animQueue.push(head.animFactory(e)); }catch(err){ return false; } return true; };
+// cues: [{em, at(ms)}] fired relative to when her voice starts
+FACE.cues=list=>{ cueTimers.forEach(clearTimeout); cueTimers=[]; FACE._pending=list||[]; };
+function fireCues(){ const l=FACE._pending||[]; FACE._pending=[]; cueTimers=l.map(c=>setTimeout(()=>FACE.express(c.em),Math.max(0,c.at))); }
 function align(text, lang, f, rate){
   const raw=head.lipsyncPreProcessText(text,lang).split(/\s+/).filter(w=>w&&/[\p{L}\p{N}]/u.test(w));
   const weights=raw.map(w=>{ try{ const v=head.lipsyncWordsToVisemes(w,lang); return Math.max(0.6,(v.durations||[]).reduce((a,b)=>a+b,0)); }catch(e){ return w.length; } });
@@ -1260,35 +1299,43 @@ function align(text, lang, f, rate){
 }
 FACE.align=align;
 function finish(v){ const r=waitRes; waitRes=null; r?.(v); }
-// Plays a voice clip through her mouth. Resolves true when it finished (or was stopped), false if it couldn't play.
 FACE.playBlob=async(blob,text)=>{
   try{
     try{ await head.audioCtx.resume(); }catch(e){}
     const buf=await head.audioCtx.decodeAudioData(await blob.arrayBuffer());
     const lang=scriptLang(text||""); const al=text?align(text,lang,buf.getChannelData(0),buf.sampleRate):{words:[],wtimes:[],wdurations:[]};
-    finish(true);
+    finish(true); fireCues();
     return await new Promise(res=>{ waitRes=res; head.speakAudio({audio:buf,words:al.words,wtimes:al.wtimes,wdurations:al.wdurations},{lipsyncLang:lang});
       const t0=Date.now(), dur=buf.duration*1000+250; const tick=()=>{ if(waitRes!==res) return; if(Date.now()-t0>dur) return finish(true); setTimeout(tick,100); }; setTimeout(tick,100); });
   }catch(e){ return false; }
 };
-// Phone voice: we can't see its audio, so lips follow estimated word timing until stop()
 FACE.lipsText=text=>{
   if(!head) return; const lang=scriptLang(text); const raw=head.lipsyncPreProcessText(text,lang).split(/\s+/).filter(Boolean);
   const words=[],wtimes=[],wdurations=[]; let t=250; raw.forEach(w=>{ const d=Math.max(170,w.length*(lang==="en"?62:72)); words.push(w); wtimes.push(t); wdurations.push(d); t+=d+45; if(/[,.!?।]$/.test(w)) t+=220; });
   try{ head.stopSpeaking(); }catch(e){}
   const silent=head.audioCtx.createBuffer(1,Math.ceil((t+300)/1000*22050),22050);
-  head.speakAudio({audio:silent,words,wtimes,wdurations},{lipsyncLang:lang});
+  head.speakAudio({audio:silent,words,wtimes,wdurations},{lipsyncLang:lang}); fireCues();
 };
-FACE.stop=()=>{ try{ head?.stopSpeaking(); }catch(e){} finish(true); };
+FACE.stop=()=>{ try{ head?.stopSpeaking(); }catch(e){} cueTimers.forEach(clearTimeout); cueTimers=[]; finish(true); };
+const progress=ev=>{ const b=document.getElementById("faceLoad"); if(b&&ev.lengthComputable) b.textContent="Loading her face… "+Math.round(ev.loaded/ev.total*100)+"%"; };
+async function load(id){
+  const f=FACES[id]||FACES.avaturn; const o={url:f.url,body:f.body,avatarMood:"neutral",lipsyncLang:"en"}; if(f.baseline) o.baseline=f.baseline; if(f.retarget) o.retarget=f.retarget; if(f.modelDynamicBones) o.modelDynamicBones=f.modelDynamicBones;
+  await head.showAvatar(o,progress); try{ head.setView("upper",{cameraDistance:-0.35,cameraY:0.06}); }catch(e){} cur="neutral"; if(f.hair) FACE.setHair(cfg().hair||"black");
+}
+FACE.setFace=async id=>{ if(!head) return false; FACE.ready=false; let b=document.getElementById("faceLoad"); if(!b){ b=document.createElement("div"); b.id="faceLoad"; document.body.appendChild(b); } b.textContent="Loading her face…";
+  try{ await load(id); }catch(e){ await load("avaturn"); } FACE.ready=true; document.getElementById("faceLoad")?.remove(); FACE.express("smile"); return true; };
 async function init(){
   const el=document.getElementById("avatar");
-  head=new TalkingHead(el,{ ttsEndpoint:null, lipsyncModules:["en","hi","as"], lipsyncLang:"en", cameraView:"upper", cameraDistance:-0.3, cameraY:-0.12,
-    cameraRotateEnable:false, cameraZoomEnable:false, cameraPanEnable:false, avatarMood:"neutral", modelFPS:30, mixerGainSpeech:2.5, avatarIdleEyeContact:0.6, avatarSpeakingEyeContact:0.8 });
-  await head.showAvatar({ url:"./avatars/avaturn.glb", body:"F", avatarMood:"neutral", lipsyncLang:"en", baseline:{ headRotateX:-0.05, eyeBlinkLeft:0.15, eyeBlinkRight:0.15 } },
-    ev=>{ const b=document.getElementById("faceLoad"); if(b&&ev.lengthComputable) b.textContent="Loading her face… "+Math.round(ev.loaded/ev.total*100)+"%"; });
-  FACE.setHair(cfg().hair||"black"); FACE.ready=true; FACE.head=head; document.getElementById("faceLoad")?.remove();
+  head=new TalkingHead(el,{ ttsEndpoint:null, lipsyncModules:["en","hi","as"], lipsyncLang:"en", cameraView:"upper", cameraDistance:-0.35, cameraY:0.06,
+    cameraRotateEnable:false, cameraZoomEnable:false, cameraPanEnable:false, avatarMood:"neutral", modelFPS:30, mixerGainSpeech:2.5,
+    avatarIdleEyeContact:0.85, avatarIdleHeadMove:0.35, avatarSpeakingEyeContact:1, avatarSpeakingHeadMove:0.45 });
+  FACE.head=head; await load(cfg().face||"avaturn");
+  FACE.ready=true; document.getElementById("faceLoad")?.remove();
   document.addEventListener("pointerdown",()=>{ try{ head.audioCtx.resume(); }catch(e){} },{passive:true});
   document.addEventListener("visibilitychange",()=>{ document.hidden?head.stop():head.start(); });
+  // keep looking at the person: re-take eye contact every few seconds when idle
+  setInterval(()=>{ if(!head.isSpeaking&&Math.random()<0.8){ try{ head.lookAtCamera(900); head.makeEyeContact(2500); }catch(e){} } },3200);
+  setTimeout(()=>FACE.express("smile"),600);
 }
 init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textContent="Face couldn't load ("+e.message+") – voice still works"; });
 
