@@ -1,6 +1,8 @@
-const C="nova-v4";
-const CORE=["./","index.html","app.js","manifest.json","lib/th/talkinghead.mjs","lib/th/lipsync-en.mjs","lib/th/lipsync-bn.mjs","lib/th/lipsync-bnx.mjs","lib/th/lipsync-hi.mjs","lib/th/lipsync-as.mjs","lib/th/dynamicbones.mjs","lib/th/retargeter.mjs","lib/th/playback-worklet.js","lib/three/core/three.module.js","lib/three/core/three.core.js","avatars/avaturn.glb"];
-self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
-self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));});
-self.addEventListener("fetch",e=>{const u=new URL(e.request.url); if(u.origin!==location.origin) return;
-  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(n=>{ if(n.ok){const cp=n.clone(); caches.open(C).then(c=>c.put(e.request,cp));} return n; })));});
+const C="nova-a1",SHELL=["./","index.html","manifest.json","icon-192.png","icon-512.png"];
+self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(SHELL)).catch(()=>{}));self.skipWaiting();});
+self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("nova-")&&x!==C&&x!=="nova-libs").map(x=>caches.delete(x)))));self.clients.claim();});
+self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET")return;
+  if(u.origin===location.origin&&/\/(lib|avatars)\//.test(u.pathname)){ e.respondWith(caches.open("nova-libs").then(c=>c.match(e.request).then(h=>h||fetch(e.request).then(r=>{if(r.ok)c.put(e.request,r.clone());return r;})))); return; }
+  if(u.origin!==location.origin)return;
+  e.respondWith(fetch(e.request).then(r=>{const cp=r.clone();caches.open(C).then(c=>c.put(e.request,cp));return r;}).catch(()=>caches.match(e.request)));});
+self.addEventListener("notificationclick",e=>{e.notification.close();e.waitUntil(clients.matchAll({type:"window"}).then(w=>w.length?w[0].focus():clients.openWindow("./")));});
