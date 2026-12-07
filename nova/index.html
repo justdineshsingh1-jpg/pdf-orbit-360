@@ -362,8 +362,8 @@ const H={
      if(!b.takePhoto(camera==="front"?"front":"back",Math.round((+delay_seconds||0)*1000))){ clearTimeout(t); res({error:"Allow the Camera permission Nova just asked for, then ask again"}); } }); },
  phone_call_control({action}){ const b=bridge(); if(!b?.endCall) return {error:"Needs the Nova Android app"}; return JSON.parse(action==="answer"?b.acceptCall():b.endCall()); },
  read_notifications({app,minutes,limit}){ const b=bridge(); if(!b?.listNotifications) return {error:"Needs the Nova Android app"};
-   const st=JSON.parse(b.notifStatus()); if(!st.installed) return {error:"Install the Nova_AS_KEEP add-on v2 (Settings) to read notifications"};
-   if(!st.enabled){ b.openNotifAccess(); return {error:"Notification access is off. I opened the screen: turn on Nova_AS_KEEP, then ask again."}; }
+   const st=JSON.parse(b.notifStatus()); if(!st.installed) return {error:st.nova?"Reading notifications isn't available in Nova yet (it needs a Nova add-on). Tell the user plainly.":"Install the Auto-Send add-on v2 (Settings) to read notifications"};
+   if(!st.enabled){ b.openNotifAccess(); return {error:"Notification access is off. I opened the screen: turn on Auto-Send, then ask again."}; }
    step("🔔 Reading notifications"+(app?" · "+app:""));
    const r=JSON.parse(b.listNotifications(String(app||""),Math.round(+minutes||180),Math.round(+limit||30)));
    if(Array.isArray(r)) return {count:r.length,items:r.map(x=>({key:x.key,app:x.app,from:x.title,text:x.text,time:new Date(x.time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),canReply:x.canReply}))};
@@ -494,7 +494,7 @@ function _offDevice(lo){
   return null;
 }
 function runOffline(text,strict){
-  const t=String(text).trim(), lo=t.toLowerCase(); let m;
+  const t0=String(text).trim(), t=t0.replace(/^(?:hey |hi |ok |okay )?(?:jarvis|nova)\b[,.!\s]*/i,"")||t0, lo=t.toLowerCase(); let m;
   try{
   if(/^(hi|hello|hey|namaste|namaskar|jarvis|nova)\b/.test(lo)) return "Hello "+CFG.title+". I'm offline right now, but I can call, send SMS, set reminders and timers, add tasks, open apps, do maths and tell the time.";
   if((m=t.match(/^(?:please\s+)?(?:call|phone|dial|ring)\s+(.+)$/i))||(m=t.match(/^(.+?)\s+ko\s+(?:call|phone)\b/i))) return _offAct("call",m[1]);
@@ -697,8 +697,8 @@ async function execAction(kind,to,subject,body,auto){
   if(kind==="reply"){ if(!b?.replyNotification) throw new Error("Needs the Nova app + add-on"); const r=JSON.parse(b.replyNotification(to,body)); if(!r.ok) throw new Error(r.error||"reply failed"); return "Replied ✓"; }
   if(kind==="whatsapp"){
     if(b?.sendWhatsApp){const r=JSON.parse(b.sendWhatsApp(ph,body,!!(auto&&CFG.autoSend)));if(!r.ok)throw new Error(r.error);
-      if(r.needsAccessibility){addMsg("j","To send WhatsApp hands-free, install the small **Nova_AS_KEEP** add-on and switch it on once: ⚙️ Settings → WhatsApp auto-send.");return "Opened – tap Send";}
-      return r.mode==="auto"?"Sending…":"Opened ✓";}
+      if(r.needsAccessibility){addMsg("j","To send WhatsApp hands-free, install the small **Auto-Send** add-on and switch it on once: ⚙️ Settings → WhatsApp auto-send.");return "Opened – tap Send";}
+      return r.mode==="auto"?"Sending…":"Opened – tap Send in WhatsApp";}
     openURL("https://wa.me/"+ph.replace("+","")+"?text="+enc(body)); return "Opened – tap Send in WhatsApp";}
   if(kind==="sms"){ if(b?.sendSms){const r=JSON.parse(b.sendSms(ph,body));if(r.ok)return "Sent ✓";if(/permission/i.test(r.error||"")){ try{b.openUrl("sms:"+ph+"?body="+enc(body));}catch(e){} toast("SMS permission is off – opened Messages, tap Send. To auto-send: App info › Nova › ⋮ › Allow restricted settings, then Permissions › SMS › Allow"); return "Opened in Messages";}throw new Error(r.error);} location.href="sms:"+ph+"?body="+enc(body); return "Opened";}
   if(kind==="call"){ if(b?.callNow){const r=JSON.parse(b.callNow(ph));if(!r.ok)throw new Error(r.error);return "Calling ✓";} location.href="tel:"+ph; return "Opened";}
@@ -1107,7 +1107,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>🎙 Voice Studio – Microsoft neural voices with moods. Free Azure Speech key (500,000 characters a month), stored only on this phone. Bhojpuri is read by the Hindi voice.</label>
       <input id="sAzKey" type="password" value="${esc(CFG.azKey||"")}" placeholder="Azure Speech key"><input id="sAzReg" value="${esc(CFG.azRegion||"centralindia")}" placeholder="Region, e.g. centralindia" style="margin-top:6px">
       <select id="sAzG" style="margin-top:6px"><option value="" ${!CFG.azGender?"selected":""}>Gender from assistant mode</option><option value="f" ${CFG.azGender==="f"?"selected":""}>Always female</option><option value="m" ${CFG.azGender==="m"?"selected":""}>Always male</option></select>
-      <label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
+      <label style="font-size:12px;color:var(--mu)">Hair colour</label><select id="sHair" onchange="CFG.hair=this.value;save();window.FACE?.setHair(this.value)">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([v,n])=>`<option value="${v}" ${(CFG.hair||"black")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
       <label style="font-size:12px;color:var(--mu)">Mood strength</label><input id="sMoodS" type="range" min="0.6" max="2" step="0.1" value="${CFG.moodStrength||1.3}">
       ${azSelect("en","f","English female")}${azSelect("en","m","English male")}${azSelect("hi","f","Hindi / Bhojpuri female")}${azSelect("hi","m","Hindi / Bhojpuri male")}${azSelect("as","f","Assamese female")}${azSelect("as","m","Assamese male")}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="azLoadVoices()">Check key</button><select id="sAzTestL" style="width:auto"><option value="en">English</option><option value="hi">Hindi</option><option value="as">Assamese</option></select><button class="btn" onclick="azTestMoods.stop=0;azTestMoods()">Test all moods</button><button class="btn" onclick="azTestMoods.stop=1;stopSpeak()">Stop</button></div>
@@ -1123,7 +1123,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Speed <span id="rv">${CFG.rate}</span>× · Pitch <span id="pv">${CFG.pitch}</span></label><input id="sRate" type="range" min=".6" max="1.6" step=".05" value="${CFG.rate}"><input id="sPitch" type="range" min=".5" max="1.5" step=".05" value="${CFG.pitch}"></div>
     <div class="fld"><label><input type="checkbox" id="sSpeak" ${CFG.speak?"checked":""}> Speak replies</label><label><input type="checkbox" id="sHands" ${CFG.handsfree?"checked":""}> Conversation mode – after replying, listen again automatically (say “stop” or stay silent to end)</label></div>
     <div class="fld"><label><input type="checkbox" id="sAuto" ${CFG.autoSend?"checked":""}> Auto-send messages after a 5-second cancel countdown</label>
-      ${bridge()?.openAutoSendSettings?`<button class="btn" onclick="AndroidBridge.openAutoSendSettings()">${bridge().isAutoSendInstalled&&!bridge().isAutoSendInstalled()?"Get WhatsApp auto-send add-on":bridge().isAutoSendEnabled()?"✅ WhatsApp auto-send ON":"Enable WhatsApp auto-send"}</button>`:`<small>WhatsApp/SMS/call auto-send works in the Nova Android app.</small>`}</div>
+      ${bridge()?.openAutoSendSettings&&!/^nova/.test(bridge().platform?.()||"")?`<button class="btn" onclick="AndroidBridge.openAutoSendSettings()">${bridge().isAutoSendInstalled&&!bridge().isAutoSendInstalled()?"Get WhatsApp auto-send add-on":bridge().isAutoSendEnabled()?"✅ WhatsApp auto-send ON":"Enable WhatsApp auto-send"}</button>`:`<small>WhatsApp/SMS/call auto-send works in the Nova Android app.</small>`}</div>
     <div class="fld"><label>Email sending (your Gmail, via Google Apps Script) <a href="#" onclick="showMailSetup();return false" style="color:var(--a)">setup steps</a></label>
       <input id="sRelay" value="${esc(CFG.mailRelay)}" placeholder="Web app URL https://script.google.com/macros/s/…/exec"><input id="sRelayTok" type="password" value="${esc(CFG.mailToken)}" placeholder="Secret word (same as in the script)"></div>
     <div class="fld"><label>Voice shortcuts – one per line: <b>phrase = link or app</b>. Saying the phrase opens it instantly, on the phone only (no AI).</label><textarea id="sShort" rows="4" placeholder="news = https://news.google.com&#10;music = youtube music">${esc(CFG.shortcuts||"")}</textarea></div>
@@ -1226,7 +1226,7 @@ draw();
 /* ================= boot ================= */
 function applyMode(){ $("mname").textContent=mode().name; document.title=mode().name+" – Agent"; }
 function greet(){applyMode();const h=new Date().getHours();const g=h<12?"Good morning":h<17?"Good afternoon":"Good evening";
-  addMsg("j",`${g}, ${CFG.title}. ${CFG.key?"${CFG.mode==="nova"?"I'm right here. What shall we talk about?":"All systems online. What shall we tackle?"}":"Add your Gemini API key in ⚙️ Settings and I'm ready."}`);}
+  addMsg("j",`${g}, ${CFG.title}. ${CFG.key?(CFG.mode==="nova"?"I'm right here. What shall we talk about?":"All systems online. What shall we tackle?"):"Add your Gemini API key in ⚙️ Settings and I'm ready."}`);}
 HIST.slice(-12).forEach(h=>addMsg(h.r,h.t)); if(HIST.length) document.body.classList.add("chatting"); greet();
 REM.filter(r=>!r.done&&r.when>Date.now()).forEach(schedNative);
 setInterval(tick,20000);setTimeout(tick,3000);
