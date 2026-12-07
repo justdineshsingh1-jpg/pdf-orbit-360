@@ -224,8 +224,9 @@ function openSettings(){
 }
 $("sheet").onclick=e=>{ if(e.target.id==="sheet") $("sheet").classList.remove("show"); };
 $("setB").onclick=openSettings;
-$("mic").onclick=()=>{ try{ head?.audioCtx?.resume(); }catch(e){} if(SPEAKING||BUSY){ interrupt(); return; } if(earsWanted) stopEars(); else startEars(); };
-$("inp").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); const t=$("inp").value; $("inp").value=""; try{ head?.audioCtx?.resume(); }catch(e){} talk(t); } });
+$("inp").addEventListener("input",()=>{ $("mic").textContent=$("inp").value.trim()&&!LISTENING?"➤":"🎙️"; });
+$("mic").onclick=()=>{ try{ head?.audioCtx?.resume(); }catch(e){} const typed=$("inp").value.trim(); if(typed&&!LISTENING){ $("inp").value=""; $("mic").textContent="🎙️"; talk(typed); return; } if(SPEAKING||BUSY){ interrupt(); return; } if(earsWanted) stopEars(); else startEars(); };
+$("inp").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); const t=$("inp").value; $("inp").value=""; $("mic").textContent="🎙️"; try{ head?.audioCtx?.resume(); }catch(e){} talk(t); } });
 $("avatar").addEventListener("click",()=>{ try{ head?.audioCtx?.resume(); }catch(e){} if(SPEAKING) interrupt(); });
 window.addEventListener("online",()=>$("sm").textContent="Face to face");
 window.addEventListener("offline",()=>$("sm").textContent="Offline – phone voice");
