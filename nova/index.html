@@ -1415,13 +1415,17 @@ setTimeout(()=>{ if(CFG.live) liveOn(true); else liveUI(); },1800);
 </script>
 <script type="module">
 import { TalkingHead } from "talkinghead";
+import * as THREE_NS from "three"; window.__THREE=THREE_NS;
 const FACE = window.FACE = { ready:false };
 let head=null, cur="neutral", waitRes=null, cueTimers=[];
 const MAP={romantic:"love",whisper:"love",caring:"neutral",calm:"neutral",serious:"neutral",news:"neutral",friendly:"happy",cheerful:"happy",energetic:"happy",funny:"happy",hopeful:"happy",sad:"sad",angry:"angry",normal:"neutral",auto:"neutral"};
 const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0.24],original:[1,1,1]};
 const FACES={
  avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true},
- brunette:{label:"Riya (cartoon, glasses)",url:"./avatars/brunette.glb",body:"F",hair:true},
+ mpfb:{label:"Maya (ponytail, 37 MB)",url:"./avatars/mpfb.glb",body:"F",baseline:{headRotateX:-0.01,eyeBlinkLeft:0.05,eyeBlinkRight:0.05},
+   modelDynamicBones:[{bone:"Ponytail1",type:"mix2",stiffness:100,damping:4,limits:[null,null,[null,0.02],null],pivot:true},{bone:"Ponytail2",type:"mix2",stiffness:150,damping:4,limits:[null,null,[null,0.01],null]},{bone:"Ponytail3",type:"mix2",stiffness:200,damping:4,limits:[null,null,[null,0.01],null]}],hair:true},
+ brunette:{label:"Riya (brunette)",url:"./avatars/brunette.glb",body:"F",hair:true},
+ priya:{label:"Priya (Indian)",url:"./avatars/avaturn.glb",body:"F",baseline:{mouthSmileLeft:0.18,mouthSmileRight:0.18,cheekSquintLeft:0.08,cheekSquintRight:0.08},style:{skin:[0.66,0.46,0.34],hair:[0.03,0.025,0.025],lash:[0.15,0.1,0.1],outfit:[0.62,0.07,0.22],bindi:true}},
  vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}}
 };
 FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
@@ -1478,13 +1482,30 @@ FACE.stop=()=>{ try{ head?.stopSpeaking(); }catch(e){} cueTimers.forEach(clearTi
 const progress=ev=>{ const b=document.getElementById("faceLoad"); if(b&&ev.lengthComputable) b.textContent="Loading her face… "+Math.round(ev.loaded/ev.total*100)+"%"; };
 async function load(id){
   const f=FACES[id]||FACES.avaturn; const o={url:f.url,body:f.body,avatarMood:"neutral",lipsyncLang:"en"}; if(f.baseline) o.baseline=f.baseline; if(f.retarget) o.retarget=f.retarget; if(f.modelDynamicBones) o.modelDynamicBones=f.modelDynamicBones;
-  await head.showAvatar(o,progress); try{ head.setView("upper",{cameraDistance:-0.35,cameraY:0.06}); }catch(e){} cur="neutral"; if(f.hair) FACE.setHair(cfg().hair||"black");
+  await head.showAvatar(o,progress); cur="neutral"; if(f.hair) FACE.setHair(cfg().hair||"black");
+  if(f.style) styleFace(f.style);
+}
+// original look built on the base face: warm brown skin, black hair, kajal-dark lashes, coloured top, small bindi
+function styleFace(st){ const T=head.armature; let eyes=null, headBone=null;
+  const tint=(m,c)=>{ (Array.isArray(m)?m:[m]).forEach(x=>{ if(x&&x.color){ x.color.setRGB(c[0],c[1],c[2]); x.needsUpdate=true; } }); };
+  T.traverse(o=>{ if(o.isBone&&o.name==="Head") headBone=o; if(!o.isMesh) return; const n=(o.name+" "+(o.material?.name||"")).toLowerCase();
+    if(/^(head|body)/.test(o.material?.name?.toLowerCase()||"")||/head_mesh|body_mesh/.test(n)) tint(o.material,st.skin);
+    else if(/hair/.test(n)) tint(o.material,st.hair);
+    else if(/eyelash/.test(n)) tint(o.material,st.lash);
+    else if(/look|outfit_top/.test(n)) tint(o.material,st.outfit);
+    if(/eye_mesh/.test(n)) eyes=o; });
+  if(st.bindi&&eyes&&headBone){ const THREE=window.__THREE; if(!THREE) return;
+    eyes.geometry.computeBoundingBox(); const bb=eyes.geometry.boundingBox.clone(); eyes.updateMatrixWorld(true); bb.applyMatrix4(eyes.matrixWorld);
+    const c=new THREE.Vector3(); bb.getCenter(c); const w=new THREE.Vector3(c.x, c.y+0.013, bb.max.z+0.012);
+    const dot=new THREE.Mesh(new THREE.CircleGeometry(0.0027,24), new THREE.MeshStandardMaterial({color:0xb0101e,roughness:0.5}));
+    headBone.updateMatrixWorld(true); dot.position.copy(headBone.worldToLocal(w.clone()));
+    const q=new THREE.Quaternion(); headBone.getWorldQuaternion(q); dot.quaternion.copy(q.invert()); dot.name="bindi"; headBone.add(dot); }
 }
 FACE.setFace=async id=>{ if(!head) return false; FACE.ready=false; let b=document.getElementById("faceLoad"); if(!b){ b=document.createElement("div"); b.id="faceLoad"; document.body.appendChild(b); } b.textContent="Loading her face…";
   try{ await load(id); }catch(e){ await load("avaturn"); } FACE.ready=true; document.getElementById("faceLoad")?.remove(); FACE.express("smile"); return true; };
 async function init(){
   const el=document.getElementById("avatar");
-  head=new TalkingHead(el,{ ttsEndpoint:null, lipsyncModules:["en","hi","as"], lipsyncLang:"en", cameraView:"upper", cameraDistance:-0.35, cameraY:0.06,
+  head=new TalkingHead(el,{ ttsEndpoint:null, lipsyncModules:["en","hi","as"], lipsyncLang:"en", cameraView:"head", cameraDistance:0.1, cameraY:0,
     cameraRotateEnable:false, cameraZoomEnable:false, cameraPanEnable:false, avatarMood:"neutral", modelFPS:30, mixerGainSpeech:2.5,
     avatarIdleEyeContact:0.85, avatarIdleHeadMove:0.35, avatarSpeakingEyeContact:1, avatarSpeakingHeadMove:0.45 });
   FACE.head=head; await load(cfg().face||"avaturn");
@@ -1496,7 +1517,6 @@ async function init(){
   setTimeout(()=>FACE.express("smile"),600);
 }
 init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textContent="Face couldn't load ("+e.message+") – voice still works"; });
-
 </script>
 </body>
 </html>
