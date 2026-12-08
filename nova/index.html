@@ -1288,6 +1288,8 @@ async function liveOn(silent){
     for(let i=0;i<f.length;i++){ const v=Math.max(-1,Math.min(1,f[i])); out[i]=v<0?v*0x8000:v*0x7fff; }
     try{ LIVE.ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(out.buffer),mimeType:"audio/pcm;rate="+rate}}})); }catch(e){} };
   const mute=LIVE.ctx.createGain(); mute.gain.value=0; src.connect(LIVE.proc); LIVE.proc.connect(mute); mute.connect(LIVE.ctx.destination);
+  try{ LIVE.pctx=LIVE.pctx||new AudioContext({sampleRate:24000}); LIVE.pctx.resume(); }catch(e){}
+  try{ b?.liveKeep?.(true); }catch(e){}   // lets the mic keep working in other apps
   LIVE.tries=0; liveConnect(0); if(!silent) toast("Live on – just talk. Tap 🔴 to turn the mic off.");
   try{ b?.keepScreenOn?.(true); }catch(e){}
   return true;
@@ -1297,7 +1299,7 @@ function liveOff(){
   try{ LIVE.ws?.close(1000); }catch(e){} LIVE.ws=null;
   try{ LIVE.proc?.disconnect(); }catch(e){} try{ LIVE.stream?.getTracks().forEach(t=>t.stop()); }catch(e){} try{ LIVE.ctx?.close(); }catch(e){}
   LIVE.proc=LIVE.stream=LIVE.ctx=null; liveStopAudio(); setState("idle"); liveUI(); toast("Mic off");
-  try{ bridge()?.keepScreenOn?.(false); }catch(e){}
+  try{ bridge()?.keepScreenOn?.(false); bridge()?.liveKeep?.(false); }catch(e){}
 }
 function liveToggle(){ unlockAudio(); return LIVE.on?liveOff():liveOn(); }
 
@@ -1354,7 +1356,7 @@ const VIS=["aa","E","O","I","aa","U","O","E"];
 async function livePlay(ab,rate){
   LIVE.lastAudio=Date.now(); SPEAKING=true; setState("speak");
   const pcm=new Int16Array(ab); const head=window.FACE?.ready&&window.FACE.head;
-  if(head&&head.streamStart){
+  if(head&&head.streamStart&&!document.hidden){
     try{
       if(!LIVE_FACE||!head.isStreaming){ await head.streamStart({sampleRate:rate,lipsyncType:"visemes",lipsyncLang:"en",waitForAudioChunks:true},null,()=>{ liveSpokeEnd(); }); LIVE_FACE=true; }
       if(!head.isSpeaking) LIVE_VT=0;
@@ -1366,7 +1368,7 @@ async function livePlay(ab,rate){
       return;
     }catch(e){ LIVE_FACE=false; }
   }
-  if(!LIVE.pctx){ LIVE.pctx=new AudioContext({sampleRate:rate}); LIVE.pT=0; }
+  if(!LIVE.pctx||LIVE.pctx.state==="closed"){ LIVE.pctx=new AudioContext({sampleRate:rate}); LIVE.pT=0; }
   const ctx=LIVE.pctx; try{ await ctx.resume(); }catch(e){}
   const buf=ctx.createBuffer(1,pcm.length,rate); const ch=buf.getChannelData(0); for(let i=0;i<pcm.length;i++) ch[i]=pcm[i]/32768;
   const s=ctx.createBufferSource(); s.buffer=buf; s.connect(ctx.destination); const t=Math.max(ctx.currentTime+0.03,LIVE.pT); s.start(t); LIVE.pT=t+buf.duration;
@@ -1406,7 +1408,7 @@ async function liveSend(text,atts){
 }
 window.addEventListener("online",()=>{ if(LIVE.on&&!LIVE.ready){ clearTimeout(LIVE.retry); LIVE.tries=0; liveConnect(0); } });
 
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&LIVE.on&&(!LIVE.ws||LIVE.ws.readyState>1)){ clearTimeout(LIVE.retry); LIVE.tries=0; liveConnect(0); } });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&LIVE.on&&LIVE_FACE){ try{ window.FACE?.head?.streamInterrupt(); }catch(e){} LIVE_FACE=false; } try{ LIVE.ctx?.resume(); LIVE.pctx?.resume(); }catch(e){} if(!document.hidden&&LIVE.on&&(!LIVE.ws||LIVE.ws.readyState>1)){ clearTimeout(LIVE.retry); LIVE.tries=0; liveConnect(0); } });
 if(!LS.get("v15_live",0)){ CFG.live=true; CFG.heyJarvis=false; LS.set("v15_live",1); save(); try{ bridge()?.heyJarvisStop?.(); }catch(e){} }
 setTimeout(()=>{ if(CFG.live) liveOn(true); else liveUI(); },1800);
 
