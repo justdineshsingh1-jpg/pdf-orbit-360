@@ -70,6 +70,7 @@ body.exp #expBar{display:flex}
 header{background:linear-gradient(rgba(11,15,23,.75),transparent)}
 footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
 #faceLoad{position:fixed;top:45%;left:0;right:0;text-align:center;color:#8a97ab;font-size:14px;z-index:0}
+#livePill{white-space:nowrap;border:1px solid #555;background:#222;color:#aaa;border-radius:16px;padding:6px 10px;font-weight:700;font-size:12px;margin-right:4px}#livePill.on{background:#b3122e;color:#fff;border-color:#ff4d6d;box-shadow:0 0 10px #ff4d6d88}#mic.live{background:#b3122e!important;animation:lp 1.6s infinite}@keyframes lp{0%{box-shadow:0 0 0 0 #ff4d6d99}70%{box-shadow:0 0 0 14px #ff4d6d00}100%{box-shadow:0 0 0 0 #ff4d6d00}}
 </style>
 <script type="importmap">
 { "imports": { "three": "./lib/three/core/three.module.js", "three/addons/": "./lib/three/addons/", "talkinghead": "./lib/th/talkinghead.mjs" } }
@@ -81,6 +82,7 @@ footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
   <header>
     <div><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div></div>
     <span class="sp"></span>
+    <button id="livePill" title="Live voice on/off" onclick="liveToggle()">○ OFF</button>
     <button class="ib" title="Reminders & tasks" onclick="openSheet('plan')">⏰</button>
     <button class="ib" title="Expressions" onclick="document.body.classList.toggle('exp')">😊</button>
     <button class="ib" title="Show or hide chat" onclick="document.body.classList.toggle('facefull');LS.set('showchat',!document.body.classList.contains('facefull'))">💬</button>
@@ -762,13 +764,13 @@ function micKick(){ try{ const b=bridge(); if(b?.micKick&&!BUSY&&!SPEAKING) b.mi
 setInterval(()=>{ if(document.hidden) return; autoHJ(); if(!BUSY&&!SPEAKING) micKick(); },8000);
 if(!LS.get("v14_mic",0)){ if(window.AndroidBridge){ CFG.ears="phone"; CFG.heyJarvis=true; } LS.set("v14_mic",1); try{localStorage.setItem("nv_cfg",JSON.stringify(CFG));}catch(e){} }
 setTimeout(()=>{ try{ const b=bridge(); if(b?.isIgnoringBattery&&!b.isIgnoringBattery()&&!LS.get("batt_asked",0)){ LS.set("batt_asked",1); toast("Allow Nova to run in background so it hears you with the screen off"); setTimeout(()=>b.askIgnoreBattery(),1800); } }catch(e){} },4000);
-const autoHJ=()=>{ try{ if(CFG.heyJarvis!==false&&bridge()?.heyJarvisRunning&&!bridge().heyJarvisRunning()) setHeyJarvis(true,true); }catch(e){} };
+const autoHJ=()=>{ try{ if(!CFG.live&&CFG.heyJarvis===true&&bridge()?.heyJarvisRunning&&!bridge().heyJarvisRunning()) setHeyJarvis(true,true); }catch(e){} };
 setTimeout(autoHJ,1500); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(autoHJ,800); });
 $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;$("chips").appendChild(b);});
 
-$("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
-$("inp").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(120,e.target.scrollHeight)+"px";$("mic").textContent=(e.target.value.trim()||PENDING.length)?"➤":"🎙";});
-$("mic").onclick=()=>{ if($("inp").value.trim()||PENDING.length) return send(); if(LISTENING) return stopListen(); if(SPEAKING&&!BUSY){stopSpeak();} if(BUSY){stopAll();toast("Stopped");return;} unlockAudio(); CONVO=true; MISSES=0; listen(); };
+$("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("mic").click();}});
+$("inp").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(120,e.target.scrollHeight)+"px";$("mic").textContent=(e.target.value.trim()||PENDING.length)?"➤":(typeof LIVE!=="undefined"&&LIVE.on?"🔴":"🎙");});
+$("mic").onclick=()=>{ if(($("inp").value.trim()||PENDING.length)&&typeof LIVE!=="undefined"&&LIVE.on&&LIVE.ready){ const t=$("inp").value.trim(), a=PENDING.slice(); $("inp").value=""; $("inp").style.height="auto"; PENDING=[]; renderPrev(); liveSend(t,a); liveUI(); return; } if($("inp").value.trim()||PENDING.length) return send(); if(typeof liveToggle==="function") return liveToggle(); if(LISTENING) return stopListen(); if(SPEAKING&&!BUSY){stopSpeak();} if(BUSY){stopAll();toast("Stopped");return;} unlockAudio(); CONVO=true; MISSES=0; listen(); };
 function send(){CONVO=false;const t=$("inp").value.trim()||(PENDING.length?"Look at the attached file(s): summarise what they contain and anything I should act on.":"");if(!t)return;$("inp").value="";$("inp").style.height="auto";$("mic").textContent="🎙";unlockAudio();run(t);}
 function toggleAttach(){const m=$("attMenu");m.style.display=m.style.display==="flex"?"none":"flex";}
 const loadScript=src=>new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`))return res();const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Couldn't load reader"));document.head.appendChild(s);});
@@ -794,7 +796,7 @@ async function fileToAtt(f){
 function attParts(a){return a.text!=null?[{text:"[Attached file: "+a.name+"]\n"+a.text}]:[{text:"[Attached file: "+a.name+"]"},{inline_data:{mime_type:a.mime,data:a.b64}}];}
 async function addFiles(list){for(const f of list){try{PENDING.push(await fileToAtt(f));}catch(e){toast(e.message);}}renderPrev();}
 function renderPrev(){const p=$("prev");p.innerHTML=PENDING.map((a,i)=>`<div class="att">${a.thumb?`<img src="${a.thumb}">`:"📄"}<span>${esc(a.name)}</span><b onclick="PENDING.splice(${i},1);renderPrev()">✕</b></div>`).join("");
-  p.style.display=PENDING.length?"flex":"none";$("mic").textContent=(PENDING.length||$("inp").value.trim())?"➤":"🎙";}
+  p.style.display=PENDING.length?"flex":"none";$("mic").textContent=(PENDING.length||$("inp").value.trim())?"➤":(typeof LIVE!=="undefined"&&LIVE.on?"🔴":"🎙");}
 $("file").onchange=e=>{addFiles([...e.target.files]);e.target.value="";};
 $("cam").onchange=e=>{addFiles([...e.target.files]);e.target.value="";};
 function clearImage(){PENDING=[];renderPrev();}
@@ -1143,7 +1145,8 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Speech language</label><select id="sLang">${["en-IN","en-GB","en-US","hi-IN","as-IN","bn-IN","ne-NP","ur-IN","or-IN","pa-IN","gu-IN","mr-IN","ta-IN","te-IN","kn-IN","ml-IN"].map(l=>`<option ${l===CFG.lang?"selected":""}>${l}</option>`).join("")}</select></div>
     <div class="fld"><label>Voice</label><select id="sVoice"><option value="">Auto (British male if available)</option>${voices().map(v=>`<option ${v.name===CFG.voice?"selected":""} value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join("")}</select></div>
     <div class="fld"><label>Speed <span id="rv">${CFG.rate}</span>× · Pitch <span id="pv">${CFG.pitch}</span></label><input id="sRate" type="range" min=".6" max="1.6" step=".05" value="${CFG.rate}"><input id="sPitch" type="range" min=".5" max="1.5" step=".05" value="${CFG.pitch}"></div>
-    <div class="fld"><label><input type="checkbox" id="sSpeak" ${CFG.speak?"checked":""}> Speak replies</label><label><input type="checkbox" id="sHands" ${CFG.handsfree?"checked":""}> Conversation mode – after replying, listen again automatically (say “stop” or stay silent to end)</label></div>
+    <div class="fld"><label>Live voice (real-time mode) <select id="sLiveV">${["Kore","Aoede","Leda","Zephyr","Despina","Sulafat","Puck","Charon","Fenrir","Orus"].map(v=>`<option ${ (CFG.liveVoice||"Kore")===v?"selected":""}>${v}</option>`).join("")}</select></label></div>
+<div class="fld"><label><input type="checkbox" id="sSpeak" ${CFG.speak?"checked":""}> Speak replies</label><label><input type="checkbox" id="sHands" ${CFG.handsfree?"checked":""}> Conversation mode – after replying, listen again automatically (say “stop” or stay silent to end)</label></div>
     <div class="fld"><label><input type="checkbox" id="sAuto" ${CFG.autoSend?"checked":""}> Auto-send messages after a 5-second cancel countdown</label>
       ${bridge()?.openAutoSendSettings&&!/^nova/.test(bridge().platform?.()||"")?`<button class="btn" onclick="AndroidBridge.openAutoSendSettings()">${bridge().isAutoSendInstalled&&!bridge().isAutoSendInstalled()?"Get WhatsApp auto-send add-on":bridge().isAutoSendEnabled()?"✅ WhatsApp auto-send ON":"Enable WhatsApp auto-send"}</button>`:`<small>WhatsApp/SMS/call auto-send works in the Nova Android app.</small>`}</div>
     <div class="fld"><label>Email sending (your Gmail, via Google Apps Script) <a href="#" onclick="showMailSetup();return false" style="color:var(--a)">setup steps</a></label>
@@ -1224,7 +1227,7 @@ function showMailSetup(){const i=$("shIn");i.innerHTML=`<h3>EMAIL SENDING SETUP 
 function closeSheet(){$("sh").style.display="none";}
 $("sh").onclick=e=>{if(e.target.id==="sh")closeSheet();};
 function saveSet(){CFG.key=$("sKey").value.trim();CFG.name=$("sName").value.trim();CFG.title=$("sTitle").value.trim()||"Sir";CFG.city=$("sCity").value.trim();CFG.lang=$("sLang").value;CFG.voice=$("sVoice").value;
-  readAzForm();CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";CFG.elVoices={...(CFG.elVoices||{})};["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value)CFG.elVoices[k]=e.value;});CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
+  CFG.liveVoice=$("sLiveV")?.value||CFG.liveVoice||"Kore";readAzForm();CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";CFG.elVoices={...(CFG.elVoices||{})};["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value)CFG.elVoices[k]=e.value;});CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.speak=$("sSpeak").checked;CFG.handsfree=$("sHands").checked;CFG.autoSend=$("sAuto").checked;CFG.mailRelay=$("sRelay").value.trim();CFG.mailToken=$("sRelayTok").value.trim();CFG.briefing=$("sBrief").value;CFG.shortcuts=$("sShort").value;CFG.models=$("sModels").value||DEF.models;CFG.engine=$("sEngine").value;CFG.tts=$("sTts").value;CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;CFG.replyLang=$("sRL").value;if(CFG.replyLang!=="auto")CFG.lang=LANGS[CFG.replyLang][1];applyMode();CFG.ears=$("sEars").value;TTS_BAD=false;CFG.localModel=$("sLocal").value;save();closeSheet();toast("Saved");
   if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}
 function testVoice(){unlockAudio();readAzForm();CFG.tts=$("sTts").value;CFG.elKey=($("sElKey")?.value||"").trim();CFG.elGender=$("sElG")?.value||"male";["en_m","en_f","hi_m","hi_f"].forEach(k=>{const e=$("el_"+k);if(e&&e.value){CFG.elVoices=CFG.elVoices||{};CFG.elVoices[k]=e.value;}});CFG.voiceOverride=$("sTtsV").value;CFG.mode=$("sMode").value;TTS_BAD=false;CFG.rate=+$("sRate").value;CFG.pitch=+$("sPitch").value;CFG.voice=$("sVoice").value;speak({bho:"प्रणाम! हम रउआ सेवा में हाजिर बानी।",hi:"नमस्ते! मैं आपकी सेवा में हाज़िर हूँ।",as:"নমস্কাৰ! মই আপোনাৰ সেৱাত উপস্থিত।"}[$("sRL").value]||("At your service, "+($("sTitle").value||"Sir")+". "+mode().name+" online."));}
 function addMem(){const t=$("nm").value.trim();if(t){H.remember({fact:t,category:"other"});openSheet("mem");}}
@@ -1254,6 +1257,159 @@ REM.filter(r=>!r.done&&r.when>Date.now()).forEach(schedNative);
 setInterval(tick,20000);setTimeout(tick,3000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
 if("serviceWorker" in navigator&&location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+<script>
+"use strict";
+/* ================= Nova Live: Gemini Live real-time voice (one switch: ON = always listening, OFF = mic off) ================= */
+const LIVE={on:false,ws:null,ctx:null,stream:null,proc:null,handle:LS.get("live_handle",""),model:"",tries:0,
+  uBub:null,nBub:null,uTxt:"",nTxt:"",spk:false,tSent:0,retry:null,ready:false,pctx:null,pT:0,srcs:[],lastAudio:0};
+const LIVE_MODELS=()=>[CFG.liveModel||"gemini-4-live","gemini-3.8-live","gemini-live-2.5-flash-native-audio"].filter((v,i,a)=>v&&a.indexOf(v)===i);
+const b64=buf=>{ let s=""; const u=new Uint8Array(buf); for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
+const unb64=s=>{ const bin=atob(s); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; };
+
+function liveUI(){ const m=$("mic"); if(!m) return; m.classList.toggle("live",LIVE.on); if(!($("inp").value.trim()||PENDING.length)) m.textContent=LIVE.on?"🔴":"🎙";
+  const p=$("livePill"); if(p){ p.textContent=LIVE.on?(LIVE.ready?"● LIVE":"● connecting…"):"○ OFF"; p.classList.toggle("on",LIVE.on); } }
+function liveSys(){ return SYS()+`\n\nLIVE VOICE MODE: you are talking face to face in real time. Reply in short, natural spoken sentences (1-3 sentences unless asked for detail). No markdown, no lists, no URLs read aloud. Reply in the language the user speaks (Hindi, English, Bhojpuri, Assamese or a mix). If the user shares images or PDF pages, look at them carefully and answer about them. Use tools when needed; say a few words while a tool runs.`; }
+
+async function liveOn(silent){
+  if(LIVE.on) return true;
+  if(!CFG.key){ toast("Add your Gemini key in ⚙️ Settings first"); openSheet?.("set"); return false; }
+  const b=bridge(); try{ if(b?.hasMicPermission&&!b.hasMicPermission()){ b.requestMicPermission?.(); toast("Allow the microphone, then tap 🎙 again"); return false; } }catch(e){}
+  try{ if(b?.heyJarvisRunning&&b.heyJarvisRunning()) b.heyJarvisStop(); }catch(e){}   // one mic owner only
+  stopAll?.(); LIVE.on=true; CFG.live=true; save(); liveUI();
+  try{ LIVE.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}); }
+  catch(e){ LIVE.on=false; CFG.live=false; save(); liveUI(); toast("Microphone blocked – allow it for Nova"); return false; }
+  try{ LIVE.ctx=new AudioContext({sampleRate:16000}); }catch(e){ LIVE.ctx=new AudioContext(); }
+  try{ await LIVE.ctx.resume(); }catch(e){}
+  const src=LIVE.ctx.createMediaStreamSource(LIVE.stream); const rate=LIVE.ctx.sampleRate;
+  LIVE.proc=LIVE.ctx.createScriptProcessor(1024,1,1);
+  LIVE.proc.onaudioprocess=ev=>{ if(!LIVE.ready||LIVE.ws?.readyState!==1) return;
+    const f=ev.inputBuffer.getChannelData(0); const out=new Int16Array(f.length);
+    for(let i=0;i<f.length;i++){ const v=Math.max(-1,Math.min(1,f[i])); out[i]=v<0?v*0x8000:v*0x7fff; }
+    try{ LIVE.ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(out.buffer),mimeType:"audio/pcm;rate="+rate}}})); }catch(e){} };
+  const mute=LIVE.ctx.createGain(); mute.gain.value=0; src.connect(LIVE.proc); LIVE.proc.connect(mute); mute.connect(LIVE.ctx.destination);
+  LIVE.tries=0; liveConnect(0); if(!silent) toast("Live on – just talk. Tap 🔴 to turn the mic off.");
+  try{ b?.keepScreenOn?.(true); }catch(e){}
+  return true;
+}
+function liveOff(){
+  LIVE.on=false; LIVE.ready=false; CFG.live=false; save(); clearTimeout(LIVE.retry);
+  try{ LIVE.ws?.close(1000); }catch(e){} LIVE.ws=null;
+  try{ LIVE.proc?.disconnect(); }catch(e){} try{ LIVE.stream?.getTracks().forEach(t=>t.stop()); }catch(e){} try{ LIVE.ctx?.close(); }catch(e){}
+  LIVE.proc=LIVE.stream=LIVE.ctx=null; liveStopAudio(); setState("idle"); liveUI(); toast("Mic off");
+  try{ bridge()?.keepScreenOn?.(false); }catch(e){}
+}
+function liveToggle(){ unlockAudio(); return LIVE.on?liveOff():liveOn(); }
+
+function liveConnect(mi){
+  if(!LIVE.on) return; const models=LIVE_MODELS(); const model=models[Math.min(mi,models.length-1)]; LIVE.model=model; LIVE.ready=false; liveUI();
+  const ws=new WebSocket("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+encodeURIComponent(CFG.key));
+  LIVE.ws=ws; let gotSetup=false;
+  ws.onopen=()=>{ const setup={model:"models/"+model,
+      generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:CFG.liveVoice||"Kore"}}}},
+      systemInstruction:{parts:[{text:liveSys()}]},
+      tools:[{functionDeclarations:TOOLS}],
+      inputAudioTranscription:{}, outputAudioTranscription:{},
+      contextWindowCompression:{slidingWindow:{}},
+      sessionResumption:LIVE.handle&&LIVE.handleModel===model?{handle:LIVE.handle}:{} };
+    ws.send(JSON.stringify({setup})); };
+  ws.onmessage=async ev=>{ let m; try{ m=JSON.parse(typeof ev.data==="string"?ev.data:await ev.data.text()); }catch(e){ return; }
+    if(m.setupComplete){ gotSetup=true; LIVE.ready=true; LIVE.tries=0; CFG.liveModel=model; save(); liveUI(); setState("listen"); $("sub").textContent="Live · "+model; return; }
+    if(m.sessionResumptionUpdate?.resumable&&m.sessionResumptionUpdate.newHandle){ LIVE.handle=m.sessionResumptionUpdate.newHandle; LIVE.handleModel=model; LS.set("live_handle",LIVE.handle); }
+    if(m.goAway){ setTimeout(()=>{ if(LIVE.ws===ws){ try{ws.close(1000);}catch(e){} } },300); }
+    if(m.toolCall) liveTools(m.toolCall.functionCalls||[]);
+    const sc=m.serverContent; if(!sc) return;
+    if(sc.interrupted){ liveStopAudio(); }
+    if(sc.inputTranscription?.text){ LIVE.uTxt+=sc.inputTranscription.text; if(!LIVE.uBub) LIVE.uBub=addMsg("u",""); LIVE.uBub.textContent=LIVE.uTxt.trim(); scroll(); }
+    if(sc.outputTranscription?.text){ if(LIVE.uTxt){ liveCommitUser(); } LIVE.nTxt+=sc.outputTranscription.text; if(!LIVE.nBub) LIVE.nBub=addMsg("j",""); LIVE.nBub.innerHTML=md(LIVE.nTxt.trim()); scroll(); }
+    for(const p of sc.modelTurn?.parts||[]){ const d=p.inlineData; if(d?.data&&/audio/.test(d.mimeType||"")){ const r=+((d.mimeType.match(/rate=(\d+)/)||[])[1]||24000); livePlay(unb64(d.data),r); } }
+    if(sc.turnComplete||sc.generationComplete){ liveCommitUser(); if(LIVE.nTxt.trim()){ HIST.push({r:"j",t:LIVE.nTxt.trim()}); try{ window.FACE?.mood(curMood(LIVE.nTxt)); }catch(e){} save(); } LIVE.nTxt=""; LIVE.nBub=null; }
+  };
+  ws.onclose=ev=>{ if(LIVE.ws!==ws) return; LIVE.ready=false; liveUI(); if(!LIVE.on) return;
+    const why=String(ev.reason||""); 
+    if(!gotSetup){ // bad model / key / handle
+      if(/handle|resum/i.test(why)){ LIVE.handle=""; LS.set("live_handle",""); }
+      else if(/model|not found|not supported|1008|invalid/i.test(why+ev.code)&&mi<LIVE_MODELS().length-1){ return liveConnect(mi+1); }
+      if(/API key|PERMISSION|key not valid/i.test(why)){ toast("Gemini key was refused – check it in ⚙️ Settings"); return liveOff(); }
+      if(/quota|RESOURCE_EXHAUSTED|rate/i.test(why)){ toast("Gemini Live free limit reached – try again later"); return liveOff(); }
+    }
+    LIVE.tries++; const d=Math.min(500*LIVE.tries,8000); if(LIVE.tries>8){ toast("Live disconnected: "+(why||ev.code)); return liveOff(); }
+    LIVE.retry=setTimeout(()=>liveConnect(gotSetup?mi:mi),d); };
+  ws.onerror=()=>{};
+}
+function liveCommitUser(){ const t=LIVE.uTxt.trim(); if(t){ HIST.push({r:"u",t}); logStat?.("live"); } LIVE.uTxt=""; LIVE.uBub=null; }
+async function liveTools(calls){
+  const responses=[]; setState("think");
+  for(const c of calls){ let out; curSteps=curSteps||null;
+    try{ out=H[c.name]?await H[c.name](c.args||{}):{error:"unknown tool"}; }catch(e){ out={error:String(e.message||e)}; }
+    let s=JSON.stringify(out??{}); if(s.length>12000) out={result:s.slice(0,12000)+"…"};
+    responses.push({id:c.id,name:c.name,response:{result:out}}); }
+  try{ LIVE.ws?.send(JSON.stringify({toolResponse:{functionResponses:responses}})); }catch(e){}
+  setState("listen");
+}
+
+/* ---- speaker: stream into her face (mouth moves with the voice), or a plain audio queue if the face is not ready ---- */
+let LIVE_FACE=false, LIVE_VT=0;
+const VIS=["aa","E","O","I","aa","U","O","E"];
+async function livePlay(ab,rate){
+  LIVE.lastAudio=Date.now(); SPEAKING=true; setState("speak");
+  const pcm=new Int16Array(ab); const head=window.FACE?.ready&&window.FACE.head;
+  if(head&&head.streamStart){
+    try{
+      if(!LIVE_FACE||!head.isStreaming){ await head.streamStart({sampleRate:rate,lipsyncType:"visemes",lipsyncLang:"en",waitForAudioChunks:true},null,()=>{ liveSpokeEnd(); }); LIVE_FACE=true; }
+      if(!head.isSpeaking) LIVE_VT=0;
+      const win=Math.round(rate*0.07), vis=[],vt=[],vd=[];
+      for(let i=0,k=0;i+win<=pcm.length;i+=win,k++){ let s=0; for(let j=i;j<i+win;j+=2){ const v=pcm[j]/32768; s+=v*v; } const rms=Math.sqrt(s/(win/2));
+        if(rms>0.02){ vis.push(VIS[(k+(rms>0.12?0:3))%VIS.length]); vt.push(LIVE_VT+i/rate*1000); vd.push(70); } }
+      head.streamAudio({audio:pcm,visemes:vis,vtimes:vt,vdurations:vd});
+      LIVE_VT+=pcm.length/rate*1000; clearTimeout(LIVE.endT); LIVE.endT=setTimeout(()=>{ try{ head.streamNotifyEnd(); }catch(e){} },600);
+      return;
+    }catch(e){ LIVE_FACE=false; }
+  }
+  if(!LIVE.pctx){ LIVE.pctx=new AudioContext({sampleRate:rate}); LIVE.pT=0; }
+  const ctx=LIVE.pctx; try{ await ctx.resume(); }catch(e){}
+  const buf=ctx.createBuffer(1,pcm.length,rate); const ch=buf.getChannelData(0); for(let i=0;i<pcm.length;i++) ch[i]=pcm[i]/32768;
+  const s=ctx.createBufferSource(); s.buffer=buf; s.connect(ctx.destination); const t=Math.max(ctx.currentTime+0.03,LIVE.pT); s.start(t); LIVE.pT=t+buf.duration;
+  LIVE.srcs.push(s); s.onended=()=>{ LIVE.srcs=LIVE.srcs.filter(x=>x!==s); if(!LIVE.srcs.length) liveSpokeEnd(); };
+}
+function liveSpokeEnd(){ SPEAKING=false; if(LIVE.on) setState(LIVE.ready?"listen":"idle"); }
+function liveStopAudio(){ const head=window.FACE?.head; try{ if(LIVE_FACE) head?.streamInterrupt(); }catch(e){} clearTimeout(LIVE.endT);
+  LIVE.srcs.forEach(s=>{ try{s.stop();}catch(e){} }); LIVE.srcs=[]; LIVE.pT=0; LIVE_VT=0; liveSpokeEnd(); }
+
+/* ---- photos and PDFs: shown to her as pictures (PDF pages rendered), then she answers about them ---- */
+async function pdfPages(a,max=8){
+  await loadScript("lib/pdf/pdf.min.js");
+  pdfjsLib.GlobalWorkerOptions.workerSrc=new URL("lib/pdf/pdf.worker.min.js",location.href).href;
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(unb64(a.b64))}).promise; const out=[];
+  for(let p=1;p<=Math.min(doc.numPages,max);p++){ const pg=await doc.getPage(p); const v0=pg.getViewport({scale:1}); const sc=Math.min(2,1400/Math.max(v0.width,v0.height)); const v=pg.getViewport({scale:sc});
+    const c=document.createElement("canvas"); c.width=v.width; c.height=v.height; const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height);
+    await pg.render({canvasContext:x,viewport:v}).promise; out.push(c.toDataURL("image/jpeg",0.82).split(",")[1]); }
+  return {pages:out,total:doc.numPages};
+}
+async function jpegOf(a){ if(a.mime==="image/jpeg") return a.b64; const img=new Image(); img.src="data:"+a.mime+";base64,"+a.b64; await img.decode();
+  const sc=Math.min(1,1400/Math.max(img.width,img.height)); const c=document.createElement("canvas"); c.width=img.width*sc; c.height=img.height*sc; c.getContext("2d").drawImage(img,0,0,c.width,c.height); return c.toDataURL("image/jpeg",0.85).split(",")[1]; }
+async function liveSend(text,atts){
+  if(!LIVE.ready||LIVE.ws?.readyState!==1){ toast("Live is connecting…"); return false; }
+  const ws=LIVE.ws, frames=[], notes=[];
+  for(const a of atts||[]){
+    try{
+      if(a.mime&&a.mime.startsWith("image/")){ frames.push(await jpegOf(a)); notes.push("photo "+a.name); }
+      else if(a.mime==="application/pdf"){ step?.("📄 Reading "+a.name); const r=await pdfPages(a); frames.push(...r.pages); notes.push(`PDF "${a.name}" (${r.pages.length} of ${r.total} pages shown, one picture per page)`); }
+      else if(a.text!=null){ ws.send(JSON.stringify({realtimeInput:{text:"[Shared file "+a.name+"]\n"+String(a.text).slice(0,20000)}})); notes.push("file "+a.name); }
+    }catch(e){ toast("Could not read "+a.name); }
+  }
+  if(atts?.length) addMsg("u",text||"",atts); else if(text) addMsg("u",text);
+  for(const f of frames){ ws.send(JSON.stringify({realtimeInput:{video:{data:f,mimeType:"image/jpeg"}}})); await new Promise(r=>setTimeout(r,1000)); }
+  const say=(notes.length?"I just showed you: "+notes.join(", ")+". ":"")+(text||(notes.length?"Tell me what this is about and anything I should know or do.":""));
+  if(say){ ws.send(JSON.stringify({realtimeInput:{text:say}})); HIST.push({r:"u",t:say}); }
+  return true;
+}
+window.addEventListener("online",()=>{ if(LIVE.on&&!LIVE.ready){ clearTimeout(LIVE.retry); LIVE.tries=0; liveConnect(0); } });
+
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&LIVE.on&&(!LIVE.ws||LIVE.ws.readyState>1)){ clearTimeout(LIVE.retry); LIVE.tries=0; liveConnect(0); } });
+if(!LS.get("v15_live",0)){ CFG.live=true; CFG.heyJarvis=false; LS.set("v15_live",1); save(); try{ bridge()?.heyJarvisStop?.(); }catch(e){} }
+setTimeout(()=>{ if(CFG.live) liveOn(true); else liveUI(); },1800);
+
 </script>
 <script type="module">
 import { TalkingHead } from "talkinghead";
