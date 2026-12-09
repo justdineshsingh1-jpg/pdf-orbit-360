@@ -77,13 +77,14 @@ footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
 </script>
 </head>
 <body>
-<div id="avatar"></div><div id="faceLoad">Loading her face…</div>
+<div id="avatar"></div><div id="faceLoad">Loading face…</div>
 <div id="app">
   <header>
     <div><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div></div>
     <span class="sp"></span>
     <button id="livePill" title="Live voice on/off" onclick="liveToggle()">○ OFF</button>
     <button class="ib" title="Reminders & tasks" onclick="openSheet('plan')">⏰</button>
+    <button class="ib" title="Change face" onclick="nextFace()">🎭</button>
     <button class="ib" title="Expressions" onclick="document.body.classList.toggle('exp')">😊</button>
     <button class="ib" title="Show or hide chat" onclick="document.body.classList.toggle('facefull');LS.set('showchat',!document.body.classList.contains('facefull'))">💬</button>
     <button class="ib" title="Memory" onclick="openSheet('mem')">🧠</button>
@@ -141,6 +142,8 @@ const save=()=>{LS.set("cfg",CFG);LS.set("mem",MEM);LS.set("rem",REM);LS.set("ta
 const uid=()=>Math.random().toString(36).slice(2,9);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const bridge=()=>window.AndroidBridge||null;
+async function nextFace(){ const F=window.FACE; if(!F?.FACES||!F.ready){ toast("Face is still loading…"); return; } const ids=Object.keys(F.FACES); let i=ids.indexOf(CFG.face); if(i<0) i=0;
+  for(let k=1;k<=ids.length;k++){ const id=ids[(i+k)%ids.length]; toast("Loading "+F.FACES[id]+"…"); if(await F.setFace(id)){ CFG.face=id; save(); toast(F.FACES[id]); const s=document.getElementById("sFace"); if(s) s.value=id; return; } } }
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display="none",2600);}
 const nowStr=()=>new Date().toLocaleString("en-IN",{weekday:"long",year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -409,6 +412,7 @@ function normCmd(t){ return String(t).toLowerCase().replace(/[.,!?'"।]/g," ").
 function matchShortcut(text){ const n=normCmd(text); if(!n) return null; for(const [p,u] of parseShortcuts()) if(n===p||n.startsWith(p+" ")||n.endsWith(" "+p)) return u; return null; }
 async function run(text,{silent=false}={}){
   if(BUSY){ABORT?.abort();await sleep(200);}
+  if(SPEAKING){ hushAll(); SPEAKING=false; }
   const img=(!silent&&PENDING.length)?PENDING.slice():null; if(img) clearImage();
   if(!silent) addMsg("u",text,img);
   document.body.classList.add("chatting");
@@ -802,7 +806,7 @@ $("cam").onchange=e=>{addFiles([...e.target.files]);e.target.value="";};
 function clearImage(){PENDING=[];renderPrev();}
 
 /* ================= voice ================= */
-let LISTENING=false,SPEAKING=false,REC=null;
+let LISTENING=false,SPEAKING=false,REC=null,SPK=0;
 function setState(s){STATE=s;$("state").textContent={idle:"Standing by",listen:"Listening…",think:"Thinking…",speak:"Speaking"}[s]||s;$("mic").classList.toggle("on",s==="listen");}
 let EARS=null, CONVO=false, MISSES=0;
 async function listenGemini(){
@@ -1020,14 +1024,15 @@ function splitSpeech(t){ let parts=t.match(/[^.!?।\n]+[.!?।]*\s*/g)||[t]; if
   const out=[]; let cur=""; for(const p of parts){ if((cur+p).length>220&&cur){out.push(cur.trim());cur="";} cur+=p; if(!out.length&&cur.length>=18){out.push(cur.trim());cur="";} } if(cur.trim())out.push(cur.trim()); return out.length?out:[t]; }
 /* plays the first sentence as soon as it is ready while the rest is fetched in parallel */
 async function playChunks(txt,fetcher,firstWait,done){
+  const gen=SPK, live=()=>SPEAKING&&gen===SPK;
   const parts=splitSpeech(txt), jobs=parts.map((p,i)=>i===0?fetcher(p):null); for(let i=1;i<parts.length;i++) jobs[i]=fetcher(parts[i]).catch(()=>null);
   let first=null; try{ first=await Promise.race([jobs[0],new Promise(r=>setTimeout(()=>r(null),firstWait))]); }catch(e){}
-  if(!SPEAKING) return true; if(!first) return false;
+  if(!live()) return true; if(!first) return false;
   const play=(b,tx)=>window.FACE?.ready?FACE.playBlob(b,tx).then(ok=>ok||new Promise(res=>{ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(b); AUDIO.onended=()=>res(true); AUDIO.onerror=()=>res(false); AUDIO.play().catch(()=>res(false)); }catch(e){res(false);} })):new Promise(res=>{ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(b); AUDIO.onended=()=>res(true); AUDIO.onerror=()=>res(false); AUDIO.play().catch(()=>res(false)); }catch(e){res(false);} });
-  setState("speak"); if(!await play(first,parts[0])){ return false; }
-  for(let i=1;i<parts.length;i++){ if(!SPEAKING) return true; let b=null; try{ b=await Promise.race([jobs[i],new Promise(r=>setTimeout(()=>r(null),9000))]); }catch(e){}
-    if(!SPEAKING) return true; if(!b||!await play(b,parts[i])){ const rest=parts.slice(i).join(" "); browserSpeak(rest,done); return true; } }
-  SPEAKING=false; setState("idle"); done?.(); return true;
+  setState("speak"); if(!await play(first,parts[0])){ return !live(); }
+  for(let i=1;i<parts.length;i++){ if(!live()) return true; let b=null; try{ b=await Promise.race([jobs[i],new Promise(r=>setTimeout(()=>r(null),9000))]); }catch(e){}
+    if(!live()) return true; if(!b||!await play(b,parts[i])){ if(!live()) return true; const rest=parts.slice(i).join(" "); browserSpeak(rest,done); return true; } }
+  if(!live()) return true; SPEAKING=false; setState("idle"); done?.(); return true;
 }
 const MOOD_SAMPLE={en:{romantic:"I've been thinking about you all day.",caring:"Don't worry, I'm right here with you.",energetic:"Let's go! Today is going to be amazing!",cheerful:"Good morning! Lovely to hear from you.",calm:"Take a deep breath. Everything is fine.",friendly:"Hey, what are we doing today?",funny:"I tried to be serious once. It didn't suit me.",serious:"Please listen carefully. This is important.",news:"Here are today's top headlines.",whisper:"This is our little secret.",sad:"I'm really sorry to hear that.",hopeful:"Tomorrow will be better, I promise.",angry:"That is not acceptable.",normal:"At your service."},
  hi:{romantic:"आज पूरे दिन मैं आपके बारे में ही सोच रही थी।",caring:"चिंता मत कीजिए, मैं आपके साथ हूँ।",energetic:"चलिए! आज का दिन शानदार होने वाला है!",cheerful:"सुप्रभात! आपसे बात करके अच्छा लगा।",calm:"गहरी साँस लीजिए। सब ठीक है।",friendly:"अरे, आज क्या करना है?",funny:"मैंने एक बार सीरियस होने की कोशिश की थी, जमा नहीं।",serious:"ध्यान से सुनिए, यह ज़रूरी है।",news:"ये हैं आज की मुख्य ख़बरें।",whisper:"यह हमारा छोटा सा राज़ है।",sad:"यह सुनकर मुझे बहुत दुख हुआ।",hopeful:"कल बेहतर होगा, वादा है।",angry:"यह बिल्कुल ठीक नहीं है।",normal:"आपकी सेवा में हाज़िर हूँ।"},
@@ -1052,37 +1057,41 @@ const EM_RE=/(?:\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}])(?:\uFE0F|\u200D
 function faceText(t){ const cues=[]; let out=String(t).replace(/\*([^*\n]{1,80})\*/g,(m,a)=>{ const h=ACT2EM.find(([r])=>r.test(a)); return h?(window.FACE?.EXP?.[h[1]]||""):""; });
   let plain="", last=0; out.replace(EM_RE,(m,off)=>{ plain+=out.slice(last,off); last=off+m.length; cues.push({em:m.replace(/\u{1F3FB}-\u{1F3FF}/gu,""),at:Math.round(plain.replace(/\s+/g," ").length*(/[\u0900-\u09FF]/.test(out)?75:62))}); return ""; });
   plain+=out.slice(last); return {text:plain.replace(/\s+([,.!?।])/g,"$1"),cues:cues.slice(0,4)}; }
+function hushAll(){ SPK++; try{window.FACE?.stop();}catch(e){} TTS_DONE=null; try{bridge()?.ttsStop?.();}catch(e){} try{AUDIO&&AUDIO.pause();}catch(e){} try{speechSynthesis.cancel();}catch(e){} }
 async function speak(t,done){
+  if(typeof LIVE!=="undefined"&&LIVE.on&&LIVE.ready){ // Live already has a voice: let Live say it instead of a second voice
+    const c=clean(faceText(t).text).slice(0,400); if(c&&/^Reminder\b/.test(c)){ try{ LIVE.ws.send(JSON.stringify({realtimeInput:{text:"Say this to the user, briefly and in your own voice: "+c}})); }catch(e){} } done?.(); return; }
+  hushAll(); const gen=SPK;
   { const fc=faceText(t); t=fc.text; try{ window.FACE?.cues(fc.cues); }catch(e){} }
   const txt=clean(t).slice(0,700); if(!txt){setState("idle");done?.();return;}
   SPEAKING=true; setState("speak"); try{ window.FACE?.mood(curMood(txt)); }catch(e){}
-  if(CFG.tts==="azure"&&CFG.azKey){ const m=curMood(txt); if(await playChunks(txt,p=>azureTTS(p,m),4000,done)) return; if(!SPEAKING) return; browserSpeak(txt,done); return; }
+  if(CFG.tts==="azure"&&CFG.azKey){ const m=curMood(txt); if(await playChunks(txt,p=>azureTTS(p,m),4000,done)) return; if(!SPEAKING||gen!==SPK) return; browserSpeak(txt,done); return; }
   if(CFG.tts==="eleven"&&CFG.elKey){
     let blob=null; try{ blob=await Promise.race([elevenTTS(txt),new Promise(r=>setTimeout(()=>r(null),4000))]); }catch(e){}
-    if(!SPEAKING) return;
-    if(blob&&window.FACE?.ready){ setState("speak"); const ok=await FACE.playBlob(blob,txt); if(!SPEAKING) return; if(ok){ SPEAKING=false; setState("idle"); done?.(); return; } }
+    if(!SPEAKING||gen!==SPK) return;
+    if(blob&&window.FACE?.ready){ setState("speak"); const ok=await FACE.playBlob(blob,txt); if(!SPEAKING||gen!==SPK) return; if(ok){ SPEAKING=false; setState("idle"); done?.(); return; } }
     if(blob){ try{ AUDIO=AUDIO||new Audio(); AUDIO.src=URL.createObjectURL(blob); AUDIO.onended=()=>{SPEAKING=false;setState("idle");done?.();}; AUDIO.onerror=()=>browserSpeak(txt,done); setState("speak"); await AUDIO.play(); return; }catch(e){} }
     browserSpeak(txt,done); return;
   }
   if(CFG.tts==="gemini"&&CFG.key&&navigator.onLine&&!TTS_BAD){
     $("state").textContent="Preparing voice…"; const m=curMood(txt);
-    if(await playChunks(txt,p=>gemCached(p,m),6000,done)) return; if(!SPEAKING) return;
+    if(await playChunks(txt,p=>gemCached(p,m),6000,done)) return; if(!SPEAKING||gen!==SPK) return;
   }
   browserSpeak(txt,done);
 }
-let TTS_DONE=null; window.onAndroidTtsDone=()=>{try{window.FACE?.stop();}catch(e){}const d=TTS_DONE;TTS_DONE=null;if(!SPEAKING)return;SPEAKING=false;setState("idle");d?.();};
+let TTS_DONE=null, TTS_GEN=-1; window.onAndroidTtsDone=()=>{if(TTS_GEN!==SPK)return;try{window.FACE?.stop();}catch(e){}const d=TTS_DONE;TTS_DONE=null;if(!SPEAKING)return;SPEAKING=false;setState("idle");d?.();};
 function browserSpeak(txt,done){
   const b=bridge();
-  if(b?.ttsSpeak){ try{ let L=(LANGS[CFG.replyLang]||LANGS.auto)[1]||CFG.lang||"en-IN"; if(CFG.replyLang==="auto"){ if(/[\u0900-\u097F]/.test(txt))L="hi-IN"; else if(/[\u0980-\u09FF]/.test(txt))L=/[ৰৱ]/.test(txt)?"as-IN":"bn-IN"; } SPEAKING=true; setState("speak"); TTS_DONE=done;
+  if(b?.ttsSpeak){ try{ let L=(LANGS[CFG.replyLang]||LANGS.auto)[1]||CFG.lang||"en-IN"; if(CFG.replyLang==="auto"){ if(/[\u0900-\u097F]/.test(txt))L="hi-IN"; else if(/[\u0980-\u09FF]/.test(txt))L=/[ৰৱ]/.test(txt)?"as-IN":"bn-IN"; } SPEAKING=true; setState("speak"); TTS_DONE=done; TTS_GEN=SPK;
       const ms=moodShape(txt); try{window.FACE?.ready&&FACE.lipsText(txt);}catch(e){} if(b.ttsSpeak(txt,L,(+CFG.rate||1)*ms.rate,(+CFG.pitch||1)*ms.pitch)) return; }catch(e){} TTS_DONE=null; }
   if(!window.speechSynthesis){SPEAKING=false;setState("idle");done?.();return;}
-  speechSynthesis.cancel();const chunks=txt.match(/[^.!?।]+[.!?।]*/g)||[txt];let i=0;SPEAKING=true;setState("speak");
-  const nx=()=>{if(!SPEAKING)return;if(i>=chunks.length){try{window.FACE?.stop();}catch(e){}SPEAKING=false;setState("idle");done?.();return;}
+  speechSynthesis.cancel();const chunks=txt.match(/[^.!?।]+[.!?।]*/g)||[txt];let i=0;SPEAKING=true;setState("speak");const gen=SPK;
+  const nx=()=>{if(!SPEAKING||gen!==SPK)return;if(i>=chunks.length){try{window.FACE?.stop();}catch(e){}SPEAKING=false;setState("idle");done?.();return;}
     try{window.FACE?.ready&&FACE.lipsText(chunks[i]);}catch(e){}
     const u=new SpeechSynthesisUtterance(chunks[i++]);const v=pickVoice();if(v){u.voice=v;u.lang=v.lang;}{const ms=moodShape(txt);u.rate=+CFG.rate*ms.rate;u.pitch=+CFG.pitch*ms.pitch;}u.onend=nx;u.onerror=nx;speechSynthesis.speak(u);};
   nx();
 }
-function stopSpeak(){try{window.FACE?.stop();}catch(e){}const was=SPEAKING;SPEAKING=false;TTS_DONE=null;if(was)setTimeout(micKick,400);try{bridge()?.ttsStop?.();}catch(e){}try{AUDIO&&AUDIO.pause();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
+function stopSpeak(){SPK++;try{window.FACE?.stop();}catch(e){}const was=SPEAKING;SPEAKING=false;TTS_DONE=null;if(was)setTimeout(micKick,400);try{bridge()?.ttsStop?.();}catch(e){}try{AUDIO&&AUDIO.pause();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
 function stopAll(){stopSpeak();stopListen();ABORT?.abort();setState("idle");}
 function unlockAudio(){if(unlockAudio.d)return;unlockAudio.d=1;try{AUDIO=AUDIO||new Audio();AUDIO.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";AUDIO.play().catch(()=>{});}catch(e){}try{window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));}catch(e){}}
 if("speechSynthesis" in window) speechSynthesis.onvoiceschanged=()=>{};
@@ -1131,7 +1140,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>🎙 Voice Studio – Microsoft neural voices with moods. Free Azure Speech key (500,000 characters a month), stored only on this phone. Bhojpuri is read by the Hindi voice.</label>
       <input id="sAzKey" type="password" value="${esc(CFG.azKey||"")}" placeholder="Azure Speech key"><input id="sAzReg" value="${esc(CFG.azRegion||"centralindia")}" placeholder="Region, e.g. centralindia" style="margin-top:6px">
       <select id="sAzG" style="margin-top:6px"><option value="" ${!CFG.azGender?"selected":""}>Gender from assistant mode</option><option value="f" ${CFG.azGender==="f"?"selected":""}>Always female</option><option value="m" ${CFG.azGender==="m"?"selected":""}>Always male</option></select>
-      <label style="font-size:12px;color:var(--mu)">Face</label><select id="sFace" onchange="CFG.face=this.value;save();window.FACE?.setFace(this.value)">${Object.entries(window.FACE?.FACES||{avaturn:"Nova (realistic)"}).map(([v,n])=>`<option value="${v}" ${(CFG.face||"avaturn")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Hair colour</label><select id="sHair" onchange="CFG.hair=this.value;save();window.FACE?.setHair(this.value)">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([v,n])=>`<option value="${v}" ${(CFG.hair||"black")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
+      <label style="font-size:12px;color:var(--mu)">Face</label><select id="sFace" onchange="const v=this.value,sel=this;window.FACE?.setFace(v).then(ok=>{ if(ok){CFG.face=v;save();} else { toast('That face is not installed in this app version'); sel.value=window.FACE.cur||CFG.face; } })">${Object.entries(window.FACE?.FACES||{avaturn:"Nova (realistic)"}).map(([v,n])=>`<option value="${v}" ${(CFG.face||"avaturn")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Hair colour</label><select id="sHair" onchange="CFG.hair=this.value;save();window.FACE?.setHair(this.value)">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([v,n])=>`<option value="${v}" ${(CFG.hair||"black")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
       <label style="font-size:12px;color:var(--mu)">Mood strength</label><input id="sMoodS" type="range" min="0.6" max="2" step="0.1" value="${CFG.moodStrength||1.3}">
       ${azSelect("en","f","English female")}${azSelect("en","m","English male")}${azSelect("hi","f","Hindi / Bhojpuri female")}${azSelect("hi","m","Hindi / Bhojpuri male")}${azSelect("as","f","Assamese female")}${azSelect("as","m","Assamese male")}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="azLoadVoices()">Check key</button><select id="sAzTestL" style="width:auto"><option value="en">English</option><option value="hi">Hindi</option><option value="as">Assamese</option></select><button class="btn" onclick="azTestMoods.stop=0;azTestMoods()">Test all moods</button><button class="btn" onclick="azTestMoods.stop=1;stopSpeak()">Stop</button></div>
@@ -1305,6 +1314,7 @@ function liveToggle(){ unlockAudio(); return LIVE.on?liveOff():liveOn(); }
 
 function liveConnect(mi){
   if(!LIVE.on) return; const models=LIVE_MODELS(); const model=models[Math.min(mi,models.length-1)]; LIVE.model=model; LIVE.ready=false; liveUI();
+  if(LIVE.ws){ const old=LIVE.ws; LIVE.ws=null; try{ old.onmessage=null; old.close(1000); }catch(e){} }
   const ws=new WebSocket("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+encodeURIComponent(CFG.key));
   LIVE.ws=ws; let gotSetup=false;
   ws.onopen=()=>{ const setup={model:"models/"+model,
@@ -1315,7 +1325,7 @@ function liveConnect(mi){
       contextWindowCompression:{slidingWindow:{}},
       sessionResumption:LIVE.handle&&LIVE.handleModel===model?{handle:LIVE.handle}:{} };
     ws.send(JSON.stringify({setup})); };
-  ws.onmessage=async ev=>{ let m; try{ m=JSON.parse(typeof ev.data==="string"?ev.data:await ev.data.text()); }catch(e){ return; }
+  ws.onmessage=async ev=>{ if(LIVE.ws!==ws) return; let m; try{ m=JSON.parse(typeof ev.data==="string"?ev.data:await ev.data.text()); }catch(e){ return; }
     if(m.setupComplete){ gotSetup=true; LIVE.ready=true; LIVE.tries=0; CFG.liveModel=model; save(); liveUI(); setState("listen"); $("sub").textContent="Live · "+model; return; }
     if(m.sessionResumptionUpdate?.resumable&&m.sessionResumptionUpdate.newHandle){ LIVE.handle=m.sessionResumptionUpdate.newHandle; LIVE.handleModel=model; LS.set("live_handle",LIVE.handle); }
     if(m.goAway){ setTimeout(()=>{ if(LIVE.ws===ws){ try{ws.close(1000);}catch(e){} } },300); }
@@ -1357,6 +1367,7 @@ async function livePlay(ab,rate){
   LIVE.lastAudio=Date.now(); SPEAKING=true; setState("speak");
   const pcm=new Int16Array(ab); const head=window.FACE?.ready&&window.FACE.head;
   if(head&&head.streamStart&&!document.hidden){
+    if(LIVE.srcs.length){ LIVE.srcs.forEach(s=>{ try{s.stop();}catch(e){} }); LIVE.srcs=[]; LIVE.pT=0; }
     try{
       if(!LIVE_FACE||!head.isStreaming){ await head.streamStart({sampleRate:rate,lipsyncType:"visemes",lipsyncLang:"en",waitForAudioChunks:true},null,()=>{ liveSpokeEnd(); }); LIVE_FACE=true; }
       if(!head.isSpeaking) LIVE_VT=0;
@@ -1366,7 +1377,7 @@ async function livePlay(ab,rate){
       head.streamAudio({audio:pcm,visemes:vis,vtimes:vt,vdurations:vd});
       LIVE_VT+=pcm.length/rate*1000; clearTimeout(LIVE.endT); LIVE.endT=setTimeout(()=>{ try{ head.streamNotifyEnd(); }catch(e){} },600);
       return;
-    }catch(e){ LIVE_FACE=false; }
+    }catch(e){ try{ head.streamInterrupt(); }catch(_){} LIVE_FACE=false; }
   }
   if(!LIVE.pctx||LIVE.pctx.state==="closed"){ LIVE.pctx=new AudioContext({sampleRate:rate}); LIVE.pT=0; }
   const ctx=LIVE.pctx; try{ await ctx.resume(); }catch(e){}
@@ -1422,11 +1433,9 @@ const MAP={romantic:"love",whisper:"love",caring:"neutral",calm:"neutral",seriou
 const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0.24],original:[1,1,1]};
 const FACES={
  avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true},
- mpfb:{label:"Maya (ponytail, 37 MB)",url:"./avatars/mpfb.glb",body:"F",baseline:{headRotateX:-0.01,eyeBlinkLeft:0.05,eyeBlinkRight:0.05},
-   modelDynamicBones:[{bone:"Ponytail1",type:"mix2",stiffness:100,damping:4,limits:[null,null,[null,0.02],null],pivot:true},{bone:"Ponytail2",type:"mix2",stiffness:150,damping:4,limits:[null,null,[null,0.01],null]},{bone:"Ponytail3",type:"mix2",stiffness:200,damping:4,limits:[null,null,[null,0.01],null]}],hair:true},
  brunette:{label:"Riya (brunette)",url:"./avatars/brunette.glb",body:"F",hair:true},
- priya:{label:"Priya (Indian)",url:"./avatars/avaturn.glb",body:"F",baseline:{mouthSmileLeft:0.18,mouthSmileRight:0.18,cheekSquintLeft:0.08,cheekSquintRight:0.08},style:{skin:[0.66,0.46,0.34],hair:[0.03,0.025,0.025],lash:[0.15,0.1,0.1],outfit:[0.62,0.07,0.22],bindi:true}},
- vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}}
+ vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}},
+ dinesh:{label:"Dinesh",url:"./avatars/dinesh.glb",body:"M",baseline:{eyeBlinkLeft:0.1,eyeBlinkRight:0.1}}
 };
 FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
 // expressions: name -> TalkingHead emoji
@@ -1479,10 +1488,18 @@ FACE.lipsText=text=>{
   head.speakAudio({audio:silent,words,wtimes,wdurations},{lipsyncLang:lang}); fireCues();
 };
 FACE.stop=()=>{ try{ head?.stopSpeaking(); }catch(e){} cueTimers.forEach(clearTimeout); cueTimers=[]; finish(true); };
-const progress=ev=>{ const b=document.getElementById("faceLoad"); if(b&&ev.lengthComputable) b.textContent="Loading her face… "+Math.round(ev.loaded/ev.total*100)+"%"; };
+const progress=ev=>{ const b=document.getElementById("faceLoad"); if(b&&ev.lengthComputable) b.textContent="Loading face… "+Math.round(ev.loaded/ev.total*100)+"%"; };
+// frame the whole face and at least half the body on any screen (portrait phones included)
+function fitCam(){ if(!head||!head.camera) return; const el=document.getElementById("avatar"); const w=el.clientWidth||innerWidth, h=el.clientHeight||innerHeight, asp=w/h;
+  const t=Math.tan(head.camera.fov*Math.PI/360), eye=(head.avatarHeight||1.7)-0.2;
+  const need=Math.max(1.75, 0.6/asp);           // visible height (m): whole head down to the knees, with room for the top and bottom bars
+  const z=need/(2*t), cy=eye-0.49;               // aim a little below the eyes, so face sits in the upper third
+  head.opt.cameraDistance=z-8; head.opt.cameraY=1-(cy-head.avatarHeight/3)/(t*z); head.opt.cameraX=0;
+  try{ head.setView("mid"); }catch(e){} }
+FACE.fitCam=fitCam; addEventListener("resize",()=>setTimeout(fitCam,120));
 async function load(id){
   const f=FACES[id]||FACES.avaturn; const o={url:f.url,body:f.body,avatarMood:"neutral",lipsyncLang:"en"}; if(f.baseline) o.baseline=f.baseline; if(f.retarget) o.retarget=f.retarget; if(f.modelDynamicBones) o.modelDynamicBones=f.modelDynamicBones;
-  await head.showAvatar(o,progress); cur="neutral"; if(f.hair) FACE.setHair(cfg().hair||"black");
+  await head.showAvatar(o,progress); fitCam(); cur="neutral"; if(f.hair) FACE.setHair(cfg().hair||"black");
   if(f.style) styleFace(f.style);
 }
 // original look built on the base face: warm brown skin, black hair, kajal-dark lashes, coloured top, small bindi
@@ -1501,14 +1518,16 @@ function styleFace(st){ const T=head.armature; let eyes=null, headBone=null;
     headBone.updateMatrixWorld(true); dot.position.copy(headBone.worldToLocal(w.clone()));
     const q=new THREE.Quaternion(); headBone.getWorldQuaternion(q); dot.quaternion.copy(q.invert()); dot.name="bindi"; headBone.add(dot); }
 }
-FACE.setFace=async id=>{ if(!head) return false; FACE.ready=false; let b=document.getElementById("faceLoad"); if(!b){ b=document.createElement("div"); b.id="faceLoad"; document.body.appendChild(b); } b.textContent="Loading her face…";
-  try{ await load(id); }catch(e){ await load("avaturn"); } FACE.ready=true; document.getElementById("faceLoad")?.remove(); FACE.express("smile"); return true; };
+FACE.setFace=async id=>{ if(!head) return false; FACE.ready=false; let b=document.getElementById("faceLoad"); if(!b){ b=document.createElement("div"); b.id="faceLoad"; document.body.appendChild(b); } b.textContent="Loading face…";
+  let ok=true; const prev=FACE.cur||cfg().face||"avaturn";
+  try{ await load(id); FACE.cur=id; }catch(e){ ok=false; try{ await load(FACES[prev]?prev:"avaturn"); }catch(_){ } }
+  FACE.ready=true; document.getElementById("faceLoad")?.remove(); if(ok) FACE.express("smile"); return ok; };
 async function init(){
   const el=document.getElementById("avatar");
-  head=new TalkingHead(el,{ ttsEndpoint:null, lipsyncModules:["en","hi","as"], lipsyncLang:"en", cameraView:"head", cameraDistance:0.1, cameraY:0,
+  head=new TalkingHead(el,{ ttsEndpoint:null, lipsyncModules:["en","hi","as"], lipsyncLang:"en", cameraView:"mid", cameraDistance:0, cameraY:0,
     cameraRotateEnable:false, cameraZoomEnable:false, cameraPanEnable:false, avatarMood:"neutral", modelFPS:30, mixerGainSpeech:2.5,
     avatarIdleEyeContact:0.85, avatarIdleHeadMove:0.35, avatarSpeakingEyeContact:1, avatarSpeakingHeadMove:0.45 });
-  FACE.head=head; await load(cfg().face||"avaturn");
+  FACE.head=head; { const want=FACES[cfg().face]?cfg().face:"avaturn"; try{ await load(want); FACE.cur=want; }catch(e){ await load("avaturn"); FACE.cur="avaturn"; } }
   FACE.ready=true; document.getElementById("faceLoad")?.remove();
   document.addEventListener("pointerdown",()=>{ try{ head.audioCtx.resume(); }catch(e){} },{passive:true});
   document.addEventListener("visibilitychange",()=>{ document.hidden?head.stop():head.start(); });
