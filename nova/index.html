@@ -85,6 +85,7 @@ footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
     <button id="livePill" title="Live voice on/off" onclick="liveToggle()">○ OFF</button>
     <button class="ib" title="Reminders & tasks" onclick="openSheet('plan')">⏰</button>
     <button class="ib" title="Change face" onclick="nextFace()">🎭</button>
+    <button class="ib" title="TV remote" onclick="openSheet('tv')">📺</button>
     <button class="ib" title="Expressions" onclick="document.body.classList.toggle('exp')">😊</button>
     <button class="ib" title="Show or hide chat" onclick="document.body.classList.toggle('facefull');LS.set('showchat',!document.body.classList.contains('facefull'))">💬</button>
     <button class="ib" title="Memory" onclick="openSheet('mem')">🧠</button>
@@ -252,6 +253,7 @@ const TOOLS=[
    {kind:S("whatsapp|sms|call|email"),to_name:S("recipient name"),to:S("phone number or email address"),subject:S("email subject"),body:S("message text")},["kind"]),
  T("play_media","Play a song, music, playlist or video for the user right now (like Alexa). Songs play in YouTube Music/Spotify/JioSaavn if installed, else the top YouTube video plays.",{query:S("what to play (or a video page URL), e.g. 'Tum Hi Ho Arijit Singh' or 'Zubeen Garg Bihu songs'"),kind:S("song|video|search – use search for age-restricted videos or when the user wants to choose; it opens the YouTube app's results with their own signed-in account")},["query"]),
  T("hey_jarvis","Turn background 'Hey Nova' listening on or off (works with the screen off while the notification shows).",{on:{type:"boolean"}},["on"]),
+ T("tv_control","Control the user's Sony Google TV like a remote. open_app opens any installed TV app; youtube plays a video on the TV (URL, video id or search words); key presses remote buttons; pair connects the TV (first time), then code sends the 6-character code the TV shows; status tells whether it's connected.",{action:S("open_app | youtube | link | key | pair | code | status"),value:S("open_app: app name (YouTube, Netflix, Prime Video, Hotstar, JioCinema, Zee5, SonyLIV, Spotify, YouTube Music, Plex, Disney+, Apple TV, Settings…) or the Android TV package name for any other app. youtube: link, id or what to search. key: comma-separated names from power, home, back, ok, up, down, left, right, play_pause, play, pause, stop, next, previous, rewind, forward, volume_up, volume_down, mute, menu, settings, input, channel_up, channel_down, search, or a number to repeat like volume_up x5. code: the 6 characters on the TV. pair: optional TV name or IP.")},["action"]),
  T("device_control","Control the phone: volume_up, volume_down, volume_set (value 0-100), mute, unmute, flashlight_on, flashlight_off, media_play, media_pause, media_toggle, media_next, media_previous, media_stop, alarm_set (value 'HH:MM|label|days' 24h, days optional like '2,3,4,5,6' where 1=Sun), timer_set (value 'seconds|label'), alarms_show, brightness_set (value 0-100), wifi, bluetooth, mobile_data, location, battery, display, sound (these open the switch).",{action:S("action name"),value:S("optional value")},["action"]),
  T("take_photo","Take a photo right now with the phone camera, no tap needed; saved to the gallery (Pictures/Nova).",{camera:S("back|front (front for selfie)"),delay_seconds:N("optional self-timer seconds")},[]),
  T("phone_call_control","End the current phone call or answer a ringing call.",{action:S("end|answer")},["action"]),
@@ -270,7 +272,7 @@ const SYS=()=>(CFG.mode==="nova"?NOVA_FACE:"")+`You are ${mode().name}, the pers
 Personality: ${mode().style}. Answer first, take a side, be specific.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
-To reply to a WhatsApp/SMS notification use prepare_action kind "reply" with to = its key and to_name = the sender. When summarising notifications group by app and sender, most important first, and never read OTP codes aloud. For phone controls (volume, flashlight, alarms, music pause/next, brightness) call device_control directly. Real alarms go in the clock app via device_control alarm_set; use set_reminder for notes-style reminders. Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
+To reply to a WhatsApp/SMS notification use prepare_action kind "reply" with to = its key and to_name = the sender. When summarising notifications group by app and sender, most important first, and never read OTP codes aloud. For the TV ("on TV", "TV pe", Netflix/YouTube on the TV, TV volume, pause the TV) use tv_control. For phone controls (volume, flashlight, alarms, music pause/next, brightness) call device_control directly. Real alarms go in the clock app via device_control alarm_set; use set_reminder for notes-style reminders. Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
 Now: ${nowStr()} (${tz}). ${CFG.city?"Home city: "+CFG.city+".":""}
 ${faceSys()}
 STANDING RULES from the user – always follow these:
@@ -386,6 +388,7 @@ const H={
    if(b?.playMedia){ const r=JSON.parse(b.playMedia(String(query),String(kind||"song"))); return r; }
    openURL((kind==="video"?"https://www.youtube.com/results?search_query=":"https://music.youtube.com/search?q=")+encodeURIComponent(query)); return {ok:true,note:"Opened search; user taps to play"}; },
  hey_jarvis({on}){ const r=setHeyJarvis(!!on); return r; },
+ async tv_control({action,value}){ return await tvControl(String(action||""),String(value??"")); },
  device_control({action,value}){ const b=bridge(); if(!b?.deviceControl) return {error:"Phone controls need the Nova Android app"}; step("📱 "+String(action).replace(/_/g," ")+(value?" "+value:"")); return JSON.parse(b.deviceControl(String(action),String(value??""))); },
  take_photo({camera,delay_seconds}){ const b=bridge(); if(!b?.takePhoto) return {error:"Taking photos needs the Nova Android app"};
    step("📸 Taking photo"+(camera==="front"?" (selfie)":""));
@@ -1125,6 +1128,7 @@ function logStat(engine,ms){ const s=LS.get("stats",{}); const e=s[engine]||{n:0
 function statsText(){ const s=LS.get("stats",{}); const k=Object.keys(s); if(!k.length) return "No questions yet."; return k.map(x=>({cloud:"Cloud",local:"Offline brain",offline:"Quick commands"}[x]||x)+": "+s[x].n+" answers, avg "+(s[x].ms/s[x].n/1000).toFixed(1)+" s").join("\n"); }
 /* ================= sheets ================= */
 function openSheet(k){const i=$("shIn");$("sh").style.display="block";
+  if(k==="tv"){ i.innerHTML=tvSheet(); return; }
   if(k==="mood"){
     const L=CFG.replyLang==="as"?"as":(["hi","bho","mai"].includes(CFG.replyLang)?"hi":"en"); const eng=CFG.tts;
     const engBtn=(v,t)=>`<button class="btn ${eng===v?"pri":""}" onclick="CFG.tts='${v}';save();openSheet('mood')">${t}</button>`;
@@ -1338,6 +1342,44 @@ async function diaryCatchUp(){ if(!CFG.key||diaryCatchUp.busy) return; diaryCatc
     try{ const j=await gemini({contents:[{role:"user",parts:[{text:"Summarise this day's conversation between the user and their assistant in 3-6 short English bullet lines for the assistant's long-term memory. Keep names, numbers, decisions, plans, promises, rules the user gave and anything left pending. No intro.\n\n"+tr}]}],_think:"minimal"},{timeout:30000});
       const t=partsText(j.candidates?.[0]).trim(); if(t){ DIARY[k]=t.replace(/\n+/g," ").slice(0,900); save(); } }catch(e){ break; } } }finally{ diaryCatchUp.busy=0; } }
 setTimeout(diaryCatchUp,8000); setInterval(diaryCatchUp,3600e3);
+/* ================= TV remote (Android TV Remote v2 via native TvBridge) ================= */
+const TVK={power:26,home:3,back:4,ok:23,enter:23,select:23,up:19,down:20,left:21,right:22,play_pause:85,play:126,pause:127,stop:86,next:87,previous:88,prev:88,rewind:89,forward:90,fast_forward:90,volume_up:24,volume_down:25,mute:164,menu:82,settings:176,input:178,channel_up:166,channel_down:167,search:84,guide:172,info:165};
+const TVAPPS={"youtube":"com.google.android.youtube.tv","netflix":"com.netflix.ninja","prime video":"com.amazon.amazonvideo.livingroom","amazon prime":"com.amazon.amazonvideo.livingroom","prime":"com.amazon.amazonvideo.livingroom","hotstar":"in.startv.hotstar","jiohotstar":"in.startv.hotstar","disney":"in.startv.hotstar","jiocinema":"com.jio.media.stb.ondemand","zee5":"com.graymatrix.did","sonyliv":"com.sonyliv","sony liv":"com.sonyliv","spotify":"com.spotify.tv.android","youtube music":"com.google.android.youtube.tvmusic","plex":"com.plexapp.android","apple tv":"com.apple.atve.androidtv.appletv","mx player":"com.mxtech.videoplayer.television","google tv":"com.google.android.apps.tv.launcherx","play store":"com.android.vending","settings":"com.android.tv.settings","chrome":"com.android.chrome","airtel xstream":"tv.accedo.airtel.wynk","jiotv":"com.jio.jioplay.tv","voot":"com.tv.v18.viola","aha":"ygn.aha.tv","mubi":"com.mubi","twitch":"tv.twitch.android.app","kodi":"org.xbmc.kodi","vlc":"org.videolan.vlc"};
+let TV_WAIT=null; window.onTv=e=>{ try{ if(e.type==="found"){ TV_FOUND=e.devices||[]; } if(TV_WAIT&&TV_WAIT.want.includes(e.type)){ const w=TV_WAIT; TV_WAIT=null; w.res(e); } else if(e.type==="error"||e.type==="paired") toast("📺 "+e.msg); if($("tvRes")){ $("tvRes").textContent=(e.type==="found"?("Found "+(e.devices||[]).length+" TV(s)"):(e.msg||e.type)); if(e.type==="found"||e.type==="paired"||e.type==="code_needed") $("shIn").innerHTML=tvSheet(e.type==="code_needed"); } }catch(x){} };
+let TV_FOUND=[];
+function tvWait(want,ms){ return new Promise(res=>{ TV_WAIT={want,res}; setTimeout(()=>{ if(TV_WAIT&&TV_WAIT.res===res){ TV_WAIT=null; res({type:"timeout"}); } },ms); }); }
+const tvB=()=>window.TvBridge;
+function tvSt(){ try{ return JSON.parse(tvB().status()); }catch(e){ return {}; } }
+async function tvControl(action,value){
+  const b=tvB(); if(!b) return {error:"TV control needs the new Nova app (v1.5). Install the latest APK."};
+  const v=value.trim(), lv=v.toLowerCase(), st=tvSt(); step("📺 TV: "+action+(v?" "+v:""));
+  if(action==="status") return st;
+  if(action==="pair"){ let host=/^\d+\.\d+\.\d+\.\d+$/.test(v)?v:"";
+    if(!host){ b.discover(); const r=await tvWait(["found","error"],12000); const ds=r.devices||[]; if(!ds.length) return {error:"No Google TV found on this Wi-Fi. Make sure the TV is on and on the same Wi-Fi, or give its IP address (TV Settings → Network)."};
+      const pick=ds.find(d=>lv&&d.name.toLowerCase().includes(lv))||(ds.length===1?ds[0]:null); if(!pick) return {choose_one:ds.map(d=>d.name),note:"Ask which TV, then call pair with its name"}; host=pick.host; b.setHost(host,pick.name); }
+    else b.setHost(host,"TV");
+    b.pairStart(host); const r=await tvWait(["code_needed","error"],15000); if(r.type!=="code_needed") return {error:r.msg||"The TV didn't answer"}; return {ok:true,next:"A 6-character code is now on the TV screen. Ask the user to read it out, then call tv_control action code."}; }
+  if(action==="code"){ b.pairCode(v); const r=await tvWait(["paired","error"],15000); return r.type==="paired"?{ok:true,paired:true}:{error:r.msg||"Pairing timed out"}; }
+  if(!st.paired) return {error:"The TV isn't paired yet. Call tv_control action pair first."};
+  const go=async fn=>{ fn(); const r=await tvWait(["ok","error","need_pair"],12000); return r.type==="ok"?{ok:true}:{error:r.msg||"The TV didn't respond"}; };
+  if(action==="key"){ const codes=[]; for(const part of lv.split(/[,;]+| and /)){ const m=part.trim().match(/^([a-z_ ]+?)(?:\s*[x×*]\s*(\d+))?$/); if(!m) continue; const k=TVK[m[1].trim().replace(/\s+/g,"_")]; if(k==null) return {error:"Unknown key "+m[1]}; for(let i=0;i<Math.min(+m[2]||1,30);i++) codes.push(k); }
+    if(!codes.length) return {error:"No key given"}; return await go(()=>b.keys(codes.join(","))); }
+  if(action==="open_app"){ const pkg=/^[a-z][\w]*(\.[\w]+)+$/i.test(v)?v:(TVAPPS[lv]||TVAPPS[Object.keys(TVAPPS).find(k=>lv.includes(k))||""]); if(!pkg) return {error:"I don't know the TV package for "+v+". Pass the Android TV package name."};
+    return await go(()=>b.openLink("market://launch?id="+pkg)); }
+  if(action==="link") return await go(()=>b.openLink(v));
+  if(action==="youtube"){ let id=(v.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)||[])[1]||(/^[\w-]{11}$/.test(v)?v:"");
+    if(!id){ try{ const r=await fetch("https://r.jina.ai/https://www.youtube.com/results?search_query="+encodeURIComponent(v)); const t=await r.text(); id=(t.match(/watch\?v=([\w-]{11})/)||[])[1]||""; }catch(e){} }
+    if(!id) return await go(()=>b.openLink("market://launch?id=com.google.android.youtube.tv"));
+    const r=await go(()=>b.openLink("https://www.youtube.com/watch?v="+id)); return {...r,video:"https://youtu.be/"+id}; }
+  return {error:"Unknown TV action"}; }
+function tvSheet(askCode){ const b=tvB(); if(!b) return `<h3>📺 TV REMOTE</h3><small>Install the latest Nova APK to control your TV.</small><div class="row"><button class="btn" onclick="closeSheet()">Close</button></div>`;
+  const st=tvSt(), K=(l,k)=>`<button class="btn" style="margin:3px;min-width:58px" onclick="tvControl('key','${k}')">${l}</button>`;
+  return `<h3>📺 TV REMOTE</h3><small style="color:var(--mu)">${st.paired?("Paired: "+esc(st.name||st.host)):"Not paired yet – TV and phone must be on the same Wi-Fi."}</small>
+  <div class="row" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn ${st.paired?"":"pri"}" onclick="$('tvRes').textContent='Looking for your TV…';tvControl('pair',$('tvIp').value)">${st.paired?"Pair again":"Find &amp; pair TV"}</button><input id="tvIp" placeholder="TV IP (optional)" style="width:140px" value="${esc(st.host||"")}"></div>
+  ${askCode||(!st.paired&&TV_FOUND.length)?`<div class="fld"><label>Code shown on the TV</label><input id="tvCode" maxlength="6" style="text-transform:uppercase"><button class="btn pri" style="margin-top:6px" onclick="$('tvRes').textContent='Pairing…';tvControl('code',$('tvCode').value)">Pair</button></div>`:""}
+  ${st.paired?`<div style="text-align:center">${K("⏻","power")}${K("🏠","home")}${K("↩","back")}<br>${K("▲","up")}<br>${K("◀","left")}${K("OK","ok")}${K("▶","right")}<br>${K("▼","down")}<br>${K("⏮","previous")}${K("⏯","play_pause")}${K("⏭","next")}<br>${K("🔉","volume_down")}${K("🔇","mute")}${K("🔊","volume_up")}</div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${["YouTube","Netflix","Prime Video","Hotstar","JioCinema","Spotify"].map(a=>`<button class="btn" onclick="tvControl('open_app','${a}')">${a}</button>`).join("")}</div>`:""}
+  <small id="tvRes" style="color:var(--mu);display:block;margin-top:8px"></small><div class="row" style="margin-top:8px"><button class="btn" onclick="closeSheet()">Close</button>${st.paired?`<button class="btn dng" onclick="tvB().forget();openSheet('tv')">Forget TV</button>`:""}</div>`; }
 function liveToggle(){ unlockAudio(); return LIVE.on?liveOff():liveOn(); }
 
 function liveConnect(mi){
