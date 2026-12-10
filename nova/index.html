@@ -13,9 +13,9 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
 #app{display:flex;flex-direction:column;height:100%;max-width:820px;margin:0 auto}
-header{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;border-bottom:1px solid var(--ln)}
+header{display:flex;align-items:center;flex-wrap:wrap;row-gap:6px;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;border-bottom:1px solid var(--ln)}
 header .t{font-weight:800;letter-spacing:.18em;font-size:15px;color:var(--a2)}header .s{font-size:11px;color:var(--mu)}
-.sp{flex:1}.ib{background:none;border:1px solid var(--ln);color:var(--tx);border-radius:10px;width:36px;height:36px;font-size:17px;cursor:pointer}
+.sp{flex:1}.ib{background:rgba(255,255,255,.12);border:1px solid rgba(160,200,255,.45);color:#fff;border-radius:10px;width:38px;height:38px;font-size:19px;cursor:pointer;box-shadow:0 1px 4px #0008;flex:0 0 auto}.ib:active{background:rgba(56,189,248,.35)}
 #orbWrap{display:flex;flex-direction:column;align-items:center;padding:6px 0 2px;transition:height .3s}
 #orb{width:150px;height:150px}
 #state{font-size:12px;color:var(--mu);letter-spacing:.12em;text-transform:uppercase;height:16px}
@@ -126,7 +126,7 @@ const MODES={
  exec:{name:"EXECUTIVE",voice:"Orus",female:false,style:"crisp corporate executive assistant; brief, structured, numbers first"}
 };
 const FEMALE_V=["Kore","Aoede","Leda","Zephyr","Callirrhoe","Autonoe","Despina","Erinome","Laomedeia","Achernar","Gacrux","Pulcherrima","Vindemiatrix","Sulafat"];
-const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",dinesh:"M",manju:"F"};
+const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",manju:"F"};
 const faceG=()=>{const b=((window.FACE&&window.FACE.BODY)||FACE_BODY)[CFG.face||"avaturn"]||FACE_BODY[CFG.face||"avaturn"]; return b==="M"?"m":b==="F"?"f":"";};
 const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","Alnilam","Schedar","Sadaltager","Umbriel","Enceladus","Algieba","Achird","Zubenelgenubi","Sadachbia"];
 const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
@@ -1164,7 +1164,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>🎙 Voice Studio – Microsoft neural voices with moods. Free Azure Speech key (500,000 characters a month), stored only on this phone. Bhojpuri is read by the Hindi voice.</label>
       <input id="sAzKey" type="password" value="${esc(CFG.azKey||"")}" placeholder="Azure Speech key"><input id="sAzReg" value="${esc(CFG.azRegion||"centralindia")}" placeholder="Region, e.g. centralindia" style="margin-top:6px">
       <select id="sAzG" style="margin-top:6px"><option value="" ${!CFG.azGender?"selected":""}>Gender from assistant mode</option><option value="f" ${CFG.azGender==="f"?"selected":""}>Always female</option><option value="m" ${CFG.azGender==="m"?"selected":""}>Always male</option></select>
-      <label style="font-size:12px;color:var(--mu)">Face</label><select id="sFace" onchange="const v=this.value,sel=this;window.FACE?.setFace(v).then(ok=>{ if(ok){CFG.face=v;save();onFaceChanged();} else { toast('That face is not installed in this app version'); sel.value=window.FACE.cur||CFG.face; } })">${Object.entries(window.FACE?.FACES||{avaturn:"Nova (realistic)"}).map(([v,n])=>`<option value="${v}" ${(CFG.face||"avaturn")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Hair colour</label><select id="sHair" onchange="CFG.hair=this.value;save();window.FACE?.setHair(this.value)">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([v,n])=>`<option value="${v}" ${(CFG.hair||"black")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
+      <label style="font-size:12px;color:var(--mu)">Character view</label><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${[["face","Face"],["half","Half body"],["knees","¾ body"],["full","Full body"]].map(([k,n])=>`<button class="btn ${(CFG.frame||"knees")===k?"pri":""}" onclick="setFrame('${k}');openSheet('set')">${n}</button>`).join("")}</div><label style="font-size:12px;color:var(--mu)">Face</label><select id="sFace" onchange="const v=this.value,sel=this;window.FACE?.setFace(v).then(ok=>{ if(ok){CFG.face=v;save();onFaceChanged();} else { toast('That face is not installed in this app version'); sel.value=window.FACE.cur||CFG.face; } })">${Object.entries(window.FACE?.FACES||{avaturn:"Nova (realistic)"}).map(([v,n])=>`<option value="${v}" ${(CFG.face||"avaturn")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Hair colour</label><select id="sHair" onchange="CFG.hair=this.value;save();window.FACE?.setHair(this.value)">${[["black","Black"],["darkbrown","Dark brown"],["brown","Brown"],["original","Original"]].map(([v,n])=>`<option value="${v}" ${(CFG.hair||"black")===v?"selected":""}>${n}</option>`).join("")}</select><label style="font-size:12px;color:var(--mu)">Mood</label><select id="sMood"><option value="auto" ${(!CFG.mood||CFG.mood==="auto")?"selected":""}>Auto – changes with what Nova says</option>${Object.entries(MOODS).map(([k,m])=>`<option value="${k}" ${k===CFG.mood?"selected":""}>${m[0]}</option>`).join("")}</select>
       <label style="font-size:12px;color:var(--mu)">Mood strength</label><input id="sMoodS" type="range" min="0.6" max="2" step="0.1" value="${CFG.moodStrength||1.3}">
       ${azSelect("en","f","English female")}${azSelect("en","m","English male")}${azSelect("hi","f","Hindi / Bhojpuri female")}${azSelect("hi","m","Hindi / Bhojpuri male")}${azSelect("as","f","Assamese female")}${azSelect("as","m","Assamese male")}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="azLoadVoices()">Check key</button><select id="sAzTestL" style="width:auto"><option value="en">English</option><option value="hi">Hindi</option><option value="as">Assamese</option></select><button class="btn" onclick="azTestMoods.stop=0;azTestMoods()">Test all moods</button><button class="btn" onclick="azTestMoods.stop=1;stopSpeak()">Stop</button></div>
@@ -1334,6 +1334,7 @@ function liveOff(){
   LIVE.proc=LIVE.stream=LIVE.ctx=null; liveStopAudio(); setState("idle"); liveUI(); toast("Mic off");
   try{ bridge()?.keepScreenOn?.(false); bridge()?.liveKeep?.(false); }catch(e){}
 }
+function setFrame(k){ CFG.frame=k; save(); try{ window.FACE?.fitCam?.(); }catch(e){} toast({face:"Face view",half:"Half body",knees:"¾ body",full:"Full body"}[k]||k); }
 function onFaceChanged(){ try{ hushAll?.(); }catch(e){} if(LIVE.on){ toast("Switching voice to "+(faceG()==="m"?"male":"female")+"…"); liveConnect(0); } }
 /* daily diary: summarise each finished day so Nova remembers yesterday, day before, etc. */
 async function diaryCatchUp(){ if(!CFG.key||diaryCatchUp.busy) return; diaryCatchUp.busy=1; try{ const today=dkey(Date.now());
@@ -1504,8 +1505,7 @@ const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0
 const FACES={
  avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true},
  brunette:{label:"Riya (brunette)",url:"./avatars/brunette.glb",body:"F",hair:true},
- vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}},
- dinesh:{label:"Dinesh",url:"./avatars/dinesh.glb",body:"M",baseline:{eyeBlinkLeft:0.1,eyeBlinkRight:0.1}}
+ vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}}
 };
 FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
 FACE.BODY=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.body]));
@@ -1563,8 +1563,10 @@ const progress=ev=>{ const b=document.getElementById("faceLoad"); if(b&&ev.lengt
 // frame the whole face and at least half the body on any screen (portrait phones included)
 function fitCam(){ if(!head||!head.camera) return; const el=document.getElementById("avatar"); const w=el.clientWidth||innerWidth, h=el.clientHeight||innerHeight, asp=w/h;
   const t=Math.tan(head.camera.fov*Math.PI/360), eye=(head.avatarHeight||1.7)-0.2;
-  const need=Math.max(1.75, 0.6/asp);           // visible height (m): whole head down to the knees, with room for the top and bottom bars
-  const z=need/(2*t), cy=eye-0.49;               // aim a little below the eyes, so face sits in the upper third
+  const AH=head.avatarHeight||1.7, fr=(cfg().frame||"knees");
+  const P={face:[0.62,0.3,eye-0.1],half:[1.05,0.45,eye-0.3],knees:[1.75,0.6,eye-0.49],full:[AH+0.45,(AH+0.3)/2.4,AH/2+0.12]}[fr]||[1.75,0.6,eye-0.49];
+  const need=Math.max(P[0], P[1]/asp);           // visible height (m) for the chosen framing, with room for the top and bottom bars
+  const z=need/(2*t), cy=P[2];               // aim a little below the eyes, so face sits in the upper third
   head.opt.cameraDistance=z-8; head.opt.cameraY=1-(cy-head.avatarHeight/3)/(t*z); head.opt.cameraX=0;
   try{ head.setView("mid"); }catch(e){} }
 FACE.fitCam=fitCam; addEventListener("resize",()=>setTimeout(fitCam,120));
