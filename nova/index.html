@@ -1077,8 +1077,10 @@ function faceText(t){ const cues=[]; let out=String(t).replace(/\*([^*\n]{1,80})
   plain+=out.slice(last); return {text:plain.replace(/\s+([,.!?।])/g,"$1"),cues:cues.slice(0,4)}; }
 function hushAll(){ SPK++; try{window.FACE?.stop();}catch(e){} TTS_DONE=null; try{bridge()?.ttsStop?.();}catch(e){} try{AUDIO&&AUDIO.pause();}catch(e){} try{speechSynthesis.cancel();}catch(e){} }
 async function speak(t,done){
-  if(typeof LIVE!=="undefined"&&LIVE.on&&LIVE.ready){ // Live already has a voice: let Live say it instead of a second voice
-    const c=clean(faceText(t).text).slice(0,400); if(c&&/^Reminder\b/.test(c)){ try{ LIVE.ws.send(JSON.stringify({realtimeInput:{text:"Say this to the user, briefly and in your own voice: "+c}})); }catch(e){} } done?.(); return; }
+  if(typeof LIVE!=="undefined"&&LIVE.on){ // Live already has a voice: never add a second one
+    const c=clean(faceText(t).text).slice(0,400), rem=/^Reminder\b/.test(c);
+    if(LIVE.ready){ if(c&&rem){ try{ LIVE.ws.send(JSON.stringify({realtimeInput:{text:"Say this to the user, briefly and in your own voice: "+c}})); }catch(e){} } done?.(); return; }
+    if(!rem){ done?.(); return; } }
   hushAll(); const gen=SPK;
   { const fc=faceText(t); t=fc.text; try{ window.FACE?.cues(fc.cues); }catch(e){} }
   const txt=clean(t).slice(0,700); if(!txt){setState("idle");done?.();return;}
@@ -1340,7 +1342,7 @@ function liveToggle(){ unlockAudio(); return LIVE.on?liveOff():liveOn(); }
 
 function liveConnect(mi){
   if(!LIVE.on) return; const models=LIVE_MODELS(); const model=models[Math.min(mi,models.length-1)]; LIVE.model=model; LIVE.ready=false; liveUI();
-  if(LIVE.ws){ const old=LIVE.ws; LIVE.ws=null; try{ old.onmessage=null; old.close(1000); }catch(e){} }
+  if(LIVE.ws){ const old=LIVE.ws; LIVE.ws=null; try{ old.onmessage=null; old.close(1000); }catch(e){} try{ liveStopAudio(); }catch(e){} }
   const ws=new WebSocket("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+encodeURIComponent(CFG.key));
   LIVE.ws=ws; let gotSetup=false;
   ws.onopen=()=>{ const setup={model:"models/"+model,
