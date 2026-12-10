@@ -126,7 +126,7 @@ const MODES={
  exec:{name:"EXECUTIVE",voice:"Orus",female:false,style:"crisp corporate executive assistant; brief, structured, numbers first"}
 };
 const FEMALE_V=["Kore","Aoede","Leda","Zephyr","Callirrhoe","Autonoe","Despina","Erinome","Laomedeia","Achernar","Gacrux","Pulcherrima","Vindemiatrix","Sulafat"];
-const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",manju:"F"};
+const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",maya:"F",manju:"F"};
 const faceG=()=>{const b=((window.FACE&&window.FACE.BODY)||FACE_BODY)[CFG.face||"avaturn"]||FACE_BODY[CFG.face||"avaturn"]; return b==="M"?"m":b==="F"?"f":"";};
 const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","Alnilam","Schedar","Sadaltager","Umbriel","Enceladus","Algieba","Achird","Zubenelgenubi","Sadachbia"];
 const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
@@ -1505,6 +1505,7 @@ const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0
 const FACES={
  avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true},
  brunette:{label:"Riya (brunette)",url:"./avatars/brunette.glb",body:"F",hair:true},
+ maya:{label:"Maya (realistic)",url:"./avatars/maya.glb",body:"F"},
  vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}}
 };
 FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
