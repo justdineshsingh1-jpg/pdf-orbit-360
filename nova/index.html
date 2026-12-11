@@ -126,7 +126,7 @@ const MODES={
  exec:{name:"EXECUTIVE",voice:"Orus",female:false,style:"crisp corporate executive assistant; brief, structured, numbers first"}
 };
 const FEMALE_V=["Kore","Aoede","Leda","Zephyr","Callirrhoe","Autonoe","Despina","Erinome","Laomedeia","Achernar","Gacrux","Pulcherrima","Vindemiatrix","Sulafat"];
-const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",maya:"F",manju:"F"};
+const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",manju:"F"};
 const faceG=()=>{const b=((window.FACE&&window.FACE.BODY)||FACE_BODY)[CFG.face||"avaturn"]||FACE_BODY[CFG.face||"avaturn"]; return b==="M"?"m":b==="F"?"f":"";};
 const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","Alnilam","Schedar","Sadaltager","Umbriel","Enceladus","Algieba","Achird","Zubenelgenubi","Sadachbia"];
 const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
@@ -1362,23 +1362,25 @@ async function tvControl(action,value){
     b.pairStart(host); const r=await tvWait(["code_needed","error"],15000); if(r.type!=="code_needed") return {error:r.msg||"The TV didn't answer"}; return {ok:true,next:"A 6-character code is now on the TV screen. Ask the user to read it out, then call tv_control action code."}; }
   if(action==="code"){ b.pairCode(v); const r=await tvWait(["paired","error"],15000); return r.type==="paired"?{ok:true,paired:true}:{error:r.msg||"Pairing timed out"}; }
   if(!st.paired) return {error:"The TV isn't paired yet. Call tv_control action pair first."};
-  const go=async fn=>{ fn(); const r=await tvWait(["ok","error","need_pair"],12000); return r.type==="ok"?{ok:true}:{error:r.msg||"The TV didn't respond"}; };
+  const go=async fn=>{ fn(); const r=await tvWait(["ok","error","need_pair"],30000); return r.type==="ok"?{ok:true}:{error:r.msg||"The TV didn't respond"}; };
   if(action==="key"){ const codes=[]; for(const part of lv.split(/[,;]+| and /)){ const m=part.trim().match(/^([a-z_ ]+?)(?:\s*[x×*]\s*(\d+))?$/); if(!m) continue; const k=TVK[m[1].trim().replace(/\s+/g,"_")]; if(k==null) return {error:"Unknown key "+m[1]}; for(let i=0;i<Math.min(+m[2]||1,30);i++) codes.push(k); }
     if(!codes.length) return {error:"No key given"}; return await go(()=>b.keys(codes.join(","))); }
   if(action==="open_app"){ const pkg=/^[a-z][\w]*(\.[\w]+)+$/i.test(v)?v:(TVAPPS[lv]||TVAPPS[Object.keys(TVAPPS).find(k=>lv.includes(k))||""]); if(!pkg) return {error:"I don't know the TV package for "+v+". Pass the Android TV package name."};
-    return await go(()=>b.openLink("market://launch?id="+pkg)); }
+    const web={"com.google.android.youtube.tv":"https://www.youtube.com","com.netflix.ninja":"https://www.netflix.com/title","com.amazon.amazonvideo.livingroom":"https://app.primevideo.com","in.startv.hotstar":"https://www.hotstar.com","com.jio.media.stb.ondemand":"https://www.jiocinema.com","com.spotify.tv.android":"spotify:","com.sonyliv":"https://www.sonyliv.com","com.graymatrix.did":"https://www.zee5.com"}[pkg];
+    const alts=["market://launch?id="+pkg]; if(pkg==="in.startv.hotstar") alts.push("market://launch?id=in.startv.hotstar.dplus.tv"); if(web) alts.push(web);
+    return await go(()=>b.openLink(alts.join("\n"))); }
   if(action==="link") return await go(()=>b.openLink(v));
   if(action==="youtube"){ let id=(v.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)||[])[1]||(/^[\w-]{11}$/.test(v)?v:"");
     if(!id){ try{ const r=await fetch("https://r.jina.ai/https://www.youtube.com/results?search_query="+encodeURIComponent(v)); const t=await r.text(); id=(t.match(/watch\?v=([\w-]{11})/)||[])[1]||""; }catch(e){} }
-    if(!id) return await go(()=>b.openLink("market://launch?id=com.google.android.youtube.tv"));
-    const r=await go(()=>b.openLink("https://www.youtube.com/watch?v="+id)); return {...r,video:"https://youtu.be/"+id}; }
+    if(!id) return await go(()=>b.openLink(["https://www.youtube.com/results?search_query="+encodeURIComponent(v),"market://launch?id=com.google.android.youtube.tv"].join("\n")));
+    const r=await go(()=>b.openLink(["https://www.youtube.com/watch?v="+id,"vnd.youtube:"+id,"https://youtu.be/"+id].join("\n"))); return {...r,video:"https://youtu.be/"+id}; }
   return {error:"Unknown TV action"}; }
 function tvSheet(askCode){ const b=tvB(); if(!b) return `<h3>📺 TV REMOTE</h3><small>Install the latest Nova APK to control your TV.</small><div class="row"><button class="btn" onclick="closeSheet()">Close</button></div>`;
   const st=tvSt(), K=(l,k)=>`<button class="btn" style="margin:3px;min-width:58px" onclick="tvControl('key','${k}')">${l}</button>`;
   return `<h3>📺 TV REMOTE</h3><small style="color:var(--mu)">${st.paired?("Paired: "+esc(st.name||st.host)):"Not paired yet – TV and phone must be on the same Wi-Fi."}</small>
   <div class="row" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn ${st.paired?"":"pri"}" onclick="$('tvRes').textContent='Looking for your TV…';tvControl('pair',$('tvIp').value)">${st.paired?"Pair again":"Find &amp; pair TV"}</button><input id="tvIp" placeholder="TV IP (optional)" style="width:140px" value="${esc(st.host||"")}"></div>
   ${askCode||(!st.paired&&TV_FOUND.length)?`<div class="fld"><label>Code shown on the TV</label><input id="tvCode" maxlength="6" style="text-transform:uppercase"><button class="btn pri" style="margin-top:6px" onclick="$('tvRes').textContent='Pairing…';tvControl('code',$('tvCode').value)">Pair</button></div>`:""}
-  ${st.paired?`<div style="text-align:center">${K("⏻","power")}${K("🏠","home")}${K("↩","back")}<br>${K("▲","up")}<br>${K("◀","left")}${K("OK","ok")}${K("▶","right")}<br>${K("▼","down")}<br>${K("⏮","previous")}${K("⏯","play_pause")}${K("⏭","next")}<br>${K("🔉","volume_down")}${K("🔇","mute")}${K("🔊","volume_up")}</div>
+  ${st.paired?`<div style="text-align:center">${K("Power","power")}${K("🏠","home")}${K("↩","back")}<br>${K("▲","up")}<br>${K("◀","left")}${K("OK","ok")}${K("▶","right")}<br>${K("▼","down")}<br>${K("⏮","previous")}${K("⏯","play_pause")}${K("⏭","next")}<br>${K("🔉","volume_down")}${K("🔇","mute")}${K("🔊","volume_up")}</div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${["YouTube","Netflix","Prime Video","Hotstar","JioCinema","Spotify"].map(a=>`<button class="btn" onclick="tvControl('open_app','${a}')">${a}</button>`).join("")}</div>`:""}
   <small id="tvRes" style="color:var(--mu);display:block;margin-top:8px"></small><div class="row" style="margin-top:8px"><button class="btn" onclick="closeSheet()">Close</button>${st.paired?`<button class="btn dng" onclick="tvB().forget();openSheet('tv')">Forget TV</button>`:""}</div>`; }
 function liveToggle(){ unlockAudio(); return LIVE.on?liveOff():liveOn(); }
@@ -1505,7 +1507,6 @@ const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0
 const FACES={
  avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true},
  brunette:{label:"Riya (brunette)",url:"./avatars/brunette.glb",body:"F",hair:true},
- maya:{label:"Maya (realistic)",url:"./avatars/maya.glb",body:"F"},
  vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}}
 };
 FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
