@@ -1362,18 +1362,19 @@ async function tvControl(action,value){
     b.pairStart(host); const r=await tvWait(["code_needed","error"],15000); if(r.type!=="code_needed") return {error:r.msg||"The TV didn't answer"}; return {ok:true,next:"A 6-character code is now on the TV screen. Ask the user to read it out, then call tv_control action code."}; }
   if(action==="code"){ b.pairCode(v); const r=await tvWait(["paired","error"],15000); return r.type==="paired"?{ok:true,paired:true}:{error:r.msg||"Pairing timed out"}; }
   if(!st.paired) return {error:"The TV isn't paired yet. Call tv_control action pair first."};
+  const multi=typeof b.ver==="function"; const lk=x=>b.openLink(multi?x:x.split("\n")[0]);
   const go=async fn=>{ fn(); const r=await tvWait(["ok","error","need_pair"],30000); return r.type==="ok"?{ok:true}:{error:r.msg||"The TV didn't respond"}; };
   if(action==="key"){ const codes=[]; for(const part of lv.split(/[,;]+| and /)){ const m=part.trim().match(/^([a-z_ ]+?)(?:\s*[x×*]\s*(\d+))?$/); if(!m) continue; const k=TVK[m[1].trim().replace(/\s+/g,"_")]; if(k==null) return {error:"Unknown key "+m[1]}; for(let i=0;i<Math.min(+m[2]||1,30);i++) codes.push(k); }
     if(!codes.length) return {error:"No key given"}; return await go(()=>b.keys(codes.join(","))); }
   if(action==="open_app"){ const pkg=/^[a-z][\w]*(\.[\w]+)+$/i.test(v)?v:(TVAPPS[lv]||TVAPPS[Object.keys(TVAPPS).find(k=>lv.includes(k))||""]); if(!pkg) return {error:"I don't know the TV package for "+v+". Pass the Android TV package name."};
     const web={"com.google.android.youtube.tv":"https://www.youtube.com","com.netflix.ninja":"https://www.netflix.com/title","com.amazon.amazonvideo.livingroom":"https://app.primevideo.com","in.startv.hotstar":"https://www.hotstar.com","com.jio.media.stb.ondemand":"https://www.jiocinema.com","com.spotify.tv.android":"spotify:","com.sonyliv":"https://www.sonyliv.com","com.graymatrix.did":"https://www.zee5.com"}[pkg];
     const alts=["market://launch?id="+pkg]; if(pkg==="in.startv.hotstar") alts.push("market://launch?id=in.startv.hotstar.dplus.tv"); if(web) alts.push(web);
-    return await go(()=>b.openLink(alts.join("\n"))); }
+    return await go(()=>lk(alts.join("\n"))); }
   if(action==="link") return await go(()=>b.openLink(v));
   if(action==="youtube"){ let id=(v.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)||[])[1]||(/^[\w-]{11}$/.test(v)?v:"");
     if(!id){ try{ const r=await fetch("https://r.jina.ai/https://www.youtube.com/results?search_query="+encodeURIComponent(v)); const t=await r.text(); id=(t.match(/watch\?v=([\w-]{11})/)||[])[1]||""; }catch(e){} }
-    if(!id) return await go(()=>b.openLink(["https://www.youtube.com/results?search_query="+encodeURIComponent(v),"market://launch?id=com.google.android.youtube.tv"].join("\n")));
-    const r=await go(()=>b.openLink(["https://www.youtube.com/watch?v="+id,"vnd.youtube:"+id,"https://youtu.be/"+id].join("\n"))); return {...r,video:"https://youtu.be/"+id}; }
+    if(!id) return await go(()=>lk(["https://www.youtube.com/results?search_query="+encodeURIComponent(v),"market://launch?id=com.google.android.youtube.tv"].join("\n")));
+    const r=await go(()=>lk(["https://www.youtube.com/watch?v="+id,"vnd.youtube:"+id,"https://youtu.be/"+id].join("\n"))); return {...r,video:"https://youtu.be/"+id}; }
   return {error:"Unknown TV action"}; }
 function tvSheet(askCode){ const b=tvB(); if(!b) return `<h3>📺 TV REMOTE</h3><small>Install the latest Nova APK to control your TV.</small><div class="row"><button class="btn" onclick="closeSheet()">Close</button></div>`;
   const st=tvSt(), K=(l,k)=>`<button class="btn" style="margin:3px;min-width:58px" onclick="tvControl('key','${k}')">${l}</button>`;
