@@ -259,6 +259,8 @@ const TOOLS=[
  T("phone_call_control","End the current phone call or answer a ringing call.",{action:S("end|answer")},["action"]),
  T("read_notifications","Read the user's recent phone notifications (WhatsApp, SMS, Gmail, any app) to summarise them or find a message. Returns key, app, title (sender/chat), text, time, canReply.",{app:S("optional app filter e.g. whatsapp"),minutes:N("look back this many minutes, default 180"),limit:N("max items, default 30")},[]),
  T("open_app","Open an app or system screen on the phone (whatsapp, youtube, maps, gmail, chrome, camera, settings, spotify...).",{app:S("app name")},["app"]),
+ T("shop_deals","Find the best current deal/price for a product on Indian online stores (Flipkart, Amazon.in, others) using live web search. Returns prices, offers and links; then speak the best deal. Set open to flipkart or amazon to also open that app's search.",{item:S("product, e.g. 'boAt Airdopes 141' or 'washing machine 7kg under 20000'"),open:S("optional: flipkart | amazon")},["item"]),
+ T("open_store","Open the Flipkart or Amazon app (or any shopping app: myntra, meesho, ajio, nykaa) on its search results for a query.",{store:S("flipkart | amazon | myntra | meesho | ajio | nykaa"),query:S("what to search")},["store","query"]),
  T("open_link","Open a web page, YouTube search, or Maps search/directions for the user.",{url:S("https URL"),maps_destination:S("place for directions (instead of url)"),youtube_query:S("YouTube search (instead of url)")}),
  T("device_status","Battery level, charging, network and screen info of the phone."),
  T("set_preferences","Change the assistant persona/voice mode or reply language when the user asks (e.g. 'switch to Friday', 'female voice', 'talk in Bhojpuri', 'romantic voice', 'be energetic').",{mode:S("jarvis (male butler) | friday (female) | dost (male desi buddy) | didi (female caring) | exec (male executive)"),language:S("auto|en|hi|bho|as|bn|ne|mai|ur|or|pa|gu|mr|ta|te|kn|ml|hinglish"),voice:S("optional exact voice name"),mood:S("speaking mood: auto|normal|romantic|caring|energetic|cheerful|calm|friendly|funny|serious|news|whisper|sad|hopeful|angry")})
@@ -403,7 +405,16 @@ const H={
    const r=JSON.parse(b.listNotifications(String(app||""),Math.round(+minutes||180),Math.round(+limit||30)));
    if(Array.isArray(r)) return {count:r.length,items:r.map(x=>({key:x.key,app:x.app,from:x.title,text:x.text,time:new Date(x.time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),canReply:x.canReply}))};
    return r; },
- open_app({app}){step("📱 Opening "+app);const b=bridge();let ok=false;if(b&&b.openApp){try{ok=b.openApp(app);}catch(e){}}
+ async shop_deals({item,open}){ step("🛒 Deals: "+item);
+   const r=await H.web_search({query:"best price today for "+item+" on Flipkart and Amazon.in India – current price, bank/exchange offers, which store is cheaper, with product links"});
+   if(open) H.open_store({store:open,query:item});
+   return {...r,tip:"Compare Flipkart vs Amazon price and offers, name the cheaper one and the price. Offer to open it."}; },
+ open_store({store,query}){ const q=encodeURIComponent(query||""); const st=String(store||"").toLowerCase();
+   const u=st.includes("flip")?"https://www.flipkart.com/search?q="+q:st.includes("amaz")?"https://www.amazon.in/s?k="+q:st.includes("myntra")?"https://www.myntra.com/"+q:st.includes("meesho")?"https://www.meesho.com/search?q="+q:st.includes("ajio")?"https://www.ajio.com/search/?text="+q:st.includes("nykaa")?"https://www.nykaa.com/search/result/?q="+q:"";
+   if(!u) return {error:"Unknown store"}; step("🛒 Opening "+store+": "+query); const tb=window.TvBridge; if(tb?.viewUrl&&tb.viewUrl(u)) return {ok:true,opened:store}; openURL(u); return {ok:true,opened:store}; },
+ open_app({app}){step("📱 Opening "+app);const b=bridge();let ok=false;
+   const tb=window.TvBridge; if(tb?.launchApp){ try{ const r=tb.launchApp(String(app)); if(r){ const bg=document.hidden&&tb.canOverlay&&!tb.canOverlay(); return {ok:true,opened:r.split("|")[0],note:bg?"Android may block opening apps while Nova is in the background – ask the user to allow 'Display over other apps' for Nova":undefined}; } }catch(e){} }
+   if(b&&b.openApp){try{ok=b.openApp(app);}catch(e){}}
    if(!ok){const map={youtube:"https://youtube.com",maps:"https://maps.google.com",gmail:"https://mail.google.com",whatsapp:"https://web.whatsapp.com",spotify:"https://open.spotify.com"};
      const k=Object.keys(map).find(k=>String(app).toLowerCase().includes(k));if(k){openURL(map[k]);ok=true;}}
    return {ok};},
@@ -790,7 +801,8 @@ setInterval(()=>{ if(document.hidden) return; autoHJ(); if(!BUSY&&!SPEAKING) mic
 if(!LS.get("v14_mic",0)){ if(window.AndroidBridge){ CFG.ears="phone"; CFG.heyJarvis=true; } LS.set("v14_mic",1); try{localStorage.setItem("nv_cfg",JSON.stringify(CFG));}catch(e){} }
 setTimeout(()=>{ try{ const b=bridge(); if(b?.isIgnoringBattery&&!b.isIgnoringBattery()&&!LS.get("batt_asked",0)){ LS.set("batt_asked",1); toast("Allow Nova to run in background so it hears you with the screen off"); setTimeout(()=>b.askIgnoreBattery(),1800); } }catch(e){} },4000);
 const autoHJ=()=>{ try{ if(!CFG.live&&CFG.heyJarvis===true&&bridge()?.heyJarvisRunning&&!bridge().heyJarvisRunning()) setHeyJarvis(true,true); }catch(e){} };
-setTimeout(autoHJ,1500); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(autoHJ,800); });
+setTimeout(autoHJ,1500);
+setTimeout(()=>{ try{ const tb=window.TvBridge; if(tb?.canOverlay&&!tb.canOverlay()&&!LS.get("v154_ov",0)){ LS.set("v154_ov",1); if(confirm("Let Nova open apps (NetMirror, Flipkart, Amazon…) even when it's in the background?\n\nTap OK, then turn on 'Display over other apps' for Nova.")) tb.askOverlay(); } }catch(e){} },4000); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(autoHJ,800); });
 $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;$("chips").appendChild(b);});
 
 $("inp").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("mic").click();}});
@@ -1304,14 +1316,9 @@ function liveUI(){ const m=$("mic"); if(!m) return; m.classList.toggle("live",LI
   const p=$("livePill"); if(p){ p.textContent=LIVE.on?(LIVE.ready?"● LIVE":"● connecting…"):"○ OFF"; p.classList.toggle("on",LIVE.on); } }
 function liveSys(){ return SYS()+`\n\nLIVE VOICE MODE: you are talking face to face in real time. Reply in short, natural spoken sentences (1-3 sentences unless asked for detail). No markdown, no lists, no URLs read aloud. Reply in the language the user speaks (Hindi, English, Bhojpuri, Assamese or a mix). If the user shares images or PDF pages, look at them carefully and answer about them. Use tools when needed; say a few words while a tool runs.`; }
 
-async function liveOn(silent){
-  if(LIVE.on) return true;
-  if(!CFG.key){ toast("Add your Gemini key in ⚙️ Settings first"); openSheet?.("set"); return false; }
-  const b=bridge(); try{ if(b?.hasMicPermission&&!b.hasMicPermission()){ b.requestMicPermission?.(); toast("Allow the microphone, then tap 🎙 again"); return false; } }catch(e){}
-  try{ if(b?.heyJarvisRunning&&b.heyJarvisRunning()) b.heyJarvisStop(); }catch(e){}   // one mic owner only
-  stopAll?.(); LIVE.on=true; CFG.live=true; save(); liveUI();
+async function liveMic(){
   try{ LIVE.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}); }
-  catch(e){ LIVE.on=false; CFG.live=false; save(); liveUI(); toast("Microphone blocked – allow it for Nova"); return false; }
+  catch(e){ return false; }
   try{ LIVE.ctx=new AudioContext({sampleRate:16000}); }catch(e){ LIVE.ctx=new AudioContext(); }
   try{ await LIVE.ctx.resume(); }catch(e){}
   const src=LIVE.ctx.createMediaStreamSource(LIVE.stream); const rate=LIVE.ctx.sampleRate;
@@ -1321,6 +1328,26 @@ async function liveOn(silent){
     for(let i=0;i<f.length;i++){ const v=Math.max(-1,Math.min(1,f[i])); out[i]=v<0?v*0x8000:v*0x7fff; }
     try{ LIVE.ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(out.buffer),mimeType:"audio/pcm;rate="+rate}}})); }catch(e){} };
   const mute=LIVE.ctx.createGain(); mute.gain.value=0; src.connect(LIVE.proc); LIVE.proc.connect(mute); mute.connect(LIVE.ctx.destination);
+  LIVE.micPaused=false; return true; }
+function liveMicStop(){ try{ LIVE.stream?.getTracks().forEach(t=>t.stop()); }catch(e){} try{ LIVE.proc&&(LIVE.proc.onaudioprocess=null); LIVE.ctx?.close(); }catch(e){} LIVE.stream=null; LIVE.ctx=null; LIVE.micPaused=true; try{ window.TvBridge?.audioReset?.(); }catch(e){} }
+/* earbuds/media guard: while another app plays music in the background, Nova lets go of the mic so audio stays in the earbuds and volume keys work */
+let MUSIC_QUIET=0, HJ_PAUSED=false;
+setInterval(async()=>{ const tb=window.TvBridge; if(!tb?.musicActive) return;
+  const ownAudio=Date.now()-(LIVE.lastAudio||0)<4000||STATE==="speak";
+  const music=!ownAudio&&tb.musicActive();
+  if(music){ MUSIC_QUIET=0;
+    if(LIVE.on&&!LIVE.micPaused&&document.hidden){ liveMicStop(); }
+    try{ const b=bridge(); if(!LIVE.on&&b?.heyJarvisRunning?.()){ b.heyJarvisStop(); HJ_PAUSED=true; try{ tb.audioReset(); }catch(e){} } }catch(e){}
+  } else { MUSIC_QUIET++;
+    if(MUSIC_QUIET>=3||!document.hidden){ if(LIVE.on&&LIVE.micPaused){ await liveMic(); } if(HJ_PAUSED&&CFG.heyJarvis){ HJ_PAUSED=false; setHeyJarvis(true,true); } } }
+},2000);
+async function liveOn(silent){
+  if(LIVE.on) return true;
+  if(!CFG.key){ toast("Add your Gemini key in ⚙️ Settings first"); openSheet?.("set"); return false; }
+  const b=bridge(); try{ if(b?.hasMicPermission&&!b.hasMicPermission()){ b.requestMicPermission?.(); toast("Allow the microphone, then tap 🎙 again"); return false; } }catch(e){}
+  try{ if(b?.heyJarvisRunning&&b.heyJarvisRunning()) b.heyJarvisStop(); }catch(e){}   // one mic owner only
+  stopAll?.(); LIVE.on=true; CFG.live=true; save(); liveUI();
+  if(!(await liveMic())){ LIVE.on=false; CFG.live=false; save(); liveUI(); toast("Microphone blocked – allow it for Nova"); return false; }
   try{ LIVE.pctx=LIVE.pctx||new AudioContext({sampleRate:24000}); LIVE.pctx.resume(); }catch(e){}
   try{ b?.liveKeep?.(true); }catch(e){}   // lets the mic keep working in other apps
   LIVE.tries=0; liveConnect(0); if(!silent) toast("Live on – just talk. Tap 🔴 to turn the mic off.");
@@ -1331,7 +1358,7 @@ function liveOff(){
   LIVE.on=false; LIVE.ready=false; CFG.live=false; save(); clearTimeout(LIVE.retry);
   try{ LIVE.ws?.close(1000); }catch(e){} LIVE.ws=null;
   try{ LIVE.proc?.disconnect(); }catch(e){} try{ LIVE.stream?.getTracks().forEach(t=>t.stop()); }catch(e){} try{ LIVE.ctx?.close(); }catch(e){}
-  LIVE.proc=LIVE.stream=LIVE.ctx=null; liveStopAudio(); setState("idle"); liveUI(); toast("Mic off");
+  LIVE.proc=LIVE.stream=LIVE.ctx=null; LIVE.micPaused=false; try{ window.TvBridge?.audioReset?.(); }catch(e){} liveStopAudio(); setState("idle"); liveUI(); toast("Mic off");
   try{ bridge()?.keepScreenOn?.(false); bridge()?.liveKeep?.(false); }catch(e){}
 }
 function setFrame(k){ CFG.frame=k; save(); try{ window.FACE?.fitCam?.(); }catch(e){} toast({face:"Face view",half:"Half body",knees:"¾ body",full:"Full body"}[k]||k); }
@@ -1344,7 +1371,7 @@ async function diaryCatchUp(){ if(!CFG.key||diaryCatchUp.busy) return; diaryCatc
       const t=partsText(j.candidates?.[0]).trim(); if(t){ DIARY[k]=t.replace(/\n+/g," ").slice(0,900); save(); } }catch(e){ break; } } }finally{ diaryCatchUp.busy=0; } }
 setTimeout(diaryCatchUp,8000); setInterval(diaryCatchUp,3600e3);
 /* ================= TV remote (Android TV Remote v2 via native TvBridge) ================= */
-const TVK={power:26,home:3,back:4,ok:23,enter:23,select:23,up:19,down:20,left:21,right:22,play_pause:85,play:126,pause:127,stop:86,next:87,previous:88,prev:88,rewind:89,forward:90,fast_forward:90,volume_up:24,volume_down:25,mute:164,menu:82,settings:176,input:178,channel_up:166,channel_down:167,search:84,guide:172,info:165};
+const TVK={power:26,power_on:224,wakeup:224,turn_on:224,on:224,power_off:223,sleep:223,turn_off:223,off:223,home:3,back:4,ok:23,enter:23,select:23,up:19,down:20,left:21,right:22,play_pause:85,play:126,pause:127,stop:86,next:87,previous:88,prev:88,rewind:89,forward:90,fast_forward:90,volume_up:24,volume_down:25,mute:164,menu:82,settings:176,input:178,channel_up:166,channel_down:167,search:84,guide:172,info:165};
 const TVAPPS={"youtube":"com.google.android.youtube.tv","netflix":"com.netflix.ninja","prime video":"com.amazon.amazonvideo.livingroom","amazon prime":"com.amazon.amazonvideo.livingroom","prime":"com.amazon.amazonvideo.livingroom","hotstar":"in.startv.hotstar","jiohotstar":"in.startv.hotstar","disney":"in.startv.hotstar","jiocinema":"com.jio.media.stb.ondemand","zee5":"com.graymatrix.did","sonyliv":"com.sonyliv","sony liv":"com.sonyliv","spotify":"com.spotify.tv.android","youtube music":"com.google.android.youtube.tvmusic","plex":"com.plexapp.android","apple tv":"com.apple.atve.androidtv.appletv","mx player":"com.mxtech.videoplayer.television","google tv":"com.google.android.apps.tv.launcherx","play store":"com.android.vending","settings":"com.android.tv.settings","chrome":"com.android.chrome","airtel xstream":"tv.accedo.airtel.wynk","jiotv":"com.jio.jioplay.tv","voot":"com.tv.v18.viola","aha":"ygn.aha.tv","mubi":"com.mubi","twitch":"tv.twitch.android.app","kodi":"org.xbmc.kodi","vlc":"org.videolan.vlc"};
 let TV_WAIT=null; window.onTv=e=>{ try{ if(e.type==="found"){ TV_FOUND=e.devices||[]; } if(TV_WAIT&&TV_WAIT.want.includes(e.type)){ const w=TV_WAIT; TV_WAIT=null; w.res(e); } else if(e.type==="error"||e.type==="paired") toast("📺 "+e.msg); if($("tvRes")){ $("tvRes").textContent=(e.type==="found"?("Found "+(e.devices||[]).length+" TV(s)"):(e.msg||e.type)); if(e.type==="found"||e.type==="paired"||e.type==="code_needed") $("shIn").innerHTML=tvSheet(e.type==="code_needed"); } }catch(x){} };
 let TV_FOUND=[];
@@ -1366,7 +1393,10 @@ async function tvControl(action,value){
   const go=async fn=>{ fn(); const r=await tvWait(["ok","error","need_pair"],30000); return r.type==="ok"?{ok:true}:{error:r.msg||"The TV didn't respond"}; };
   if(action==="key"){ const codes=[]; for(const part of lv.split(/[,;]+| and /)){ const m=part.trim().match(/^([a-z_ ]+?)(?:\s*[x×*]\s*(\d+))?$/); if(!m) continue; const k=TVK[m[1].trim().replace(/\s+/g,"_")]; if(k==null) return {error:"Unknown key "+m[1]}; for(let i=0;i<Math.min(+m[2]||1,30);i++) codes.push(k); }
     if(!codes.length) return {error:"No key given"}; return await go(()=>b.keys(codes.join(","))); }
-  if(action==="open_app"){ const pkg=/^[a-z][\w]*(\.[\w]+)+$/i.test(v)?v:(TVAPPS[lv]||TVAPPS[Object.keys(TVAPPS).find(k=>lv.includes(k))||""]); if(!pkg) return {error:"I don't know the TV package for "+v+". Pass the Android TV package name."};
+  if(action==="open_app"){ const pkg=/^[a-z][\w]*(\.[\w]+)+$/i.test(v)?v:(TVAPPS[lv]||TVAPPS[Object.keys(TVAPPS).find(k=>lv.includes(k))||""]); if(!pkg){ let seen=[]; try{ seen=JSON.parse(b.tvApps?.()||"{}").seen||[]; }catch(e){} const n=lv.replace(/[^a-z0-9]/g,"");
+      const hit=seen.find(p=>p.toLowerCase().replace(/[^a-z0-9]/g,"").includes(n))||seen.find(p=>n.includes(p.split(".").pop().toLowerCase()));
+      if(hit) return await go(()=>lk(["market://launch?id="+hit,"intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;package="+hit+";end"].join("\n")));
+      return {error:"I haven't seen "+v+" on the TV yet. Ask the user to open it once with the TV remote while Nova's TV remote is connected – Nova will remember it – or give its package name.", seen}; }
     const web={"com.google.android.youtube.tv":"https://www.youtube.com","com.netflix.ninja":"https://www.netflix.com/title","com.amazon.amazonvideo.livingroom":"https://app.primevideo.com","in.startv.hotstar":"https://www.hotstar.com","com.jio.media.stb.ondemand":"https://www.jiocinema.com","com.spotify.tv.android":"spotify:","com.sonyliv":"https://www.sonyliv.com","com.graymatrix.did":"https://www.zee5.com"}[pkg];
     const alts=["market://launch?id="+pkg]; if(pkg==="in.startv.hotstar") alts.push("market://launch?id=in.startv.hotstar.dplus.tv"); if(web) alts.push(web);
     return await go(()=>lk(alts.join("\n"))); }
