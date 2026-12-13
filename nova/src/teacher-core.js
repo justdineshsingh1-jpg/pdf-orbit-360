@@ -106,5 +106,74 @@ TC.weak=function(results){ const m={}; for(const r of results) for(const it of r
   return Object.values(m).filter(x=>x.bad>=1&&x.bad>=x.ok).sort((a,b)=>b.bad-a.bad).slice(0,8); };
 TC.progress=function(book){ const ch=(book.chapters||[]).filter(c=>!c.extra); const tot=ch.reduce((s,c)=>s+c.parts,0)||1; const done=ch.reduce((s,c)=>s+Math.min(c.parts,(c.doneParts||[]).length),0);
   return {pct:Math.round(done*100/tot),chaptersDone:ch.filter(c=>c.completed).length,chapters:ch.length}; };
+// ===== AUDIO NOTES (pure helpers; the app does the network + storage) =====
+TC.AVOICES=[["Kore","f","firm, clear"],["Aoede","f","breezy"],["Leda","f","youthful"],["Zephyr","f","bright"],["Callirrhoe","f","easy-going"],["Despina","f","smooth"],["Sulafat","f","warm"],["Achernar","f","soft"],["Vindemiatrix","f","gentle"],
+  ["Charon","m","informative"],["Puck","m","upbeat"],["Fenrir","m","lively"],["Orus","m","firm"],["Iapetus","m","clear"],["Sadaltager","m","knowledgeable"],["Algieba","m","smooth"],["Rasalgethi","m","informative"],["Achird","m","friendly"]];
+TC.ASTYLES={full:{label:"Full lesson",time:"10–20 min",words:"1600 to 2600",src:150000,max:12000},summary:{label:"Summary",time:"3–5 min",words:"450 to 700",src:90000,max:4000},quick:{label:"Quick revision",time:"~2 min",words:"250 to 320",src:60000,max:2500}};
+TC.ALANGS={en:"English",hi:"Hindi",hinglish:"Hinglish"};
+TC.aVoice=function(q,def){ const s=String(q||"").toLowerCase(); const hit=TC.AVOICES.find(v=>s.includes(v[0].toLowerCase())); if(hit) return hit[0];
+  if(/\b(female|woman|lady|girl|mahila|ladki|aurat)\b|महिला|लड़की/.test(s)) return "Kore"; if(/\b(male|man|boy|gents|aadmi|ladka)\b|पुरुष|लड़का/.test(s)) return "Charon"; return def||"Kore"; };
+TC.aLang=function(q,def){ const s=String(q||"").toLowerCase(); if(/hinglish/.test(s)) return "hinglish"; if(/\bhi\b|hindi|हिन्दी|हिंदी/.test(s)) return "hi"; if(/\ben\b|english|angrezi/.test(s)) return "en"; return def||"en"; };
+TC.aStyle=function(q,def){ const s=String(q||"").toLowerCase(); if(/quick|revision|2 ?min|short/.test(s)) return "quick"; if(/summary|saar|brief|\b[35] ?min/.test(s)) return "summary"; if(/full|lesson|detail|complete|poora/.test(s)) return "full"; return def||"summary"; };
+// chapter text for the script, built from the chapter's own chunks; every block is tagged with its page.
+// Long chapters are sampled evenly from start to end so the whole chapter is covered.
+TC.aSource=function(chunks,maxChars){ const byP=new Map(); for(const c of chunks){ if(!c||!c.t) continue; const a=byP.get(c.page)||[]; a.push(c); byP.set(c.page,a); }
+  const blocks=[...byP.keys()].sort((a,b)=>a-b).map(p=>{ const cs=byP.get(p).sort((a,b)=>a.k-b.k); let t=""; for(const c of cs){ const tt=c.t; const ov=t?Math.min(120,tt.length):0; let cut=0; for(let n=ov;n>=20;n--){ if(t.endsWith(tt.slice(0,n))){ cut=n; break; } } t+=(t&&!cut?" ":"")+tt.slice(cut); } return {p,t:"[p. "+p+"] "+t}; });
+  let total=blocks.reduce((s,b)=>s+b.t.length+1,0); if(total<=maxChars) return {text:blocks.map(b=>b.t).join("\n"),pages:blocks.map(b=>b.p)};
+  const per=Math.max(400,Math.floor(maxChars/blocks.length)); const out=blocks.map(b=>b.t.length>per?b.t.slice(0,per).replace(/\s+\S*$/,"")+" …":b.t);
+  let text=out.join("\n"); if(text.length>maxChars){ const step=text.length/maxChars; const keep=out.filter((_,i)=>Math.floor(i%Math.ceil(step))===0); text=keep.join("\n"); }
+  return {text,pages:blocks.map(b=>b.p)}; };
+TC.aPrompt=function(bookName,ch,src,style,lang){ const S=TC.ASTYLES[style]||TC.ASTYLES.summary;
+  const L=lang==="hi"?"Hindi in Devanagari script (keep technical terms in English where Indian students use them, e.g. \"management\", \"SWOT analysis\"). Say page numbers like \"पेज 112 पर\"."
+   :lang==="hinglish"?"Hinglish: conversational Hindi written in Roman (English) letters, mixed with English terms, the way Indian teachers speak in class. Say page numbers like \"page 112 par\"."
+   :"simple Indian English. Say page numbers like \"on page 112\".";
+  const what=style==="full"?"a FULL spoken lesson ("+S.words+" words, about "+S.time+"): go through the chapter in order, section by section, explain every key idea in simple language, use the examples the book gives, explain each formula or model step by step in words, and finish with a short recap of the main points."
+   :style==="quick"?"a QUICK REVISION ("+S.words+" words, about "+S.time+"): only the must-remember points, key terms with one-line meanings and any formulas, in crisp short sentences, then a 3-point recap."
+   :"a SPOKEN SUMMARY ("+S.words+" words, about "+S.time+"): the main ideas in order, key terms with one-line meanings, formulas in words, and a recap of the 3 most important points.";
+  return `Write the script for an AUDIO NOTE that a text-to-speech voice will read aloud. It is ${what}
+BOOK: "${bookName}". CHAPTER: ${ch.title} (pages ${ch.start}-${ch.end}).
+LANGUAGE: ${L}
+STRICT RULES:
+1. Use ONLY the facts, examples, numbers, definitions and formulas in the BOOK PASSAGES below. Do not add anything from outside knowledge, no new examples, no new numbers. If the passages do not cover something, leave it out.
+2. Mention page numbers naturally while speaking, using only page numbers that appear as [p. N] tags in the passages.
+3. It will be heard, not read: short sentences, no markdown, no bullet symbols, no tables, no headings, no emojis, no URLs, no brackets. Read formulas out in words (for example "profit equals revenue minus cost").
+4. Begin with one line naming the chapter and the book. Output only the script.
+
+BOOK PASSAGES (from the chapter's own pages ${ch.start}-${ch.end}):
+${src}`; };
+// tidy a script for speech and drop any page number that is not inside the chapter
+TC.aClean=function(t,start,end,lang){ let s=String(t||"").replace(/\r/g,"").replace(/```[a-z]*\n?|```/g,"").replace(/^#+\s*/gm,"").replace(/\*\*?|__|`/g,"").replace(/^\s*[-•*]\s+/gm,"").replace(/https?:\/\/\S+/g,"");
+  const bad=[], refs=[]; const ok=n=>n>=start&&n<=end;
+  const word=lang==="hi"?"पेज":"page";
+  s=s.replace(/\(\s*(?:p|pp|pg|page|pages)\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\)/gi,(m,a,b)=>{ a=+a; b=b?+b:a; if(!ok(a)||!ok(b)){ bad.push(a); return ""; } refs.push(a); return "("+word+" "+a+(b!==a?" to "+b:"")+")"; });
+  s=s.replace(/\[\s*p\.?\s*(\d+)\s*\]/gi,(m,a)=>{ a=+a; if(!ok(a)){ bad.push(a); return ""; } refs.push(a); return "("+word+" "+a+")"; });
+  s=s.replace(/((?:on|at|see|from|in)\s+)?(page|pages|पेज|पृष्ठ)\s+(\d+)(\s*(?:to|-|–|and|से)\s*(\d+))?(\s*(?:par|पर))?/gi,(m,pre,w,a,rng,b)=>{ a=+a; if(!ok(a)||(b&&!ok(+b))){ bad.push(a); return pre?"in this chapter":""; } refs.push(a); return m; });
+  s=s.replace(/\(\s*\)/g,"").replace(/[ \t]{2,}/g," ").replace(/ +([,.!?।])/g,"$1").replace(/\n{3,}/g,"\n\n").trim();
+  return {text:s,bad:[...new Set(bad)],refs:[...new Set(refs)].sort((a,b)=>a-b)}; };
+// split a script into TTS requests: whole paragraphs where possible, else sentences
+TC.aSplit=function(t,max=1500){ const paras=String(t).split(/\n+/).map(x=>x.trim()).filter(Boolean); const out=[]; let cur="";
+  const push=()=>{ if(cur.trim()) out.push(cur.trim()); cur=""; };
+  for(const p of paras){ if(p.length>max){ push(); for(const s of (p.match(/[^.!?।]+[.!?।]*["')]*\s*/g)||[p])){ if((cur+s).length>max&&cur) push(); if(s.length>max){ for(let i=0;i<s.length;i+=max){ cur=s.slice(i,i+max); push(); } continue; } cur+=s; } push(); continue; }
+    if((cur+"\n"+p).length>max) push(); cur+=(cur?"\n":"")+p; }
+  push(); return out; };
+TC.aWords=t=>(String(t).match(/[\p{L}\p{N}]+/gu)||[]).length;
+TC.aEstMin=(t,lang)=>Math.round(TC.aWords(t)/(lang==="hi"?120:140)*10)/10;
+// WAV (fallback when no MP3 encoder): 16-bit mono
+TC.wavHeader=function(bytes,rate){ const h=new Uint8Array(44), v=new DataView(h.buffer); const w=(o,s)=>{ for(let i=0;i<s.length;i++) h[o+i]=s.charCodeAt(i); };
+  w(0,"RIFF"); v.setUint32(4,36+bytes,true); w(8,"WAVE"); w(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40,bytes,true); return h; };
+// MP3 check: walks the frame headers (MPEG-1/2/2.5 layer III) and counts valid frames
+TC.mp3Check=function(u8){ let i=0; if(u8[0]===0x49&&u8[1]===0x44&&u8[2]===0x33) i=10+((u8[6]&127)<<21|(u8[7]&127)<<14|(u8[8]&127)<<7|(u8[9]&127));
+  const BR={1:[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320],2:[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160]}; const SR={3:[44100,48000,32000],2:[22050,24000,16000],0:[11025,12000,8000]};
+  let frames=0, first=null, bad=0, secs=0;
+  while(i+4<=u8.length){ if(u8[i]!==0xFF||(u8[i+1]&0xE0)!==0xE0){ bad++; i++; if(bad>4096) break; continue; }
+    const ver=(u8[i+1]>>3)&3, layer=(u8[i+1]>>1)&3, bri=u8[i+2]>>4, sri=(u8[i+2]>>2)&3, pad=(u8[i+2]>>1)&1; if(ver===1||layer!==1||bri===0||bri===15||sri===3){ bad++; i++; continue; }
+    const br=BR[ver===3?1:2][bri]*1000, sr=SR[ver][sri]; const len=Math.floor((ver===3?144:72)*br/sr)+pad; if(len<4) break;
+    if(!first) first={offset:i,mpeg:ver===3?1:ver===2?2:2.5,kbps:br/1000,rate:sr,mono:((u8[i+3]>>6)&3)===3};
+    frames++; secs+=(ver===3?1152:576)/sr; i+=len; }
+  return {ok:frames>0&&!!first,frames,first,secs:Math.round(secs*10)/10,junk:bad}; };
+TC.aFile=function(bookName,chNo,title,voice,ext){ const c=s=>String(s||"").replace(/[\\/:*?"<>|\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().slice(0,70);
+  return `${c(bookName)} - Ch${String(chNo).padStart(2,"0")} - ${c(String(title).replace(/^(chapter|unit|lesson)\s*\d+[:.\s-]*/i,""))||"Chapter"} (${c(voice)}).${ext||"mp3"}`; };
+TC.fmtDur=s=>{ s=Math.round(s||0); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };
+TC.fmtSize=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB";
 if(typeof module!=="undefined") module.exports=TC;
 /*TCORE_END*/

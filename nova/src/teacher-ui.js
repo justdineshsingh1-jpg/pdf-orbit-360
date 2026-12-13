@@ -1,8 +1,12 @@
 /* ================= JARVIS AI TEACHER: books -> courses, taught chapter by chapter ================= */
 const TDB={db:null,
-  async open(){ if(this.db) return this.db; this.db=await new Promise((res,rej)=>{ const r=indexedDB.open("nova-teacher",1);
-      r.onupgradeneeded=()=>{ const d=r.result; d.createObjectStore("books",{keyPath:"id"}); d.createObjectStore("files"); d.createObjectStore("pages"); d.createObjectStore("chunks"); d.createObjectStore("cache"); d.createObjectStore("results",{keyPath:"id"}); };
-      r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
+  async open(){ if(this.db) return this.db; this.db=await new Promise((res,rej)=>{ const r=indexedDB.open("nova-teacher",2);
+      // v1 → v2 only ADDS the audio stores; existing books, pages, chunks, cache and results are kept as they are
+      r.onupgradeneeded=()=>{ const d=r.result, has=n=>d.objectStoreNames.contains(n);
+        if(!has("books")) d.createObjectStore("books",{keyPath:"id"}); for(const n of ["files","pages","chunks","cache"]) if(!has(n)) d.createObjectStore(n);
+        if(!has("results")) d.createObjectStore("results",{keyPath:"id"}); if(!has("audio")) d.createObjectStore("audio"); if(!has("aparts")) d.createObjectStore("aparts"); };
+      r.onblocked=()=>{ try{ toast("Close other Nova tabs to finish the Teacher update"); }catch(e){} };
+      r.onsuccess=()=>{ const d=r.result; d.onversionchange=()=>{ d.close(); TDB.db=null; }; res(d); }; r.onerror=()=>rej(r.error); });
     try{ navigator.storage?.persist?.().then(ok=>{ TEACH.persisted=ok; }); }catch(e){} return this.db; },
   async tx(store,mode,fn){ const d=await this.open(); return new Promise((res,rej)=>{ const t=d.transaction(store,mode), st=t.objectStore(store); let out; const r=fn(st); if(r&&"onsuccess" in r) r.onsuccess=()=>{ out=r.result; }; t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }); },
   get(s,k){ return this.tx(s,"readonly",st=>st.get(k)); }, put(s,v,k){ return this.tx(s,"readwrite",st=>k===undefined?st.put(v):st.put(v,k)); },
@@ -162,11 +166,13 @@ async function tReport(b){ const res=(await TDB.all("results")).filter(r=>r.book
 // ---- backup so nothing is ever lost (even after uninstall)
 async function tBackup(withFiles){ const out={v:1,at:Date.now(),books:await TDB.all("books"),pages:{},chunks:{},cache:{},results:await TDB.all("results"),files:{}};
   for(const s of ["pages","chunks","cache"]){ const k=await TDB.keys(s), v=await TDB.all(s); k.forEach((kk,i)=>out[s][kk]=v[i]); }
-  if(withFiles) for(const b of out.books){ const f=await TDB.get("files",b.id); if(f) out.files[b.id]={name:b.file,type:f.type,b64:await fileB64(f)}; }
+  if(withFiles){ for(const b of out.books){ const f=await TDB.get("files",b.id); if(f) out.files[b.id]={name:b.file,type:f.type,b64:await fileB64(f)}; }
+    out.audio={}; const ak=await TDB.keys("audio"); for(const k of ak){ const r=await TDB.get("audio",k); if(r&&r.blob){ const {blob,...m}=r; out.audio[k]={...m,b64:await fileB64(blob)}; } } }
   const blob=new Blob([JSON.stringify(out)],{type:"application/json"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="nova-teacher-backup-"+new Date().toISOString().slice(0,10)+".json"; a.click(); toast("💾 Backup saved to Downloads"); }
 async function tRestore(f){ const j=JSON.parse(await f.text()); for(const b of j.books||[]) await TDB.put("books",b); for(const s of ["pages","chunks","cache"]) for(const k in j[s]||{}) await TDB.put(s,j[s][k],k);
   for(const r of j.results||[]) await TDB.put("results",r); for(const id in j.files||{}){ const x=j.files[id]; await TDB.put("files",new Blob([unb64(x.b64)],{type:x.type||""}),id); }
-  TEACH.ix={}; await tBooks(); toast("✅ Restored "+(j.books||[]).length+" books"); tRender(); }
+  for(const id in j.audio||{}){ const {b64,...m}=j.audio[id]; await TDB.put("audio",{...m,blob:new Blob([unb64(b64)],{type:m.mime||"audio/mpeg"})},id); } TEACH.alist=null;
+  TEACH.ix={}; await tBooks(); toast("✅ Restored "+(j.books||[]).length+" books"+(j.audio?" · "+Object.keys(j.audio).length+" audio notes":"")); tRender(); }
 async function tDelete(id){ if(!confirm("Delete this book and its progress?")) return; await TDB.del("books",id); await TDB.del("files",id); for(const s of ["pages","chunks","cache"]) await TDB.delRange(s,id+"|"); TEACH.ix={}; await tBooks(); tRender(); }
 // ---- dashboard (🎓)
 async function openTeacher(){ $("sh").style.display="block"; await tBooks(); TEACH.open=true; tRender(); tProcessAll(); }
@@ -189,7 +195,8 @@ async function tRender(){ if($("sh").style.display!=="block"||!TEACH.open) retur
       ${P?`<div style="max-height:160px;overflow:auto;font-size:13px;margin-top:6px">${P.pieces.map((t,k)=>`<p class="tpc" data-i="${k}" style="margin:4px 0;${k===P.i?"color:#7dd3fc":""}" onclick="TEACH.play.i=${k};tResume()">${esc(t)}</p>`).join("")}</div>`:""}</div>
       <div class="fld"><label>Ask the book (answers only from it, with pages)</label><div style="display:flex;gap:4px"><input id="tQ" placeholder="e.g. What is SWOT analysis?" style="flex:1"><button class="btn pri" onclick="tShow(tAsk(tBook('${b.id}'),$('tQ').value).then(r=>r.answer+(r.pages.length?'\\n\\nPages: '+r.pages.join(', '):'')),true)">Ask</button></div></div>
       <div id="tOut" style="white-space:pre-wrap;font-size:13px"></div>${tQuizHTML()}
-      <div class="fld"><label>Chapters (${esc(b.method||"")})</label>${b.chapters.map((x,k)=>`<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid #223;${x.extra?"opacity:.55":""}" onclick="tGo('${b.id}',${k},${Math.min((x.doneParts||[]).length,x.parts-1)})"><span>${x.completed?"✅":(x.doneParts||[]).length?"🟡":"⚪"}</span><span style="flex:1">${esc(x.title)} <small style="color:var(--mu)">p.${x.start}-${x.end}</small></span><small>${Math.round(Math.min(1,(x.doneParts||[]).length/x.parts)*100)}%</small></div>`).join("")}</div>`;
+      <div class="fld"><label>Chapters (${esc(b.method||"")})</label>${b.chapters.map((x,k)=>`<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid #223;${x.extra?"opacity:.55":""}" onclick="tGo('${b.id}',${k},${Math.min((x.doneParts||[]).length,x.parts-1)})"><span>${x.completed?"✅":(x.doneParts||[]).length?"🟡":"⚪"}</span><span style="flex:1">${esc(x.title)} <small style="color:var(--mu)">p.${x.start}-${x.end}</small></span><small>${Math.round(Math.min(1,(x.doneParts||[]).length/x.parts)*100)}%</small>${x.extra?"":`<button class="btn" style="padding:2px 6px" title="Audio notes" onclick="event.stopPropagation();TEACH.ach=${k};tRender().then(()=>document.getElementById('aSec')?.scrollIntoView({block:'start'}))">🎧</button>`}</div>`).join("")}</div>
+      ${await aSection(b)}`;
     h+=`<div style="display:flex;flex-wrap:wrap">${btn("💾 Backup","tBackup(false)")}${btn("💾 Backup with books","tBackup(true)")}${btn("♻️ Restore","$('tRest').click()")}${btn("🗑 Delete book",`tDelete('${b.id}')`)}</div>`; }
   else if(b&&b.status==="error") h+=btn("▶ Resume reading","TEACH.busy=null;tProcessAll()",1);
   h+=`<small style="color:var(--mu)">Saved on this phone ${TEACH.persisted?"permanently":""}. Tip: say "Jarvis, teach me the next lesson", "pause", "repeat", "test me" or ask any question about the book.</small><div>${btn("Close","TEACH.open=false;closeSheet()")}</div>`;
@@ -202,7 +209,7 @@ async function tGo(id,ci,part){ const b=tBook(id); if(!b) return; tUI(()=>tTeach
 async function tUI(fn){ const o=$("tOut"); if(o) o.textContent="⏳ Working…"; try{ const r=await fn(); if(o) o.textContent=r?.error?"⚠️ "+r.error:(r?.say||""); }catch(e){ if(o) o.textContent="⚠️ "+(e.message||e); } tRender(); }
 async function tShow(p,speakIt){ const o=$("tOut"); if(o) o.textContent="⏳ Working…"; try{ const t=await p; if($("tOut")) $("tOut").textContent=t; if(speakIt&&CFG.speak) speak(String(t).replace(/\n\nPages:.*$/s,"")); }catch(e){ if($("tOut")) $("tOut").textContent="⚠️ "+(e.message||e); } }
 // ---- voice / chat tool
-async function teacherTool({action,book,chapter,text}){ await tBooks(); const a=String(action||"").toLowerCase(); const live=typeof LIVE!=="undefined"&&LIVE.on;
+async function teacherTool({action,book,chapter,text,voice,style,lang}){ await tBooks(); const a=String(action||"").toLowerCase(); const live=typeof LIVE!=="undefined"&&LIVE.on;
   if(a==="books"||a==="list") return {books:TEACH.books.map(b=>({name:b.name,status:tStatus(b)}))};
   if(a==="dashboard"||a==="open_dashboard"){ openTeacher(); return {ok:true}; }
   const b=tBook(book); if(!b) return {error:"No book uploaded yet. Ask the user to tap 🎓 and upload a PDF, Word or text book."};
@@ -220,6 +227,180 @@ async function teacherTool({action,book,chapter,text}){ await tBooks(); const a=
   if(a==="quiz"||a==="test"){ const fin=/final|full|whole/i.test(text||""); const ty=/short/i.test(text||"")?"short":/long/i.test(text||"")?"long":"mcq"; return {...await tQuiz(b,fin?-1:ci,{n:fin?15:6,type:ty}),say:"Ask question 1 with its options and wait for the answer."}; }
   if(a==="answer") return await tAnswer(text||"");
   if(a==="progress") return await tReport(b);
+  if(a==="audio"||a==="audio_notes") return await aToolMake(b,{chapter,voice,style,lang,text});
+  if(a==="audio_list") return await aToolList(b);
+  if(a==="audio_play") return await aToolPlay(b,chapter);
+  if(a==="audio_pause"){ aQPause(); try{ TEACH.ap?.el?.pause(); }catch(e){} return {ok:true}; }
   return {error:"Unknown action"}; }
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden) tProcessAll(); });
-setTimeout(()=>{ tBooks().then(()=>tProcessAll()).catch(()=>{}); },4000);
+// ================= AUDIO NOTES: chapter scripts from the book → Gemini voice → MP3 saved on the phone =================
+// stores: "audio"  key bookId|ch|style|lang|voice → {meta…, blob}   (finished notes; never deleted automatically)
+//         "aparts" key <id>|meta and <id>|00007 → finished TTS chunks, so a killed app continues where it stopped
+const AOFF="Audio notes need internet (Gemini voice). Offline voices come in the next APK.";
+const AQ=Object.assign({items:[],paused:false},LS.get("t_aq",{}));   // queue survives restarts
+const aQSave=()=>LS.set("t_aq",{items:AQ.items,paused:AQ.paused,wait:AQ.wait||0});
+TEACH.aStyle=LS.get("t_astyle","summary"); TEACH.aLang=LS.get("t_alang","en"); TEACH.aVoice=LS.get("t_avoice","Kore"); TEACH.aRate=+LS.get("t_arate",1);
+TEACH.arun=null; TEACH.alist=null;
+const aId=(bid,ci,st,lg,v)=>[bid,ci,st,lg,v].join("|");
+const aCanMake=()=>navigator.onLine&&!!CFG.key;
+async function aList(force){ if(TEACH.alist&&!force) return TEACH.alist; const out=[]; for(const k of await TDB.keys("audio")){ const r=await TDB.get("audio",k); if(r){ const {blob,...m}=r; out.push({...m,id:k}); } }
+  TEACH.alist=out.sort((a,b)=>a.book===b.book?a.ci-b.ci||b.created-a.created:b.created-a.created); return TEACH.alist; }
+// the chapter's own chunks (the same ones the Teacher answers from)
+async function aChunks(b,c){ const rows=await TDB.tx("chunks","readonly",st=>st.getAll(IDBKeyRange.bound(b.id+"|"+PAD(c.start),b.id+"|"+PAD(c.end)))); return (rows||[]).flat(); }
+async function aScript(b,ci,style,lang){ const c=b.chapters[ci]; const key=`${b.id}|AS|${ci}|${style}|${lang}`; const hit=await TDB.get("cache",key); if(hit&&hit.text) return hit;
+  const S=TC.ASTYLES[style]; const src=TC.aSource(await aChunks(b,c),S.src); if(!src.text.trim()) throw new Error("This chapter has no readable text yet.");
+  const j=await gemini({systemInstruction:{parts:[{text:"You write spoken study notes strictly from the book passages you are given. Never add outside facts. Never invent page numbers."}]},
+    contents:[{role:"user",parts:[{text:TC.aPrompt(b.name,c,src.text,style,lang)}]}],generationConfig:{temperature:0.4,maxOutputTokens:S.max*(lang==="hi"?3:2)},_think:"low"},{timeout:240000,hedge:90000});
+  const raw=partsText(j.candidates?.[0]); if(!raw) throw new Error("Gemini returned no script – try again.");
+  const cl=TC.aClean(raw,c.start,c.end,lang); const out={text:cl.text,refs:cl.refs,dropped:cl.bad,pages:[c.start,c.end],model:j._model,at:Date.now()};
+  await TDB.put("cache",out,key); return out; }
+// one TTS request with a fixed voice; 429/5xx → wait (server's retryDelay or backoff) and retry, daily quota → next model
+async function aTTS(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{}); const pre=lang==="hi"?"Read this aloud in Hindi like a warm, clear teacher: ":lang==="hinglish"?"Read this aloud like a friendly Indian teacher speaking Hinglish: ":"Read this aloud like a warm, clear teacher: ";
+  let tries=0, lastErr="";
+  for(let round=0;round<2;round++){ let any=false;
+    for(const m of TTS_MODELS){ if((q[m]||0)>Date.now()) continue; any=true;
+      for(let a=0;a<3;a++){ if(signal?.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"}); tries++;
+        const ac=new AbortController(); const to=setTimeout(()=>ac.abort(),150000); let r, t="";
+        try{ r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},
+            body:JSON.stringify({contents:[{parts:[{text:pre+text}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}})}); }
+        catch(e){ clearTimeout(to); lastErr="network"; if(!navigator.onLine) throw Object.assign(new Error(AOFF),{code:"OFFLINE"}); await sleep(3000*(a+1)); continue; }
+        clearTimeout(to);
+        if(r.ok){ const j=await r.json(); const d=j.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData; if(!d){ lastErr="no audio"; await sleep(2000); continue; }
+          const u8=new Uint8Array(unb64(d.data)); let bytes=u8, rate=+(String(d.mimeType).match(/rate=(\d+)/)||[,24000])[1];
+          if(/wav/i.test(d.mimeType)||(u8[0]===82&&u8[1]===73)){ rate=new DataView(u8.buffer,u8.byteOffset).getUint32(24,true)||rate; bytes=u8.subarray(44); }
+          const pcm=new Int16Array(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+(bytes.byteLength&~1))); return {pcm,rate,model:m}; }
+        t=await r.text().catch(()=>""); lastErr=r.status+" "+((t.match(/"message":\s*"([^"]{0,140})/)||[,""])[1]);
+        if(r.status===400&&/API key not valid|API_KEY_INVALID/i.test(t)) throw new Error("Gemini key not accepted – check it in ⚙️ Settings.");
+        if(r.status===429){ const daily=/PerDay|per day|daily/i.test(t); const rd=+((t.match(/"retryDelay":\s*"(\d+)/)||[])[1]||0);
+          if(daily||rd>300){ const mm=t.match(/retry in (?:(\d+)h)?(?:(\d+)m)?/); q[m]=Date.now()+(mm&&(mm[1]||mm[2])?((+mm[1]||0)*3600+(+mm[2]||0)*60)*1000:(rd>300?rd*1000:3*3600e3)); LS.set("tts_quota",q); break; }
+          await sleep(Math.max(rd*1000,8000*2**a)); continue; }
+        if(r.status>=500){ await sleep(5000*2**a); continue; }
+        break; } }
+    if(!any) throw Object.assign(new Error("Gemini voice daily limit reached. Audio notes continue by themselves when the limit resets (or tap ▶ Resume later)."),{code:"QUOTA"});
+    await sleep(4000); }
+  throw new Error("Voice request failed after "+tries+" tries ("+lastErr+")"); }
+// MP3: lamejs (lib/lame/lame.min.js, loaded only when needed); without it the note is saved as WAV
+async function aLame(){ if(window.lamejs) return window.lamejs; try{ await loadScript("lib/lame/lame.min.js"); }catch(e){ return null; } return window.lamejs||null; }
+async function aMp3(L,pcm,rate,kbps=64){ const enc=new L.Mp3Encoder(1,rate,kbps); const out=[]; const B=1152*8;
+  for(let i=0,n=0;i<pcm.length;i+=B,n++){ const b=enc.encodeBuffer(pcm.subarray(i,i+B)); if(b.length) out.push(new Uint8Array(b)); if(n%40===39) await new Promise(r=>setTimeout(r,0)); }   // let the UI breathe const f=enc.flush(); if(f.length) out.push(new Uint8Array(f));
+  const n=out.reduce((s,x)=>s+x.length,0), u=new Uint8Array(n); let o=0; for(const x of out){ u.set(x,o); o+=x.length; } return u; }
+// make (or continue) one chapter's audio note
+async function aMake(b,ci,{style,lang,voice},onProg){ const c=b.chapters[ci]; if(!c) throw new Error("No such chapter"); const id=aId(b.id,ci,style,lang,voice);
+  if(await TDB.get("audio",id)) return {id,exists:true};
+  if(!aCanMake()) throw Object.assign(new Error(navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":AOFF),{code:"OFFLINE"});
+  const sig=TEACH.arun||{}; onProg?.({phase:"script"});
+  const sc=await aScript(b,ci,style,lang); const pieces=TC.aSplit(sc.text,1500);
+  let meta=await TDB.get("aparts",id+"|meta");
+  if(!meta||meta.n!==pieces.length){ const L=await aLame(); meta={id,n:pieces.length,fmt:L?"mp3":"pcm",rate:24000,started:Date.now()}; await TDB.put("aparts",meta,id+"|meta"); }
+  const L=meta.fmt==="mp3"?await aLame():null; if(meta.fmt==="mp3"&&!L) throw new Error("The MP3 encoder didn't load – check internet and tap Resume.");
+  for(let k=0;k<pieces.length;k++){ const pk=id+"|"+PAD(k); if(await TDB.get("aparts",pk)) continue;
+    if(sig.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"});
+    onProg?.({phase:"voice",k:k+1,n:pieces.length});
+    const t=await aTTS(pieces[k],voice,lang,{signal:sig}); meta.rate=t.rate;
+    const rec={samples:t.pcm.length,rate:t.rate,fmt:meta.fmt,data:meta.fmt==="mp3"?await aMp3(L,t.pcm,t.rate):new Uint8Array(t.pcm.buffer)};
+    await TDB.put("aparts",rec,pk); await TDB.put("aparts",meta,id+"|meta"); }
+  onProg?.({phase:"save",k:pieces.length,n:pieces.length});
+  const parts=[]; let samples=0, rate=meta.rate; for(let k=0;k<pieces.length;k++){ const r=await TDB.get("aparts",id+"|"+PAD(k)); if(!r) throw new Error("A voice chunk is missing – tap Resume."); parts.push(r.data); samples+=r.samples; rate=r.rate; }
+  const mime=meta.fmt==="mp3"?"audio/mpeg":"audio/wav"; const bytes=parts.reduce((s,x)=>s+x.byteLength,0);
+  const blob=new Blob(meta.fmt==="mp3"?parts:[TC.wavHeader(bytes,rate),...parts],{type:mime});
+  const chNo=b.chapters.filter((x,i)=>!x.extra&&i<=ci).length; const vv=TC.AVOICES.find(v=>v[0]===voice)||[voice,"?"];
+  const rec={book:b.id,bookName:b.name,ci,chNo,title:c.title,pages:[c.start,c.end],voice,gender:vv[1]==="f"?"female":vv[1]==="m"?"male":"",style,lang,dur:samples/rate,size:blob.size,mime,
+    file:TC.aFile(b.name,chNo,c.title,voice,meta.fmt==="mp3"?"mp3":"wav"),refs:sc.refs,created:Date.now(),blob};
+  await TDB.put("audio",rec,id); await TDB.delRange("aparts",id+"|");   // temporary chunks only; the finished note stays
+  try{ if(!TEACH.persisted) navigator.storage?.persist?.().then(ok=>{ TEACH.persisted=ok; }); }catch(e){}
+  TEACH.alist=null; return {id,rec}; }
+// ---- queue: one chapter at a time in the background, pause / resume, survives an app restart
+function aQAdd(items){ let n=0; for(const it of items){ const id=aId(it.book,it.ci,it.style,it.lang,it.voice); if(AQ.items.some(x=>aId(x.book,x.ci,x.style,x.lang,x.voice)===id)) continue; AQ.items.push(it); n++; } AQ.paused=false; aQSave(); aQRun(); return n; }
+function aQPause(){ AQ.paused=true; aQSave(); if(TEACH.arun) TEACH.arun.paused=true; aStat(); }
+function aQResume(){ AQ.paused=false; AQ.wait=0; TEACH.alastErr=""; aQSave(); aQRun(); aStat(); }
+function aQCancel(){ if(!confirm("Clear the audio queue? Notes already saved stay.")) return; AQ.items=[]; aQSave(); if(TEACH.arun) TEACH.arun.paused=true; tRender(); }
+async function aQRun(){ if(TEACH.arun||AQ.paused||!AQ.items.length) return; if(!aCanMake()){ aStat(); return; } if((AQ.wait||0)>Date.now()){ aStat(); return; } AQ.wait=0;
+  const R=TEACH.arun={paused:false,msg:"",err:""};
+  try{ while(AQ.items.length&&!AQ.paused){ const it=AQ.items[0]; await tBooks(); const b=TEACH.books.find(x=>x.id===it.book);
+      if(!b||!b.chapters[it.ci]){ AQ.items.shift(); aQSave(); continue; }
+      R.it=it; R.title=b.chapters[it.ci].title;
+      try{ await aMake(b,it.ci,it,p=>{ R.msg=p.phase==="script"?"✍️ Writing the script from the book…":p.phase==="save"?"💾 Saving MP3…":`🎙 Voice chunk ${p.k}/${p.n}`; aStat(); });
+        AQ.items.shift(); aQSave(); TEACH.alist=null; R.err=""; try{ toast("🎧 Audio notes ready: "+R.title); }catch(e){} }
+      catch(e){ if(e.code==="PAUSED") break; R.err=e.message||String(e);
+        if(e.code==="OFFLINE") break;                                   // continues by itself when back online
+        if(e.code==="QUOTA"){ const q=LS.get("tts_quota",{}); const t=Math.min(...TTS_MODELS.map(m=>q[m]||0).filter(x=>x>Date.now()),Date.now()+3*3600e3); AQ.wait=t; aQSave(); setTimeout(()=>aQRun(),Math.max(60000,t-Date.now()+5000)); break; }
+        AQ.paused=true; aQSave(); break; }   // any other error: pause, never loop
+      try{ tRender(); }catch(e){} } }
+  finally{ TEACH.arun=null; TEACH.alastErr=R.err; try{ tRender(); }catch(e){} } }
+function aStat(){ const e=document.getElementById("aProg"); if(!e) return; e.textContent=aStatText(); }
+function aStatText(){ const R=TEACH.arun; if(R) return (R.paused?"⏸ Pausing after this chunk… ":"")+"“"+R.title+"” "+R.msg+(AQ.items.length>1?` · ${AQ.items.length-1} more queued`:"");
+  if(!AQ.items.length) return TEACH.alastErr?"⚠️ "+TEACH.alastErr:""; if(!aCanMake()) return AOFF+` (${AQ.items.length} waiting)`;
+  if((AQ.wait||0)>Date.now()) return `⏳ Gemini voice limit reached – continues at ${new Date(AQ.wait).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} by itself · ${AQ.items.length} queued`;
+  return (AQ.paused?"⏸ Paused":"⏳ Waiting")+` · ${AQ.items.length} chapter${AQ.items.length>1?"s":""} queued`+(TEACH.alastErr?" · ⚠️ "+TEACH.alastErr:""); }
+// ---- play in the app (speed 0.75–2×, position remembered per note)
+async function aPlay(id){ const P=TEACH.ap; if(P&&P.id===id){ if(P.el.paused){ try{ hushAll(); }catch(e){} P.el.play(); } else P.el.pause(); tRender(); return; }
+  aStop(); const r=await TDB.get("audio",id); if(!r) return; try{ if(TEACH.play&&!TEACH.play.paused) tPause(); hushAll(); }catch(e){}
+  const url=URL.createObjectURL(r.blob), el=new Audio(url); const pos=LS.get("t_apos",{}); el.playbackRate=TEACH.aRate; TEACH.ap={id,el,url,title:r.title};
+  el.addEventListener("loadedmetadata",()=>{ if(pos[id]&&pos[id]<el.duration-3) el.currentTime=pos[id]; el.playbackRate=TEACH.aRate; });
+  let last=0; el.addEventListener("timeupdate",()=>{ const now=Date.now(); if(now-last>4000){ last=now; const p=LS.get("t_apos",{}); p[id]=el.currentTime; LS.set("t_apos",p); } const e=document.getElementById("aPos"); if(e) e.textContent=TC.fmtDur(el.currentTime)+" / "+TC.fmtDur(el.duration||r.dur); });
+  el.addEventListener("pause",()=>{ const p=LS.get("t_apos",{}); p[id]=el.currentTime; LS.set("t_apos",p); });
+  el.addEventListener("ended",()=>{ const p=LS.get("t_apos",{}); delete p[id]; LS.set("t_apos",p); tRender(); });
+  await el.play().catch(()=>{}); tRender(); }
+function aStop(){ const P=TEACH.ap; if(!P) return; try{ P.el.pause(); URL.revokeObjectURL(P.url); }catch(e){} TEACH.ap=null; }
+function aSeek(d){ const P=TEACH.ap; if(P) P.el.currentTime=Math.max(0,P.el.currentTime+d); }
+function aRate(v){ TEACH.aRate=+v; LS.set("t_arate",TEACH.aRate); if(TEACH.ap) TEACH.ap.el.playbackRate=TEACH.aRate; }
+// ---- download: native save bridge if the APK has one, else share sheet, else a normal download link (+ data: link fallback)
+async function aDownload(id){ const r=await TDB.get("audio",id); if(!r) return; const name=r.file||"audio-notes.mp3"; const nb=window.TvBridge?.saveFile?window.TvBridge:window.AndroidBridge?.saveFile?window.AndroidBridge:null;
+  if(nb){ try{ const ok=nb.saveFile(name,await fileB64(r.blob),r.mime); toast(ok===false?"⚠️ Couldn't save":"⬇ Saved to Downloads: "+name); return; }catch(e){} }
+  const file=typeof File!=="undefined"?new File([r.blob],name,{type:r.mime}):null;
+  if(file&&navigator.canShare?.({files:[file]})){ try{ await navigator.share({files:[file],title:name}); return; }catch(e){ if(e.name==="AbortError") return; } }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(r.blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  if(bridge()){ // the Nova APK (v1.5.9) has no download handler for blob links yet: offer a data: link too
+    if(r.size<25*1048576){ const fr=new FileReader(); fr.onload=()=>{ const d=document.createElement("a"); d.href=fr.result; d.download=name; d.click(); }; fr.readAsDataURL(r.blob); }
+    toast("⬇ If nothing was saved, this APK can't save files yet – the next APK adds it. The note still plays here, offline."); }
+  else toast("⬇ "+name); }
+async function aDelete(id){ const r=await TDB.get("audio",id); if(!r) return false; if(!confirm(`Delete the audio note “${r.title}” (${r.voice}, ${TC.ASTYLES[r.style]?.label||r.style})? This can't be undone.`)) return false;
+  if(TEACH.ap?.id===id) aStop(); await TDB.del("audio",id); const p=LS.get("t_apos",{}); delete p[id]; LS.set("t_apos",p); TEACH.alist=null; tRender(); return true; }
+// ---- ▶ voice preview (a short sample, cached)
+const APREV={en:"Hello! I'm your audio teacher. Let's revise this chapter together, one simple idea at a time.",hi:"नमस्ते! मैं आपका ऑडियो टीचर हूँ। चलिए, इस अध्याय को आसान भाषा में एक-एक करके दोहराते हैं।",hinglish:"Namaste! Main aapka audio teacher hoon. Chaliye, is chapter ko simple language mein revise karte hain."};
+async function aPreview(voice,lang){ if(!aCanMake()){ toast(AOFF); return; } const key="AP|"+voice+"|"+lang; let blob=await TDB.get("cache",key);
+  if(!blob){ toast("🔊 Getting a sample of "+voice+"…"); const t=await aTTS(APREV[lang]||APREV.en,voice,lang); const pcm=new Uint8Array(t.pcm.buffer); blob=new Blob([TC.wavHeader(pcm.length,t.rate),pcm],{type:"audio/wav"}); await TDB.put("cache",blob,key); }
+  try{ hushAll(); }catch(e){} const el=new Audio(URL.createObjectURL(blob)); el.play().catch(()=>{}); }
+// ---- dashboard section
+async function aSection(b){ const L=await aList(); const mine=L.filter(x=>x.book===b.id); const orphans=L.filter(x=>!TEACH.books.some(bb=>bb.id===x.book));
+  const ci=TEACH.ach!=null&&b.chapters[TEACH.ach]&&!b.chapters[TEACH.ach].extra?TEACH.ach:(b.cur?.ch??b.chapters.findIndex(c=>!c.extra)); const off=!aCanMake();
+  const opt=(arr,cur)=>arr.map(([v,t])=>`<option value="${v}" ${v===cur?"selected":""}>${t}</option>`).join("");
+  const voices=TC.AVOICES.map(v=>[v[0],`${v[0]} – ${v[1]==="f"?"female":"male"}, ${v[2]}`]);
+  const row=x=>{ const playing=TEACH.ap?.id===x.id; return `<div style="padding:6px 0;border-bottom:1px solid #223"><div><b>${esc(x.title)}</b></div><small style="color:var(--mu)">🎙 ${esc(x.voice)} (${x.gender||"?"}) · ${esc(TC.ASTYLES[x.style]?.label||x.style)} · ${esc(TC.ALANGS[x.lang]||x.lang)} · ${TC.fmtDur(x.dur)} · ${TC.fmtSize(x.size)}${x.mime==="audio/wav"?" · WAV":""}</small>
+    <div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:3px"><button class="btn ${playing?"pri":""}" onclick="aPlay('${x.id}')">${playing&&!TEACH.ap.el.paused?"⏸ Pause":"▶ Play"}</button><button class="btn" onclick="aDownload('${x.id}')">⬇ Download</button><button class="btn" onclick="aDelete('${x.id}')">🗑</button></div>
+    ${playing?`<div style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px"><button class="btn" onclick="aSeek(-15)">⏪ 15s</button><button class="btn" onclick="aSeek(15)">15s ⏩</button><span id="aPos">${TC.fmtDur(TEACH.ap.el.currentTime)} / ${TC.fmtDur(x.dur)}</span>
+      <select onchange="aRate(this.value)">${opt([["0.75","0.75×"],["1","1×"],["1.25","1.25×"],["1.5","1.5×"],["1.75","1.75×"],["2","2×"]],String(TEACH.aRate))}</select></div>`:""}</div>`; };
+  const q=AQ.items.length||TEACH.arun;
+  return `<div class="fld" id="aSec"><label>🎧 Audio notes – listen anywhere, download as MP3</label>
+   ${off?`<div style="color:#fbbf24;font-size:13px;margin:4px 0">${navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":AOFF} Saved notes below still play offline.</div>`:""}
+   <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">
+    <select onchange="TEACH.ach=+this.value" style="max-width:100%">${b.chapters.map((c,k)=>c.extra?"":`<option value="${k}" ${k===ci?"selected":""}>${esc(c.title.slice(0,60))}</option>`).join("")}</select>
+    <select onchange="TEACH.aStyle=this.value;LS.set('t_astyle',this.value)">${opt(Object.entries(TC.ASTYLES).map(([k,v])=>[k,v.label+" ("+v.time+")"]),TEACH.aStyle)}</select>
+    <select onchange="TEACH.aLang=this.value;LS.set('t_alang',this.value)">${opt(Object.entries(TC.ALANGS),TEACH.aLang)}</select>
+    <select id="aVoiceSel" onchange="TEACH.aVoice=this.value;LS.set('t_avoice',this.value)">${opt(voices,TEACH.aVoice)}</select>
+    <button class="btn" title="Hear a sample" onclick="aPreview(TEACH.aVoice,TEACH.aLang).catch(e=>toast('⚠️ '+e.message))">▶ Preview</button></div>
+   <div style="display:flex;flex-wrap:wrap;margin-top:4px"><button class="btn pri" ${off?"disabled":""} onclick="aQAdd([{book:'${b.id}',ci:(TEACH.ach!=null?TEACH.ach:${ci}),style:TEACH.aStyle,lang:TEACH.aLang,voice:TEACH.aVoice}]);tRender()">🎧 Make audio for this chapter</button>
+    <button class="btn" ${off?"disabled":""} onclick="aAll('${b.id}')">🎧 Make audio for all chapters</button>
+    ${q?(AQ.paused&&!TEACH.arun?`<button class="btn" onclick="aQResume()">▶ Resume</button>`:`<button class="btn" onclick="aQPause()">⏸ Pause</button>`)+`<button class="btn" onclick="aQCancel()">✖ Clear queue</button>`:""}</div>
+   <small id="aProg" style="display:block;color:#7dd3fc;margin:4px 0">${esc(aStatText())}</small>
+   ${mine.length?mine.map(row).join(""):`<small style="color:var(--mu)">No audio notes for this book yet. Pick a chapter, style, language and voice, then tap Make audio.</small>`}
+   ${orphans.length?`<div style="margin-top:6px"><small style="color:var(--mu)">From deleted books</small>${orphans.map(row).join("")}</div>`:""}</div>`; }
+async function aAll(bid){ const b=tBook(bid); if(!b) return; const L=await aList(); const it=b.chapters.map((c,k)=>({c,k})).filter(({c,k})=>!c.extra&&!L.some(x=>x.id===aId(b.id,k,TEACH.aStyle,TEACH.aLang,TEACH.aVoice)))
+  .map(({k})=>({book:b.id,ci:k,style:TEACH.aStyle,lang:TEACH.aLang,voice:TEACH.aVoice}));
+  if(!it.length){ toast("All chapters already have these audio notes"); return; }
+  if(!confirm(`Make ${TC.ASTYLES[TEACH.aStyle].label} audio for ${it.length} chapters with ${TEACH.aVoice}? It runs in the background one chapter at a time; you can pause any time.`)) return; aQAdd(it); tRender(); }
+// ---- voice / chat tool
+async function aToolMake(b,{chapter,voice,style,lang,text}){ const hint=[voice,style,lang,text].filter(Boolean).join(" ");
+  const st=TC.ASTYLES[style]?style:TC.aStyle(style||text,TEACH.aStyle), lg=TC.ALANGS[lang]?lang:TC.aLang(lang||text,TEACH.aLang), v=TC.aVoice(voice||text,TEACH.aVoice);
+  if(!aCanMake()) return {error:navigator.onLine?"Audio notes need a Gemini key in Settings.":AOFF};
+  let list; if(/^(all|every|sab|saare|poori)/i.test(String(chapter||""))||/all chapters|every chapter|sab chapter|saare chapter/i.test(hint)) list=b.chapters.map((c,k)=>c.extra?null:k).filter(k=>k!=null);
+  else { const c=chapter!=null&&chapter!==""?tChap(b,chapter):b.chapters[b.cur?.ch??0]; if(!c) return {error:"No chapter matching "+chapter,chapters:b.chapters.filter(c=>!c.extra).map(c=>c.title)}; list=[c.i??b.chapters.indexOf(c)]; }
+  const n=aQAdd(list.map(ci=>({book:b.id,ci,style:st,lang:lg,voice:v}))); const vv=TC.AVOICES.find(x=>x[0]===v);
+  return {queued:n,chapters:list.map(k=>b.chapters[k].title),voice:v+" ("+(vv?.[1]==="f"?"female":"male")+")",style:TC.ASTYLES[st].label,language:TC.ALANGS[lg],
+    estimate:`about ${st==="full"?"4-8":st==="summary"?"1-3":"1-2"} minutes per chapter while online`,note:"It is being made in the background; it will appear under 🎧 Audio notes in the Teacher dashboard, ready to play or download as MP3. Tell the user that in one short line."}; }
+async function aToolList(b){ const L=(await aList(true)).filter(x=>x.book===b.id);
+  return {book:b.name,audio_notes:L.map(x=>({chapter:x.title,voice:x.voice+" ("+x.gender+")",style:TC.ASTYLES[x.style]?.label,language:TC.ALANGS[x.lang],duration:TC.fmtDur(x.dur),size:TC.fmtSize(x.size)})),queue:aStatText()||"empty"}; }
+async function aToolPlay(b,chapter){ const L=(await aList(true)).filter(x=>x.book===b.id); const c=chapter!=null&&chapter!==""?tChap(b,chapter):null; const x=c?L.find(r=>r.ci===b.chapters.indexOf(c)):L[0];
+  if(!x) return {error:"No audio note for that chapter yet. Offer to make one."}; await aPlay(x.id); return {ok:true,playing:x.title,note:"Playing. Reply with nothing."}; }
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ tProcessAll(); aQRun(); } });
+window.addEventListener?.("online",()=>{ aQRun(); });
+setTimeout(()=>{ tBooks().then(()=>{ tProcessAll(); aQRun(); }).catch(()=>{}); },4000);
