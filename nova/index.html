@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
+<meta name="nova-build" content="nova-web-v1.6.0-b1">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -71,6 +72,15 @@ header{background:linear-gradient(rgba(11,15,23,.75),transparent)}
 footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
 #faceLoad{position:fixed;top:45%;left:0;right:0;text-align:center;color:#8a97ab;font-size:14px;z-index:0}
 #livePill{white-space:nowrap;border:1px solid #555;background:#222;color:#aaa;border-radius:16px;padding:6px 10px;font-weight:700;font-size:12px;margin-right:4px}#livePill.on{background:#b3122e;color:#fff;border-color:#ff4d6d;box-shadow:0 0 10px #ff4d6d88}#mic.live{background:#b3122e!important;animation:lp 1.6s infinite}@keyframes lp{0%{box-shadow:0 0 0 0 #ff4d6d99}70%{box-shadow:0 0 0 14px #ff4d6d00}100%{box-shadow:0 0 0 0 #ff4d6d00}}
+#aiPill{font-size:10.5px;color:var(--a2);max-width:56vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hud{display:flex;gap:6px;align-items:center;justify-content:center}
+#netB{font-size:11px;padding:3px 8px;border-radius:10px;background:rgba(11,15,23,.55);letter-spacing:.06em}#netB.on{color:var(--ok)}#netB.off{color:var(--w)}
+#state.int{color:var(--w)}
+.truth{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.tb{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#13324d;align-self:flex-start}
+.tb.verified{background:#064e3b;color:#a7f3d0}.tb.partial{background:#4a3a08;color:#fde68a}.tb.unverified{background:#4c1d1d;color:#fecaca}.tb.offline{background:#1f2937;color:#cbd5e1}
+a.scard{display:flex;flex-direction:column;background:#0a2236;border:1px solid var(--ln);border-radius:10px;padding:6px 9px;text-decoration:none;color:var(--tx)}
+a.scard b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a.scard small{font-size:11px;color:var(--mu)}
 </style>
 <script type="importmap">
 { "imports": { "three": "./lib/three/core/three.module.js", "three/addons/": "./lib/three/addons/", "talkinghead": "./lib/th/talkinghead.mjs" } }
@@ -80,7 +90,7 @@ footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
 <div id="avatar"></div><div id="faceLoad">Loading face…</div>
 <div id="app">
   <header>
-    <div><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div></div>
+    <div><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div><div class="s" id="aiPill" onclick="openSheet('ai')"></div></div>
     <span class="sp"></span>
     <button id="livePill" title="Live voice on/off" onclick="liveToggle()">○ OFF</button>
     <button class="ib" title="Reminders & tasks" onclick="openSheet('plan')">⏰</button>
@@ -91,9 +101,10 @@ footer{background:linear-gradient(transparent,rgba(11,15,23,.9) 40%)}
     <button class="ib" title="Expressions" onclick="document.body.classList.toggle('exp')">😊</button>
     <button class="ib" title="Show or hide chat" onclick="document.body.classList.toggle('facefull');LS.set('showchat',!document.body.classList.contains('facefull'))">💬</button>
     <button class="ib" title="Memory" onclick="openSheet('mem')">🧠</button>
+    <button class="ib" title="AI providers" onclick="openSheet('ai')">🔌</button>
     <button class="ib" title="Settings" onclick="openSheet('set')">⚙️</button>
   </header>
-  <div id="orbWrap"><canvas id="orb" width="300" height="300"></canvas><div id="state">Standing by</div></div>
+  <div id="orbWrap"><canvas id="orb" width="300" height="300"></canvas><div id="hud"><div id="state">Standing by</div><span id="netB"></span></div></div>
   <div id="log"></div>
   <div id="expBar"></div>
   <div class="chips" id="chips"></div>
@@ -161,9 +172,9 @@ const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
 const API="https://generativelanguage.googleapis.com/v1beta/models/";
 const models=()=>CFG.models.split(",").map(s=>s.trim()).filter(Boolean);
 const NOTHINK={},BUSYMODEL={};
-async function gemini(body,{signal,timeout=40000,hedge=2500,onText}={}){
-  if(!CFG.key) throw new Error("NO_KEY");
-  const ms=models(); const fresh=m=>!(Date.now()-(BUSYMODEL[m]||0)<90000);
+async function gemini(body,{signal,timeout=40000,hedge=2500,onText,key,models:mList}={}){
+  const KEY=key||CFG.key; if(!KEY) throw new Error("NO_KEY");
+  const ms=(mList&&mList.length)?mList:models(); const fresh=m=>!(Date.now()-(BUSYMODEL[m]||0)<90000);
   const order=[...ms.filter(fresh),...ms.filter(m=>!fresh(m))];
   const errs=[]; const ctrls=[]; let done=false, idx=0, running=0, badKey=false, winner=null;
   const claim=ac=>{ if(winner&&winner!==ac) return false; winner=ac; ctrls.forEach(c=>{ if(c!==ac) try{c.abort()}catch(e){} }); return true; };
@@ -175,7 +186,7 @@ async function gemini(body,{signal,timeout=40000,hedge=2500,onText}={}){
         const think=/gemini-3/.test(m)&&!body.generationConfig?.thinkingConfig&&!NOTHINK[m];
         const send={...body,...(think?{generationConfig:{...(body.generationConfig||{}),thinkingConfig:{thinkingLevel:body._think||"minimal"}}}:{})}; delete send._think;
         let r,t;
-        try{ r=await fetch(API+m+(onText?":streamGenerateContent?alt=sse":":generateContent"),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},body:JSON.stringify(send)});
+        try{ r=await fetch(API+m+(onText?":streamGenerateContent?alt=sse":":generateContent"),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":KEY},body:JSON.stringify(send)});
           if(onText&&r.ok&&r.body){ if(!claim(ac)) return null; const j=await readSSE(r,onText); j._model=m; PROG.model=m; return j; }
           t=await r.text(); }
         catch(e){ if(ac.signal.aborted) return null; errs.push(m+" → network error"); if(winner===ac) return null; if(attempt===0){await sleep(600);continue;} return null; }
@@ -227,6 +238,267 @@ function pickLadder(names){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const partsText=c=>(c?.content?.parts||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join("").trim();
+/*AICORE v1.6.0-b1 – AI provider manager + truth verification (pure logic, node-tested)
+  NOTE: API keys are kept in localStorage ("nv_providers") on this phone only. Encrypting them with the
+  Android Keystore needs a native bridge, which is planned for the next APK batch. */
+const AI_PRESETS={
+  gemini:{type:"gemini",name:"Gemini",baseUrl:"https://generativelanguage.googleapis.com/v1beta",model:""},
+  openai:{type:"openai-compatible",name:"OpenAI",baseUrl:"https://api.openai.com/v1",model:"gpt-4o-mini",usage:1},
+  openrouter:{type:"openai-compatible",name:"OpenRouter",baseUrl:"https://openrouter.ai/api/v1",model:"meta-llama/llama-3.3-70b-instruct",usage:1},
+  groq:{type:"openai-compatible",name:"Groq",baseUrl:"https://api.groq.com/openai/v1",model:"llama-3.3-70b-versatile",usage:1},
+  together:{type:"openai-compatible",name:"Together",baseUrl:"https://api.together.xyz/v1",model:"meta-llama/Llama-3.3-70B-Instruct-Turbo",usage:0},
+  anthropic:{type:"anthropic",name:"Anthropic",baseUrl:"https://api.anthropic.com/v1/messages",model:"claude-sonnet-4-5"},
+  custom:{type:"openai-compatible",name:"Custom (OpenAI-compatible)",baseUrl:"https://",model:"",usage:0}
+};
+const AIC={active:null,activeModel:"",FOREIGN:new WeakSet(),onActive:null};
+const aiId=()=>"p"+Math.random().toString(36).slice(2,9);
+function aiLoad(){ let P=LS.get("providers",null);
+  if(!Array.isArray(P)||!P.length){ P=[{id:"gemini",preset:"gemini",type:"gemini",name:"Gemini",baseUrl:AI_PRESETS.gemini.baseUrl,apiKey:"",model:"",enabled:true,role:"primary",tools:true}]; LS.set("providers",P); }
+  return P; }
+function aiSave(P){ LS.set("providers",P); }
+function aiNew(preset){ const pr=AI_PRESETS[preset]||AI_PRESETS.custom; return {id:aiId(),preset,type:pr.type,name:pr.name,baseUrl:pr.baseUrl,apiKey:"",model:pr.model,enabled:true,role:"",tools:true}; }
+const aiHasKey=p=>p.type==="gemini"?!!(p.apiKey||CFG.key):!!(p.apiKey&&p.model&&p.baseUrl);
+function aiChain(){ const P=aiLoad().filter(p=>p.enabled&&aiHasKey(p));
+  const pri=P.find(p=>p.role==="primary")||P.find(p=>p.role!=="backup"), bak=P.find(p=>p.role==="backup"&&p!==pri);
+  const list=[pri,bak].filter(Boolean);
+  if(CFG.key&&!list.some(p=>p.type==="gemini")) list.push({id:"gemini_builtin",type:"gemini",name:"Gemini",apiKey:"",model:"",enabled:true,tools:true,builtin:true});
+  return list; }
+const aiReady=()=>aiChain().length>0;
+function aiUsage(p,ok,ms,u,err){ const U=LS.get("prov_usage",{}); const e=U[p.id]||{calls:0,fails:0,tokIn:0,tokOut:0,lastMs:0};
+  e.calls++; if(!ok){e.fails++; e.lastErr=String(err||"").slice(0,160);} else { e.lastMs=ms; e.lastErr=""; }
+  if(u){ e.tokIn+=+(u.promptTokenCount||0); e.tokOut+=+(u.candidatesTokenCount||0); }
+  e.lastAt=Date.now(); U[p.id]=e; LS.set("prov_usage",U); return e; }
+
+/* ---------- schema + message conversion ---------- */
+function aiSchema(s){ if(!s||typeof s!=="object") return s; const o={};
+  for(const k in s){ const v=s[k]; if(k==="type") o.type=String(v).toLowerCase(); else if(k==="properties"){ o.properties={}; for(const q in v) o.properties[q]=aiSchema(v[q]); } else if(k==="items") o.items=aiSchema(v); else o[k]=v; }
+  if(o.type==="object"&&!o.properties) o.properties={}; if(Array.isArray(o.required)&&!o.required.length) delete o.required; return o; }
+function aiFuncs(body){ return (body.tools||[]).flatMap(t=>t.functionDeclarations||[]); }
+const aiSysText=body=>(body.systemInstruction?.parts||[]).map(p=>p.text||"").join("\n").trim();
+const aiInl=p=>p.inlineData||p.inline_data;
+const aiMime=d=>d.mimeType||d.mime_type||"application/octet-stream";
+const aiSafeId=s=>String(s).replace(/[^A-Za-z0-9_-]/g,"_").slice(0,60);
+// Walk Gemini contents and give every functionCall/functionResponse pair one stable id.
+function aiPairIds(contents){ let n=0; const pending=[]; return contents.map(c=>({role:c.role,parts:(c.parts||[]).map(p=>{
+    if(p.functionCall){ const id=aiSafeId(p.functionCall.id||("call_"+(n++)+"_"+p.functionCall.name)); pending.push({id,name:p.functionCall.name}); return {...p,functionCall:{...p.functionCall,id}}; }
+    if(p.functionResponse){ const fr=p.functionResponse; let i=pending.findIndex(x=>fr.id&&x.id===aiSafeId(fr.id)); if(i<0) i=pending.findIndex(x=>x.name===fr.name); if(i<0) i=0;
+      const m=pending.splice(i,1)[0]; return {...p,functionResponse:{...fr,id:m?m.id:aiSafeId(fr.id||"call_x")}}; }
+    return p; })})); }
+const aiResText=fr=>{ const r=fr.response&&("result" in fr.response)?fr.response.result:fr.response; try{ return JSON.stringify(r).slice(0,12000); }catch(e){ return String(r); } };
+
+function aiToOpenAI(body,{model,tools=true,usage=false}={}){
+  const msgs=[]; const sys=aiSysText(body); if(sys) msgs.push({role:"system",content:sys});
+  for(const c of aiPairIds(body.contents||[])){ const parts=c.parts;
+    if(c.role==="model"){ const text=parts.filter(p=>p.text!=null&&!p.thought).map(p=>p.text).join(""); const calls=parts.filter(p=>p.functionCall);
+      if(!tools){ const t=text+calls.map(p=>"\n(I used the tool "+p.functionCall.name+")").join(""); if(t.trim()) msgs.push({role:"assistant",content:t.trim()}); continue; }
+      if(!text&&!calls.length) continue;
+      const m={role:"assistant",content:text||null}; if(calls.length) m.tool_calls=calls.map(p=>({id:p.functionCall.id,type:"function",function:{name:p.functionCall.name,arguments:JSON.stringify(p.functionCall.args||{})}}));
+      msgs.push(m); continue; }
+    const frs=parts.filter(p=>p.functionResponse);
+    if(tools) frs.forEach(p=>msgs.push({role:"tool",tool_call_id:p.functionResponse.id,content:aiResText(p.functionResponse)}));
+    const rest=parts.filter(p=>!p.functionResponse); const arr=[];
+    if(!tools) frs.forEach(p=>arr.push({type:"text",text:"Tool "+p.functionResponse.name+" result: "+aiResText(p.functionResponse)}));
+    rest.forEach(p=>{ const d=aiInl(p); if(d){ const mt=aiMime(d); if(/^image\//.test(mt)) arr.push({type:"image_url",image_url:{url:"data:"+mt+";base64,"+d.data}}); else arr.push({type:"text",text:"[An attached "+mt+" file can't be read by this AI provider]"}); } else if(p.text!=null&&!p.thought) arr.push({type:"text",text:p.text}); });
+    if(!arr.length) continue;
+    msgs.push({role:"user",content:arr.every(x=>x.type==="text")?arr.map(x=>x.text).join("\n"):arr}); }
+  const out={model,messages:msgs,stream:true}; const t=body.generationConfig?.temperature; if(t!=null) out.temperature=t;
+  if(usage) out.stream_options={include_usage:true};
+  const fns=aiFuncs(body); if(tools&&fns.length){ out.tools=fns.map(f=>({type:"function",function:{name:f.name,description:f.description||"",parameters:aiSchema(f.parameters||{type:"OBJECT",properties:{}})}})); out.tool_choice="auto"; }
+  return out; }
+
+function aiToAnthropic(body,{model,tools=true,maxTokens=4096}={}){
+  const msgs=[]; const push=(role,blocks)=>{ if(!blocks.length) return; const last=msgs[msgs.length-1]; if(last&&last.role===role) last.content.push(...blocks); else msgs.push({role,content:blocks}); };
+  for(const c of aiPairIds(body.contents||[])){ const role=c.role==="model"?"assistant":"user"; const b=[], tr=[];
+    for(const p of c.parts){
+      if(p.functionCall){ if(tools) b.push({type:"tool_use",id:p.functionCall.id,name:p.functionCall.name,input:p.functionCall.args||{}}); else b.push({type:"text",text:"(I used the tool "+p.functionCall.name+")"}); }
+      else if(p.functionResponse){ if(tools) tr.push({type:"tool_result",tool_use_id:p.functionResponse.id,content:aiResText(p.functionResponse)}); else b.push({type:"text",text:"Tool "+p.functionResponse.name+" result: "+aiResText(p.functionResponse)}); }
+      else if(aiInl(p)){ const d=aiInl(p), mt=aiMime(d); if(/^image\/(png|jpeg|gif|webp)$/.test(mt)) b.push({type:"image",source:{type:"base64",media_type:mt,data:d.data}}); else if(mt==="application/pdf") b.push({type:"document",source:{type:"base64",media_type:mt,data:d.data}}); else b.push({type:"text",text:"[An attached "+mt+" file can't be read by this AI provider]"}); }
+      else if(p.text!=null&&!p.thought&&String(p.text).trim()) b.push({type:"text",text:p.text}); }
+    push(role,[...tr,...b]); }
+  if(!msgs.length||msgs[0].role!=="user") msgs.unshift({role:"user",content:[{type:"text",text:"(conversation start)"}]});
+  // tool_result blocks must lead their user message
+  msgs.forEach(m=>{ if(m.role==="user") m.content.sort((a,b)=>(b.type==="tool_result")-(a.type==="tool_result")); });
+  const out={model,max_tokens:maxTokens,messages:msgs,stream:true}; const sys=aiSysText(body); if(sys) out.system=sys;
+  const t=body.generationConfig?.temperature; if(t!=null) out.temperature=t;
+  const fns=aiFuncs(body); if(tools&&fns.length) out.tools=fns.map(f=>({name:f.name,description:f.description||"",input_schema:aiSchema(f.parameters||{type:"OBJECT",properties:{}})}));
+  return out; }
+
+/* ---------- streaming readers ---------- */
+async function aiEvents(r,cb){
+  if(!r.body||!r.body.getReader){ const t=await r.text(); t.split(/\r?\n\r?\n/).forEach(ev=>cb(ev)); return; }
+  const rd=r.body.getReader(), dec=new TextDecoder(); let buf="";
+  for(;;){ const {done,value}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let k; while((k=buf.search(/\r?\n\r?\n/))>=0){ cb(buf.slice(0,k)); buf=buf.slice(k).replace(/^\r?\n\r?\n/,""); } }
+  if(buf.trim()) cb(buf); }
+const aiEv=ev=>{ let type="", data=[]; ev.split(/\r?\n/).forEach(l=>{ if(l.startsWith("event:")) type=l.slice(6).trim(); else if(l.startsWith("data:")) data.push(l.slice(5).replace(/^ /,"")); }); return {type,data:data.join("\n")}; };
+const aiArgs=s=>{ if(!s) return {}; try{ const j=JSON.parse(s); return j&&typeof j==="object"?j:{value:j}; }catch(e){ return {_raw:String(s)}; } };
+function aiGem(text,calls,finish,usage,model){ const parts=[]; if(text) parts.push({text}); calls.forEach(c=>parts.push({functionCall:{id:aiSafeId(c.id||("call_"+aiId())),name:c.name,args:aiArgs(c.args)}}));
+  const content={role:"model",parts}; AIC.FOREIGN.add(content);
+  return {candidates:[{content,finishReason:finish||"STOP"}],usageMetadata:usage,_model:model}; }
+
+async function aiReadOpenAI(r,onText,model){
+  const ct=(r.headers&&r.headers.get&&r.headers.get("content-type"))||"";
+  if(/json/.test(ct)&&!/event-stream/.test(ct)){ const j=JSON.parse(await r.text()); if(j.error) throw new Error(j.error.message||JSON.stringify(j.error)); const m=j.choices?.[0]?.message||{};
+    const calls=(m.tool_calls||[]).map(t=>({id:t.id,name:t.function?.name,args:t.function?.arguments})); if(m.content) try{onText?.(m.content);}catch(e){}
+    return aiGem(m.content||"",calls,j.choices?.[0]?.finish_reason,j.usage?{promptTokenCount:j.usage.prompt_tokens,candidatesTokenCount:j.usage.completion_tokens,totalTokenCount:j.usage.total_tokens}:undefined,j.model||model); }
+  let txt="", fin="", usage, mdl=model; const tc=[]; let err=null;
+  await aiEvents(r,ev=>{ const {data}=aiEv(ev); if(!data||data==="[DONE]") return; let j; try{ j=JSON.parse(data); }catch(e){ return; }
+    if(j.error){ err=new Error(j.error.message||JSON.stringify(j.error)); return; }
+    if(j.model) mdl=j.model; if(j.usage) usage={promptTokenCount:j.usage.prompt_tokens,candidatesTokenCount:j.usage.completion_tokens,totalTokenCount:j.usage.total_tokens};
+    const ch=j.choices?.[0]; if(!ch) return; const d=ch.delta||ch.message||{};
+    if(d.content){ txt+=d.content; try{ onText?.(txt); }catch(e){} }
+    (d.tool_calls||[]).forEach((t,k)=>{ const i=t.index!=null?t.index:k; const x=tc[i]||(tc[i]={id:"",name:"",args:""}); if(t.id) x.id=t.id; if(t.function?.name) x.name+=t.function.name; if(t.function?.arguments) x.args+=t.function.arguments; });
+    if(ch.finish_reason) fin=ch.finish_reason; });
+  if(err) throw err;
+  const calls=tc.filter(x=>x&&x.name); if(!txt&&!calls.length) throw new Error("empty reply");
+  return aiGem(txt,calls,fin,usage,mdl); }
+
+async function aiReadAnthropic(r,onText,model){
+  let txt="", fin="", inT=0, outT=0, mdl=model, err=null; const blocks=[];
+  await aiEvents(r,ev=>{ const {type,data}=aiEv(ev); if(!data) return; let j; try{ j=JSON.parse(data); }catch(e){ return; } const ty=j.type||type;
+    if(ty==="error"){ err=new Error(j.error?.message||"Anthropic error"); return; }
+    if(ty==="message_start"){ inT=+(j.message?.usage?.input_tokens||0); if(j.message?.model) mdl=j.message.model; }
+    else if(ty==="content_block_start"){ const b=j.content_block||{}; blocks[j.index]={type:b.type,id:b.id,name:b.name,args:"",text:b.text||""}; }
+    else if(ty==="content_block_delta"){ const b=blocks[j.index]||(blocks[j.index]={type:"text",text:"",args:""}); const d=j.delta||{};
+      if(d.type==="text_delta"){ b.text+=d.text; txt+=d.text; try{ onText?.(txt); }catch(e){} } else if(d.type==="input_json_delta") b.args+=d.partial_json||""; }
+    else if(ty==="message_delta"){ if(j.delta?.stop_reason) fin=j.delta.stop_reason; if(j.usage?.output_tokens!=null) outT=+j.usage.output_tokens; } });
+  if(err) throw err;
+  const calls=blocks.filter(b=>b&&b.type==="tool_use").map(b=>({id:b.id,name:b.name,args:b.args||"{}"}));
+  if(!txt&&!calls.length) throw new Error("empty reply");
+  return aiGem(txt,calls,fin,{promptTokenCount:inT,candidatesTokenCount:outT,totalTokenCount:inT+outT},mdl); }
+
+/* ---------- calling one provider ---------- */
+function aiTimer(signal,ms){ const ac=new AbortController(); const t=setTimeout(()=>{ try{ac.abort();}catch(e){} },ms); const on=()=>{ try{ac.abort();}catch(e){} }; signal?.addEventListener?.("abort",on);
+  return {signal:ac.signal,done:()=>{ clearTimeout(t); signal?.removeEventListener?.("abort",on); },timedOut:()=>ac.signal.aborted&&!signal?.aborted}; }
+async function aiHttpErr(r){ const t=await r.text().catch(()=>""); let m=""; try{ const j=JSON.parse(t); m=j.error?.message||j.message||j.error||""; }catch(e){ m=t.slice(0,160); }
+  const e=new Error(r.status+" "+String(m).slice(0,160)); e.status=r.status; if(r.status===401||r.status===403) e.code="auth"; return e; }
+function aiHeaders(p){ if(p.type==="anthropic") return {"content-type":"application/json","x-api-key":p.apiKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"};
+  const h={"Content-Type":"application/json","Authorization":"Bearer "+p.apiKey}; if(/openrouter\.ai/.test(p.baseUrl)){ h["HTTP-Referer"]="https://justdineshsingh1-jpg.github.io/pdf-orbit-360/nova/"; h["X-Title"]="Nova"; } return h; }
+const aiBase=p=>String(p.baseUrl||"").trim().replace(/\/+$/,"");
+async function aiCallOne(p,body,{signal,onText,timeout=45000}={}){
+  if(p.type==="gemini"){ let b=body;
+    if((body.contents||[]).some(c=>AIC.FOREIGN.has(c))) b={...body,contents:body.contents.map(c=>{ if(!AIC.FOREIGN.has(c)) return c; let first=true; return {role:c.role,parts:c.parts.map(q=>{ if(q.functionCall&&first&&!q.thoughtSignature){ first=false; return {...q,thoughtSignature:"skip_thought_signature_validator"}; } return q; })}; })};
+    return await gemini(b,{signal,onText,timeout,key:p.apiKey||undefined,models:p.model?[p.model]:undefined}); }
+  const tools=p.tools!==false; const tm=aiTimer(signal,timeout);
+  try{
+    let r;
+    if(p.type==="anthropic"){ const url=/\/messages$/.test(aiBase(p))?aiBase(p):aiBase(p)+"/messages";
+      r=await fetch(url,{method:"POST",signal:tm.signal,headers:aiHeaders(p),body:JSON.stringify(aiToAnthropic(body,{model:p.model,tools}))});
+      if(!r.ok) throw await aiHttpErr(r); return await aiReadAnthropic(r,onText,p.model); }
+    const usage=p.preset?!!(AI_PRESETS[p.preset]||{}).usage:false;
+    r=await fetch(aiBase(p)+"/chat/completions",{method:"POST",signal:tm.signal,headers:aiHeaders(p),body:JSON.stringify(aiToOpenAI(body,{model:p.model,tools,usage}))});
+    if(!r.ok) throw await aiHttpErr(r); return await aiReadOpenAI(r,onText,p.model);
+  }catch(e){ if(tm.timedOut()) throw new Error("no reply in "+Math.round(timeout/1000)+" s"); throw e; }
+  finally{ tm.done(); } }
+
+/* ---------- fallback chain: primary → backup → Gemini (if key); run() then falls to local GGUF → runOffline ---------- */
+async function aiCall(body,opts={}){
+  let chain=aiChain(); if(opts.prefer){ const i=chain.findIndex(p=>p.id===opts.prefer); if(i>0) chain=[chain[i],...chain.filter((_,k)=>k!==i)]; }
+  if(!chain.length){ const e=new Error("No AI provider set up (add a key in 🔌 AI or ⚙️ Settings)"); e.name="ModelsFailed"; throw e; }
+  const errs=[]; let lastErr=null;
+  for(const p of chain){ const t0=Date.now();
+    try{ const j=await aiCallOne(p,body,opts); if(!j||(!j.candidates?.length&&!j.promptFeedback)) throw new Error("empty reply");
+      aiUsage(p,true,Date.now()-t0,j.usageMetadata); j._prov=p; AIC.active=p; AIC.activeModel=j._model||p.model||""; try{ AIC.onActive?.(p,AIC.activeModel); }catch(e){} return j; }
+    catch(e){ if(e.name==="AbortError"||opts.signal?.aborted){ const x=new Error("stopped"); x.name="AbortError"; throw x; }
+      lastErr=e; aiUsage(p,false,Date.now()-t0,null,e.message); errs.push(p.name+": "+String(e.message||e).split("\n")[0]); try{ opts.onFail?.(p,e); }catch(_){} } }
+  if(chain.length===1&&lastErr&&lastErr.message==="BAD_KEY") throw lastErr;
+  const e=new Error(errs.join("\n")); e.name="ModelsFailed"; throw e; }
+
+async function aiListModels(p){
+  if(p.type==="gemini") return await listModels(p.apiKey||CFG.key);
+  if(p.type==="anthropic"){ const r=await fetch("https://api.anthropic.com/v1/models?limit=100",{headers:aiHeaders(p)}); if(!r.ok) throw await aiHttpErr(r); return ((await r.json()).data||[]).map(m=>m.id); }
+  const r=await fetch(aiBase(p)+"/models",{headers:aiHeaders(p)}); if(!r.ok) throw await aiHttpErr(r); const j=await r.json(); return (j.data||j.models||[]).map(m=>m.id||m.name).filter(Boolean).sort(); }
+async function aiTest(p){ const t0=Date.now();
+  try{ const j=await aiCallOne(p,{contents:[{role:"user",parts:[{text:"Reply with exactly: OK"}]}],generationConfig:{temperature:0}},{timeout:25000});
+    const ms=Date.now()-t0; aiUsage(p,true,ms,j.usageMetadata); const t=(j.candidates?.[0]?.content?.parts||[]).filter(x=>x.text).map(x=>x.text).join("").trim();
+    return {ok:true,ms,model:j._model||p.model,reply:t.slice(0,60)}; }
+  catch(e){ aiUsage(p,false,Date.now()-t0,null,e.message); return {ok:false,ms:Date.now()-t0,error:e.message==="BAD_KEY"?"Key refused (BAD_KEY)":String(e.message||e)}; } }
+
+/* ---------- truth verification ---------- */
+const TS_NOT=/^\s*(?:(?:hey |ok |okay )?(?:jarvis|nova)[,\s]+)?(?:please\s+)?(?:remind|set|call|dial|send|message|msg|whatsapp|sms|text|email|mail|open|play|start|launch|turn|switch|add|alarm|timer|note|remember|wake|cancel|delete|take|click|volume|teach|padhao|quiz)\b|\b(?:yaad dila|alarm laga|bhej do|bhejo|chala do|chalao|kholo|baje utha)/i;
+const TS_CLOCK=/\b(?:what(?:'s| is) the (?:time|date|day)|what time is it|which day is (?:it|today)|today'?s date|kya time|kitne baje|time kya|aaj (?:kya |kaun sa )?(?:date|tarikh|tareekh|din|day)|kaun sa din)\b/i;
+const TS_EN=/\b(?:news|latest|today|today'?s|tonight|yesterday|tomorrow|currently|current|right now|live|breaking|headlines?|trending|this (?:week|month|year)|prices?|rates?|cost|costs|how much is|score|scores|match|matches|result|results|winner|won|release date|released?|releasing|launch(?:ed|ing)?|election|elections|exit poll|polls?|vote|stock|stocks|share price|shares|sensex|nifty|ipo|bitcoin|btc|crypto|weather|forecast|temperature|rain|petrol|diesel|gold|silver|exchange rate|dollar|usd|inr|rupee|ipl|world cup|t20|odi|cricket|budget|gdp|inflation|repo rate|ceo of|president of|prime minister|chief minister|recent|recently|upcoming|new model|announced?)\b/i;
+const TS_HI=/\b(?:aaj|aj|abhi|kal|parso|taaza|taza|khabar|khabre|khabrein|samachar|kab aayega|kab ayega|kab aa raha|kab aayegi|kab aa rahi|kab release|kab launch|kitna hai|kitne ka|kitne ki|kitni hai|kya rate|kya bhav|bhav|daam|dam kya|keemat|kimat|mausam|baarish|barish|score kya|kaun jeeta|kaun jita|kisne jeeta|kisne jita|chunav|natija|nateeja|ab tak)\b/i;
+const TS_DEV=/(आज|अभी|ताज़ा|ताजा|खबर|समाचार|कीमत|क़ीमत|भाव|दाम|मौसम|बारिश|स्कोर|चुनाव|नतीजा|कब आएगा|कितना है|কি দাম|আজি|খবৰ|বাতৰি)/;
+function isTimeSensitive(text){ const t=String(text||"").trim(); if(!t) return false; if(TS_NOT.test(t)) return false; if(TS_CLOCK.test(t)) return false;
+  return TS_EN.test(t)||TS_HI.test(t)||TS_DEV.test(t)||/\b20[2-9]\d\b/.test(t); }
+const OFFLINE_PREFIX="I cannot verify the latest information because I am offline. Based on my stored knowledge...";
+const NOVERIFY_PREFIX="I cannot verify the latest information right now. Based on my stored knowledge...";
+const aiHost=u=>{ try{ return new URL(u).hostname.replace(/^www\./,""); }catch(e){ return ""; } };
+function truthSources(chunks){ const seen=new Set(), out=[];
+  for(const c of chunks||[]){ const w=c&&(c.web||c); const url=w&&(w.uri||w.url); if(!url||!/^https?:\/\//i.test(url)||seen.has(url)) continue; seen.add(url);
+    const title=String(w.title||"").trim(); const dom=w.domain||(/^[\w-]+(\.[\w-]+)+$/.test(title)?title:"")||aiHost(url);
+    out.push({title:title||dom||url,domain:dom,url,date:w.publishDate||w.publishedDate||w.date||""}); }
+  return out; }
+function truthBadge({online=true,chunks=[],gm=null}={}){
+  if(!online) return {level:"offline",label:"Offline Knowledge",n:0,sources:[]};
+  const src=truthSources([...(chunks||[]),...((gm&&gm.groundingChunks)||[])]); const n=src.length;
+  return {level:n>=2?"verified":n===1?"partial":"unverified",label:n>=2?"Verified":n===1?"Partially Verified":"Unverified",n,sources:src}; }
+function truthPrefix(ts,ans,offline){ if(!ts||!ans) return ans; const p=offline?OFFLINE_PREFIX:NOVERIFY_PREFIX; return String(ans).startsWith(p)?ans:p+" "+ans; }
+/*AICORE_END*/
+
+/*AIUI v1.6.0-b1 – 🔌 AI sheet, provider pill, truth badge + source cards, HUD badges */
+function setAIPill(p,model){ const e=$("aiPill"); if(!e) return; if(!p){ const c=aiChain()[0]; p=c; model=c?(c.model||(c.type==="gemini"?(models()[0]||""):"")):""; }
+  e.textContent=p?("🔌 "+p.name+(model?" · "+String(model).split("/").pop().slice(0,28):"")):"🔌 no AI set up"; e.title=p?(p.name+" "+(model||"")):""; }
+AIC.onActive=(p,m)=>setAIPill(p,m);
+function netBadge(){ const e=$("netB"); if(!e) return; const on=navigator.onLine; e.textContent=on?"● Online":"○ Offline"; e.className=on?"on":"off"; }
+window.addEventListener("online",netBadge); window.addEventListener("offline",netBadge);
+setTimeout(()=>{ netBadge(); setAIPill(); },0);
+var INT_UNTIL=0;
+function markInterrupted(){ INT_UNTIL=Date.now()+1400; try{ setState("interrupted"); }catch(e){} setTimeout(()=>{ if(STATE==="interrupted") setState(BUSY?"think":(LISTENING?"listen":(SPEAKING?"speak":"idle"))); else if(Date.now()>=INT_UNTIL) setState(STATE); },1450); }
+const TRUTH={chunks:[]};
+function renderTruth(box,b){ if(!b) return; const d=document.createElement("div"); d.className="truth";
+  const ic={verified:"✅",partial:"🟡",unverified:"⚠️",offline:"📴"}[b.level]||"";
+  d.innerHTML=`<span class="tb ${b.level}">${ic} ${esc(b.label)}${b.n?" · "+b.n+" source"+(b.n>1?"s":""):""}</span>`+
+    (b.sources||[]).slice(0,6).map((s,i)=>`<a class="scard" href="${esc(s.url)}" data-i="${i}" target="_blank" rel="noopener"><b>${esc(s.title)}</b><small>${esc(s.domain)}${s.date?" · "+esc(s.date):""}</small></a>`).join("");
+  d.querySelectorAll("a.scard").forEach(a=>a.onclick=ev=>{ ev.preventDefault(); openURL(b.sources[+a.dataset.i].url); });
+  box.appendChild(d); }
+
+/* ---------- 🔌 AI sheet ---------- */
+function aiUsageLine(p){ const u=LS.get("prov_usage",{})[p.id]; if(!u) return "not used yet";
+  return u.calls+" calls"+(u.fails?" ("+u.fails+" failed)":"")+(u.tokIn||u.tokOut?" · "+(u.tokIn+u.tokOut)+" tokens":"")+(u.lastMs?" · last "+(u.lastMs/1000).toFixed(1)+" s":"")+(u.lastErr?" · last error: "+u.lastErr:""); }
+function aiSheet(){ const P=aiLoad(); const ch=aiChain();
+  const rows=P.map(p=>`<div class="li"><div style="flex:1;min-width:0"><b>${esc(p.name)}</b> ${p.role?`<span class="tb ${p.role==="primary"?"verified":"partial"}">${p.role}</span>`:""} ${p.enabled?"":"<span class=\"tb unverified\">off</span>"}
+      <small>${esc(p.type)} · ${esc(p.model||(p.type==="gemini"?"Settings model ladder":"no model"))}${aiHasKey(p)?"":" · ⚠️ no key"+(p.type==="gemini"?"":"/model")}${p.tools===false?" · no tools":""}</small><small>${esc(aiUsageLine(p))}</small><small id="aiT_${p.id}"></small></div>
+    <div class="x" style="flex-wrap:wrap;justify-content:flex-end;max-width:50%"><button class="btn" onclick="aiEdit('${p.id}')">Edit</button><button class="btn" onclick="aiTestBtn('${p.id}')">Test</button>
+      <button class="btn" onclick="aiToggle('${p.id}')">${p.enabled?"Disable":"Enable"}</button><button class="btn" onclick="aiRole('${p.id}','primary')">Primary</button><button class="btn" onclick="aiRole('${p.id}','backup')">Backup</button>
+      ${p.id==="gemini"?"":`<button class="btn dng" onclick="aiDel('${p.id}',this)">Delete</button>`}</div></div>`).join("");
+  return `<h3>🔌 AI PROVIDERS</h3>
+   <small style="color:var(--mu)">Order used now: ${ch.length?ch.map(p=>esc(p.name)).join(" → ")+" → on-device model → offline commands":"none – add a key"}.<br>Keys are stored only on this phone (localStorage). Web search, Teacher, Live voice and memory summaries always use Gemini.</small>
+   ${rows}
+   <div class="fld" style="margin-top:10px"><label>Add a provider</label><div style="display:flex;gap:6px;flex-wrap:wrap">${Object.entries(AI_PRESETS).filter(([k])=>k!=="gemini").map(([k,v])=>`<button class="btn" onclick="aiAdd('${k}')">+ ${esc(v.name.split(" (")[0])}</button>`).join("")}</div></div>
+   <div id="aiForm"></div>
+   <div class="row" style="display:flex;gap:8px"><button class="btn" onclick="closeSheet()">Close</button></div>`; }
+function aiReopen(){ if($("sh").style.display==="block") $("shIn").innerHTML=aiSheet(); setAIPill(); }
+function aiAdd(preset){ const P=aiLoad(); const p=aiNew(preset); if(!P.some(x=>x.role==="primary"&&x.enabled&&aiHasKey(x))) p.role="primary"; else if(!P.some(x=>x.role==="backup")) p.role="backup";
+  P.push(p); aiSave(P); aiReopen(); aiEdit(p.id); }
+function aiDel(id,btn){ if(id==="gemini") return; if(btn&&!btn.dataset.sure){ btn.dataset.sure=1; btn.textContent="Tap again to delete"; setTimeout(()=>{ if(btn.isConnected){ delete btn.dataset.sure; btn.textContent="Delete"; } },3000); return; } aiSave(aiLoad().filter(p=>p.id!==id)); const U=LS.get("prov_usage",{}); delete U[id]; LS.set("prov_usage",U); aiReopen(); }
+function aiToggle(id){ const P=aiLoad(); const p=P.find(x=>x.id===id); if(p) p.enabled=!p.enabled; aiSave(P); aiReopen(); }
+function aiRole(id,role){ const P=aiLoad(); P.forEach(p=>{ if(p.id===id) p.role=p.role===role?"":role; else if(p.role===role) p.role=""; }); aiSave(P); aiReopen(); toast("Order: "+aiChain().map(p=>p.name).join(" → ")); }
+function aiEdit(id){ const p=aiLoad().find(x=>x.id===id); const f=$("aiForm"); if(!p||!f) return; const g=p.type==="gemini";
+  f.innerHTML=`<div class="card" style="max-width:100%"><h4>EDIT · ${esc(p.name)}</h4>
+   <div class="fld"><label>Name</label><input id="aiN" value="${esc(p.name)}"></div>
+   ${g?"":`<div class="fld"><label>Base URL ${p.type==="anthropic"?"(messages endpoint)":"(OpenAI-compatible, ends in /v1)"}</label><input id="aiU" value="${esc(p.baseUrl)}"></div>`}
+   <div class="fld"><label>API key ${g?"(leave empty to use the key in ⚙️ Settings)":""}</label><input id="aiK" type="password" value="${esc(p.apiKey)}" placeholder="${g?"uses Settings key":"paste key"}" autocomplete="off"></div>
+   <div class="fld"><label>Model ${g?"(empty = Settings model ladder)":""}</label><input id="aiM" list="aiML" value="${esc(p.model)}"><datalist id="aiML"></datalist><select id="aiMS" style="display:none" onchange="$('aiM').value=this.value"></select></div>
+   ${g?"":`<label style="font-size:13px"><input type="checkbox" id="aiTools" ${p.tools!==false?"checked":""}> Let this provider use Nova's tools (reminders, calls, apps…)</label>`}
+   <div class="row" style="flex-wrap:wrap"><button class="btn pri" onclick="aiSaveForm('${id}')">Save</button><button class="btn" onclick="aiFetchModels('${id}')">Fetch models</button><button class="btn" onclick="aiSaveForm('${id}',1)">Save &amp; test</button><button class="btn" onclick="$('aiForm').innerHTML=''">Cancel</button></div>
+   <small id="aiRes" style="color:var(--mu);white-space:pre-wrap"></small></div>`;
+  f.scrollIntoView({behavior:"smooth",block:"nearest"}); }
+function aiReadForm(id){ const P=aiLoad(); const p=P.find(x=>x.id===id); if(!p) return null;
+  p.name=($("aiN")?.value||p.name).trim()||p.name; if($("aiU")) p.baseUrl=$("aiU").value.trim(); p.apiKey=($("aiK")?.value||"").trim(); p.model=($("aiM")?.value||"").trim(); if($("aiTools")) p.tools=$("aiTools").checked;
+  return {P,p}; }
+async function aiSaveForm(id,test){ const r=aiReadForm(id); if(!r) return; aiSave(r.P); setAIPill();
+  if(!test){ toast("Saved "+r.p.name); aiReopen(); return; }
+  $("aiRes").textContent="Testing…"; const t=await aiTest(r.p); $("aiRes").textContent=t.ok?"✅ Connected in "+(t.ms/1000).toFixed(2)+" s · "+t.model+(t.reply?" · said “"+t.reply+"”":""):"❌ "+t.error; }
+async function aiFetchModels(id){ const r=aiReadForm(id); if(!r) return; const o=$("aiRes"); o.textContent="Fetching models…";
+  try{ const ms=await aiListModels(r.p); if(!ms.length){ o.textContent="No models returned."; return; }
+    $("aiML").innerHTML=ms.slice(0,400).map(m=>`<option value="${esc(m)}">`).join(""); const s=$("aiMS"); s.style.display="block"; s.innerHTML=`<option value="">– pick a model (${ms.length}) –</option>`+ms.slice(0,400).map(m=>`<option ${m===r.p.model?"selected":""}>${esc(m)}</option>`).join("");
+    o.textContent=ms.length+" models found. Pick one, then Save."; }
+  catch(e){ o.textContent="❌ "+String(e.message||e)+(r.p.type==="anthropic"?"":"\n(Some providers don't list models – type the model name instead.)"); } }
+async function aiTestBtn(id){ const p=aiLoad().find(x=>x.id===id); const o=$("aiT_"+id); if(!p||!o) return; o.textContent="Testing…"; const t=await aiTest(p);
+  o.textContent=t.ok?"✅ "+(t.ms/1000).toFixed(2)+" s · "+t.model:"❌ "+t.error; o.style.color=t.ok?"var(--ok)":"var(--bad)"; }
+/*AIUI_END*/
+
 
 /* ================= tools ================= */
 const T=(name,description,props={},required=[])=>({name,description,parameters:{type:"OBJECT",properties:props,required}});
@@ -277,6 +549,7 @@ function diarySys(){ const ks=Object.keys(DIARY).sort().slice(-7); return ks.map
 const SYS=()=>(CFG.mode==="nova"?NOVA_FACE:"")+`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
 ABOUT YOUR CREATOR: You were designed and built by Dinesh Kumar Singh (Dinesh Singh), an independent developer from Guwahati, Assam, India. He works in MIS, reporting, data analysis and business operations, and is learning data science and AI. He also built the GPS Map Camera app, Fuel Expense Autopilot and an HR attendance dashboard. His family: wife Manju, child Mithu. If anyone asks who made you, who built you, or who your developer/owner is, say proudly: "I was built by Dinesh Kumar Singh" (in Hindi: "Mujhe Dinesh Kumar Singh ji ne banaya hai") and add a line about him if they want more. Never say Google, OpenAI or any company built you; Gemini is only the brain you run on. Never share his phone number, address or private details with anyone.
 Personality: ${mode().style}. Answer first, take a side, be specific.
+TRUTH RULES: Never invent dates, prices, rates, scores, statistics, release dates or URLs. Only give a URL that came from a tool or search result. If you have no verified source for something current, say you are not sure instead of guessing.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
 To reply to a WhatsApp/SMS notification use prepare_action kind "reply" with to = its key and to_name = the sender. When summarising notifications group by app and sender, most important first, and never read OTP codes aloud. For studying the user's uploaded books (teach, lesson, chapter, quiz, test, revise, "book me kya likha hai") call teacher; during a quiz pass each spoken answer to teacher action answer, then read the feedback and the next question. When teacher says the lesson is being spoken, reply with nothing. For the TV ("on TV", "TV pe", Netflix/YouTube on the TV, TV volume, pause the TV) use tv_control. For phone controls (volume, flashlight, alarms, music pause/next, brightness) call device_control directly. Real alarms go in the clock app via device_control alarm_set; use set_reminder for notes-style reminders. Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
@@ -308,11 +581,12 @@ async function bingSearch(query,news){
 const H={
  async web_search({query}){
    step("🔎 Searching: "+query);
-   if(!CFG.key||!navigator.onLine) return {error:"Web search needs internet and a Gemini key."};
+   if(!navigator.onLine) return {error:"Web search needs internet."};
+   if(!CFG.key) return await bingSearch(query);
    if(!NOGROUND){ try{
      const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:25000});
      const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
-     if(partsText(c)){src.forEach(s=>SOURCES.push(s)); return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};}
+     if(partsText(c)){src.forEach(s=>SOURCES.push(s)); try{ TRUTH.chunks.push(...(c?.groundingMetadata?.groundingChunks||[])); }catch(e){} return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};}
    }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=true; } }
    return await bingSearch(query);
  },
@@ -452,6 +726,7 @@ function matchShortcut(text){ const n=normCmd(text); if(!n) return null; for(con
 let RUNID=0;
 async function run(text,{silent=false}={}){
   const myRun=++RUNID;
+  if(BUSY||SPEAKING) markInterrupted();
   if(BUSY){ABORT?.abort();await sleep(200);}
   if(SPEAKING){ hushAll(); SPEAKING=false; }
   const img=(!silent&&PENDING.length)?PENDING.slice():null; if(img) clearImage();
@@ -467,26 +742,29 @@ async function run(text,{silent=false}={}){
     else dc=_offDevice(normCmd(text)||lo0); if(dc){ addMsg("j",dc); HIST.push({r:"u",t:text},{r:"j",t:dc}); save(); const fin=()=>{ setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} }; if(CFG.speak&&!/^media_|^Volume|Muted|^Paused|^Playing|track\.$/.test(dc)) speak(dc,fin); else fin(); return; } }
   const localOK=LOCAL.ready||LOCAL.stored;
   let engine=CFG.engine;
-  if(engine==="auto") engine=(CFG.key&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
+  const TS=isTimeSensitive(text); TRUTH.chunks=[]; TRUTH.ts=TS;
+  if(engine==="auto") engine=(aiReady()&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
   if(engine==="cloud"&&!navigator.onLine&&!localOK) engine="offline";
-  if(engine==="offline"){ const r=runOffline(text); addMsg("j",r); HIST.push({r:"u",t:text},{r:"j",t:r}); save(); if(CFG.speak) speak(r,()=>setState("idle")); return; }
-  if(engine==="cloud"&&!CFG.key){addMsg("j","I need a Gemini API key to think in the cloud, "+CFG.title+". Add it in ⚙️ Settings, or switch AI engine to On-device.");openSheet("set");return;}
+  if(engine==="offline"){ const r=truthPrefix(TS,runOffline(text),true); const bx=addMsg("j",r); if(TS) renderTruth(bx,truthBadge({online:navigator.onLine}));  HIST.push({r:"u",t:text},{r:"j",t:r}); save(); if(CFG.speak) speak(r,()=>setState("idle")); return; }
+  if(engine==="cloud"&&!aiReady()){addMsg("j","I need an AI key to think in the cloud, "+CFG.title+". Add a Gemini key in ⚙️ Settings or another provider in 🔌 AI, or switch AI engine to On-device.");openSheet("set");return;}
   if(engine==="local"&&!localOK){addMsg("j","No offline model yet. Open ⚙️ Settings → On-device model → Download once (Gemma 3 1B, 806 MB).");openSheet("set");return;}
   if(engine==="local"&&!img){ const q=runOffline(text,true); if(q){ addMsg("j",q); HIST.push({r:"u",t:text},{r:"j",t:q}); save(); if(CFG.speak) speak(q,()=>setState("idle")); else setState("idle"); return; } }
   BUSY=true; ABORT=new AbortController(); SOURCES=[]; PROG.t0=Date.now(); PROG.tStart=Date.now(); PROG.model=""; setState("think");
   const box=addMsg("j",""); curSteps=document.createElement("div");curSteps.className="steps";box.appendChild(curSteps);
   const ans=document.createElement("div");box.appendChild(ans);
-  let final="";
+  let final="", offAns=false;
   const onText=t=>{ ans.innerHTML=md(t)+'<span class="cur">▍</span>'; scroll(); };
   try{
     const tS=Date.now();
-    if(engine==="local") final=await runLocal(text,img,onText);
+    if(engine==="local"){ final=await runLocal(text,img,onText); offAns=true; }
     else{
       try{ final=await runCloud(text,img,onText); }
       catch(e){
-        if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img,onText); }
-        else if((!navigator.onLine||e instanceof TypeError)&&localOK){ step("📴 No internet – offline brain"); final=runOffline(text,true)||await runLocal(text,img,onText); }
-        else if(!navigator.onLine||e instanceof TypeError){ step("📴 No internet – offline mode"); final=runOffline(text); }
+        if(e.name==="AbortError"||ABORT?.signal.aborted) throw e;
+        if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img,onText); offAns=true; }
+        else if((!navigator.onLine||e instanceof TypeError)&&localOK){ step("📴 No internet – offline brain"); final=runOffline(text,true)||await runLocal(text,img,onText); offAns=true; }
+        else if(!navigator.onLine||e instanceof TypeError){ step("📴 No internet – offline mode"); final=runOffline(text); offAns=true; }
+        else if(e.name==="ModelsFailed"&&!img&&runOffline(text,true)){ step("☁️ All AI providers failed – offline commands"); final=runOffline(text,true); offAns=true; }
         else throw e;
       }
     }
@@ -495,9 +773,13 @@ async function run(text,{silent=false}={}){
     else if(e.message==="BAD_KEY") final="Google refused the Gemini key. Open ⚙️ Settings, paste a fresh key from aistudio.google.com/apikey and tap **Test key**.";
     else final="⚠️ I couldn't get an answer:\n"+String(e.message||e)+"\n\nOpen ⚙️ Settings and tap **Test key** – it picks models your key can use.";
   }
+  if(offAns&&final&&final!=="(stopped)"&&!final.startsWith("⚠️")) final=truthPrefix(TS,final,!navigator.onLine);
   doneStep(); PROG.t0=0; try{ if(final&&!final.startsWith("⚠️")&&final!=="(stopped)") logStat(engine,Date.now()-(PROG.tStart||Date.now())); }catch(e){}
   ans.innerHTML=md(final||"Done.");
-  const uniq=[...new Map(SOURCES.map(s=>[s.uri,s])).values()].slice(0,6);
+  const tb=(final&&final!=="(stopped)"&&!final.startsWith("⚠️")&&(TS||TRUTH.chunks.length))?truthBadge({online:navigator.onLine&&!offAns,chunks:TRUTH.chunks}):null;
+  if(tb&&offAns&&navigator.onLine){ tb.level="offline"; tb.label="Stored Knowledge (not verified)"; }
+  if(tb) renderTruth(box,tb);
+  const uniq=tb&&tb.sources.length?[]:[...new Map(SOURCES.map(s=>[s.uri,s])).values()].slice(0,6);
   if(uniq.length){const d=document.createElement("div");d.className="src";d.innerHTML=uniq.map(s=>`<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title||s.uri)}</a>`).join("");box.appendChild(d);}
   if(!curSteps.children.length) curSteps.remove();
   if(final&&final!=="(stopped)"&&!final.startsWith("⚠️")) {HIST.push({r:"u",t:text},{r:"j",t:final}); save();}
@@ -584,10 +866,20 @@ async function runCloud(text,img,onText){
   const userParts=[{text}]; if(img){ const fp=img.flatMap(attParts); userParts.push(...fp); FILECTX=fp; }
   const ctx=(!img&&FILECTX.length)?[{role:"user",parts:[{text:"(Files I shared earlier in this chat, for reference:)"},...FILECTX]},{role:"model",parts:[{text:"Noted, I have the files."}]}]:[];
   const contents=[...ctx,...HIST.slice(-16).map(h=>({role:h.r==="u"?"user":"model",parts:[{text:h.t}]})),{role:"user",parts:userParts}];
+  // Truth verification: a time-sensitive question gets a separate Gemini call with Google Search grounding.
+  // (google_search is sent on its own, without function tools, the same way web_search already does it.)
+  if(TRUTH.ts&&!img&&navigator.onLine&&CFG.key&&!NOGROUND){ try{
+      step("🔎 Checking live sources");
+      const g=await gemini({systemInstruction:{parts:[{text:SYS()+"\nUse Google Search for this answer. State facts with their date. Do not write URLs in the reply; sources are shown separately."}]},contents,tools:[{google_search:{}}],generationConfig:{temperature:0.3},_think:"minimal"},{signal:ABORT.signal,timeout:30000,onText:CFG.stream===false?null:onText});
+      const gc=g.candidates?.[0]; const gt=partsText(gc);
+      if(gt){ TRUTH.chunks.push(...(gc.groundingMetadata?.groundingChunks||[])); $("sub").textContent="Cloud · "+g._model+" · Search"; setAIPill({name:"Gemini"},(g._model||"")+" + Search"); try{ const gp=aiLoad().find(p=>p.type==="gemini")||{id:"gemini"}; aiUsage(gp,true,Date.now()-(PROG.tStart||Date.now()),g.usageMetadata); }catch(e){} return gt; }
+    }catch(e){ if(e.name==="AbortError"||ABORT?.signal.aborted) throw e; step("⚠️ Live check failed – answering normally"); } }
+  let prefer=null;
   for(let i=0;i<10;i++){
-    const j=await gemini({systemInstruction:{parts:[{text:SYS()}]},contents,tools:[{functionDeclarations:TOOLS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.6}},{signal:ABORT.signal,onText:CFG.stream===false?null:onText});
+    const j=await aiCall({systemInstruction:{parts:[{text:SYS()}]},contents,tools:[{functionDeclarations:TOOLS}],toolConfig:{functionCallingConfig:{mode:"AUTO"}},generationConfig:{temperature:0.6}},{signal:ABORT.signal,onText:CFG.stream===false?null:onText,prefer,onFail:(p,e)=>step("⚠️ "+p.name+" failed – trying next AI")});
+    prefer=j._prov?.id||prefer;
     const cand=j.candidates?.[0]; const parts=cand?.content?.parts||[];
-    $("sub").textContent="Cloud · "+j._model;
+    $("sub").textContent="Cloud · "+(j._prov&&j._prov.type!=="gemini"?j._prov.name+" · ":"")+j._model;
     if(!cand) throw Object.assign(new Error("Empty reply (blocked: "+(j.promptFeedback?.blockReason||"unknown")+")"),{name:"ModelsFailed"});
     const calls=parts.filter(p=>p.functionCall);
     if(!calls.length) return partsText(cand)||"(no text)";
@@ -853,7 +1145,7 @@ function clearImage(){PENDING=[];renderPrev();}
 
 /* ================= voice ================= */
 let LISTENING=false,SPEAKING=false,REC=null,SPK=0;
-function setState(s){STATE=s;$("state").textContent={idle:"Standing by",listen:"Listening…",think:"Thinking…",speak:"Speaking"}[s]||s;$("mic").classList.toggle("on",s==="listen");}
+function setState(s){STATE=s;const lab={idle:"Standing by",listen:"Listening…",think:"Thinking…",speak:"Speaking",interrupted:"⏹ Interrupted"}[s]||s;const int=s==="interrupted"||(typeof INT_UNTIL!=="undefined"&&Date.now()<INT_UNTIL&&s!=="idle");$("state").textContent=(int&&s!=="interrupted"?"⏹ Interrupted · ":"")+lab;$("state").classList.toggle("int",int);$("mic").classList.toggle("on",s==="listen");}
 let EARS=null, CONVO=false, MISSES=0;
 async function listenGemini(){
   if(!navigator.mediaDevices?.getUserMedia){toast("Mic not available in this app view");return false;}
@@ -1142,7 +1434,7 @@ function browserSpeak(txt,done){
   nx();
 }
 function stopSpeak(){SPK++;try{window.FACE?.stop();}catch(e){}const was=SPEAKING;SPEAKING=false;TTS_DONE=null;if(was)setTimeout(micKick,400);try{bridge()?.ttsStop?.();}catch(e){}try{AUDIO&&AUDIO.pause();}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
-function stopAll(){stopSpeak();stopListen();ABORT?.abort();setState("idle");}
+function stopAll(){const was=BUSY||SPEAKING;stopSpeak();stopListen();ABORT?.abort();setState("idle");if(was)markInterrupted();}
 function unlockAudio(){if(unlockAudio.d)return;unlockAudio.d=1;try{AUDIO=AUDIO||new Audio();AUDIO.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";AUDIO.play().catch(()=>{});}catch(e){}try{window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));}catch(e){}}
 if("speechSynthesis" in window) speechSynthesis.onvoiceschanged=()=>{};
 
@@ -1156,6 +1448,7 @@ function statsText(){ const s=LS.get("stats",{}); const k=Object.keys(s); if(!k.
 /* ================= sheets ================= */
 function openSheet(k){const i=$("shIn");$("sh").style.display="block";
   if(k==="tv"){ i.innerHTML=tvSheet(); return; }
+  if(k==="ai"){ i.innerHTML=aiSheet(); return; }
   if(k==="mood"){
     const L=CFG.replyLang==="as"?"as":(["hi","bho","mai"].includes(CFG.replyLang)?"hi":"en"); const eng=CFG.tts;
     const engBtn=(v,t)=>`<button class="btn ${eng===v?"pri":""}" onclick="CFG.tts='${v}';save();openSheet('mood')">${t}</button>`;
@@ -1174,7 +1467,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
   }
   if(k==="set"){
     i.innerHTML=`<h3>SETTINGS</h3>
-    <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"><button class="btn" style="margin-top:6px" onclick="testKey()">Test key &amp; pick models</button><small id="keyRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
+    <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"><button class="btn" style="margin-top:6px" onclick="testKey()">Test key &amp; pick models</button><button class="btn" style="margin-top:6px" onclick="openSheet('ai')">🔌 Other AI providers (OpenAI, Groq, OpenRouter, Claude…)</button><small id="keyRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
     <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
     <div class="fld"><label>Usage stats</label><small style="color:var(--mu);white-space:pre-wrap">${statsText()}</small></div>
     <div class="fld"><label>On-device model ${LOCAL.stored?"· saved: "+esc(LOCAL.stored):"· not downloaded"}</label>
@@ -1455,7 +1748,7 @@ function liveConnect(mi){
     if(m.goAway){ setTimeout(()=>{ if(LIVE.ws===ws){ try{ws.close(1000);}catch(e){} } },300); }
     if(m.toolCall) liveTools(m.toolCall.functionCalls||[]);
     const sc=m.serverContent; if(!sc) return;
-    if(sc.interrupted){ liveStopAudio(); }
+    if(sc.interrupted){ liveStopAudio(); try{markInterrupted();}catch(e){} }
     if(sc.inputTranscription?.text){ LIVE.uTxt+=sc.inputTranscription.text; if(!LIVE.uBub) LIVE.uBub=addMsg("u",""); LIVE.uBub.textContent=LIVE.uTxt.trim(); scroll(); }
     if(sc.outputTranscription?.text){ if(LIVE.uTxt){ liveCommitUser(); } LIVE.nTxt+=sc.outputTranscription.text; if(!LIVE.nBub) LIVE.nBub=addMsg("j",""); LIVE.nBub.innerHTML=md(LIVE.nTxt.trim()); scroll(); }
     for(const p of sc.modelTurn?.parts||[]){ const d=p.inlineData; if(d?.data&&/audio/.test(d.mimeType||"")){ const r=+((d.mimeType.match(/rate=(\d+)/)||[])[1]||24000); livePlay(unb64(d.data),r); } }
