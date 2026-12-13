@@ -802,6 +802,8 @@ if(!LS.get("v14_mic",0)){ if(window.AndroidBridge){ CFG.ears="phone"; CFG.heyJar
 setTimeout(()=>{ try{ const b=bridge(); if(b?.isIgnoringBattery&&!b.isIgnoringBattery()&&!LS.get("batt_asked",0)){ LS.set("batt_asked",1); toast("Allow Nova to run in background so it hears you with the screen off"); setTimeout(()=>b.askIgnoreBattery(),1800); } }catch(e){} },4000);
 const autoHJ=()=>{ try{ if(!CFG.live&&CFG.heyJarvis===true&&bridge()?.heyJarvisRunning&&!bridge().heyJarvisRunning()) setHeyJarvis(true,true); }catch(e){} };
 setTimeout(autoHJ,1500);
+const tvWarm=()=>{ try{ const t=window.TvBridge; if(t?.warm&&JSON.parse(t.status()).paired) t.warm(); }catch(e){} };
+setTimeout(tvWarm,2500); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(tvWarm,1200); });
 setTimeout(()=>{ try{ const tb=window.TvBridge; if(tb?.canOverlay&&!tb.canOverlay()&&!LS.get("v154_ov",0)){ LS.set("v154_ov",1); if(confirm("Let Nova open apps (NetMirror, Flipkart, Amazon…) even when it's in the background?\n\nTap OK, then turn on 'Display over other apps' for Nova.")) tb.askOverlay(); } }catch(e){} },4000); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(autoHJ,800); });
 $("chips").innerHTML="";CHIPS.forEach(([t,f])=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;$("chips").appendChild(b);});
 
@@ -1382,6 +1384,7 @@ async function tvControl(action,value){
   const b=tvB(); if(!b) return {error:"TV control needs the new Nova app (v1.5). Install the latest APK."};
   const v=value.trim(), lv=v.toLowerCase(), st=tvSt(); step("📺 TV: "+action+(v?" "+v:""));
   if(action==="status") return st;
+  if(action==="pair"&&st.paired&&!/again|new|re-?pair|other|force/i.test(v)){ try{ b.warm?.(); }catch(e){} return {ok:true,already_paired:true,tv:st.name||st.host,note:"Already paired and remembered – no code needed. Just give the TV command."}; }
   if(action==="pair"){ let host=/^\d+\.\d+\.\d+\.\d+$/.test(v)?v:"";
     if(!host){ b.discover(); const r=await tvWait(["found","error"],12000); const ds=r.devices||[]; if(!ds.length) return {error:"No Google TV found on this Wi-Fi. Make sure the TV is on and on the same Wi-Fi, or give its IP address (TV Settings → Network)."};
       const pick=ds.find(d=>lv&&d.name.toLowerCase().includes(lv))||(ds.length===1?ds[0]:null); if(!pick) return {choose_one:ds.map(d=>d.name),note:"Ask which TV, then call pair with its name"}; host=pick.host; b.setHost(host,pick.name); }
@@ -1475,9 +1478,15 @@ async function livePlay(ab,rate){
     try{
       if(!LIVE_FACE||!head.isStreaming){ await head.streamStart({sampleRate:rate,lipsyncType:"visemes",lipsyncLang:"en",waitForAudioChunks:true},null,()=>{ liveSpokeEnd(); }); LIVE_FACE=true; }
       if(!head.isSpeaking) LIVE_VT=0;
-      const win=Math.round(rate*0.07), vis=[],vt=[],vd=[];
-      for(let i=0,k=0;i+win<=pcm.length;i+=win,k++){ let s=0; for(let j=i;j<i+win;j+=2){ const v=pcm[j]/32768; s+=v*v; } const rms=Math.sqrt(s/(win/2));
-        if(rms>0.02){ vis.push(VIS[(k+(rms>0.12?0:3))%VIS.length]); vt.push(LIVE_VT+i/rate*1000); vd.push(70); } }
+      // lips: pick each mouth shape from loudness (how open) and zero-crossings (hiss/teeth sounds)
+      const win=Math.round(rate*0.05), vis=[],vt=[],vd=[]; let prev=0;
+      for(let i=0,k=0;i+win<=pcm.length;i+=win,k++){ let s=0,z=0; for(let j=i;j<i+win;j++){ const v=pcm[j]/32768; s+=v*v; if(j>i&&((pcm[j]>=0)!==(pcm[j-1]>=0))) z++; }
+        const rms=Math.sqrt(s/win), zcr=z/win; let vz=null;
+        if(rms<0.012){ if(prev>0.05) vz="PP"; }
+        else if(zcr>0.28) vz=(k%3===0)?"FF":"SS";
+        else if(zcr>0.16) vz=(rms>0.08)?"E":"I";
+        else if(rms>0.11) vz="aa"; else if(rms>0.06) vz=(k%2?"O":"aa"); else if(rms>0.03) vz=(k%2?"U":"O"); else vz="nn";
+        prev=rms; if(vz){ vis.push(vz); vt.push(LIVE_VT+i/rate*1000); vd.push(60); } }
       head.streamAudio({audio:pcm,visemes:vis,vtimes:vt,vdurations:vd});
       LIVE_VT+=pcm.length/rate*1000; clearTimeout(LIVE.endT); LIVE.endT=setTimeout(()=>{ try{ head.streamNotifyEnd(); }catch(e){} },600);
       return;
@@ -1632,7 +1641,12 @@ async function init(){
   const el=document.getElementById("avatar");
   head=new TalkingHead(el,{ ttsEndpoint:null, lipsyncModules:["en","hi","as"], lipsyncLang:"en", cameraView:"mid", cameraDistance:0, cameraY:0,
     cameraRotateEnable:false, cameraZoomEnable:false, cameraPanEnable:false, avatarMood:"neutral", modelFPS:30, mixerGainSpeech:2.5,
-    avatarIdleEyeContact:0.85, avatarIdleHeadMove:0.35, avatarSpeakingEyeContact:1, avatarSpeakingHeadMove:0.45 });
+    avatarIdleEyeContact:0.7, avatarIdleHeadMove:0.6, avatarSpeakingEyeContact:0.9, avatarSpeakingHeadMove:0.75 });
+  // feel alive: friendly mood, small hand gestures while talking, an occasional smile when idle
+  try{ head.setMood?.("happy"); }catch(e){}
+  setInterval(()=>{ try{ if(document.hidden||!FACE.ready) return; const talking=head.isSpeaking||(typeof STATE!=="undefined"&&STATE==="speak");
+    if(talking&&Math.random()<0.45){ const g=["handup","index","side","shrug","ok"][Math.floor(Math.random()*5)]; head.playGesture?.(g,2.2,Math.random()<0.5); }
+    else if(!talking&&Math.random()<0.15){ head.speakEmoji?.(["😊","🙂","😉"][Math.floor(Math.random()*3)]); } }catch(e){} },5000);
   FACE.head=head; { const want=FACES[cfg().face]?cfg().face:"avaturn"; try{ await load(want); FACE.cur=want; }catch(e){ await load("avaturn"); FACE.cur="avaturn"; } }
   FACE.ready=true; document.getElementById("faceLoad")?.remove();
   document.addEventListener("pointerdown",()=>{ try{ head.audioCtx.resume(); }catch(e){} },{passive:true});
