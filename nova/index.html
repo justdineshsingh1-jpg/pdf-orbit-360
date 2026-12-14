@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.6.0-b2">
+<meta name="nova-build" content="nova-web-v1.6.0-c">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -740,7 +740,7 @@ async function run(text,{silent=false}={}){
   if(bridge()?.deviceControl&&!img&&text.trim().split(/\s+/).length<=7&&!/^(what|how|why|when|who|which|kya|kaise|kyon|kyu|explain|tell)\b/i.test(text.trim())){ const lo0=text.toLowerCase(); let dc=null;
     if(/\b(photo|picture|pic|selfie|tasveer|foto)\b/.test(lo0)&&/\b(take|click|capture|khich|khicho|khinch|lo|le lo|lelo|snap)\b|selfie/.test(lo0)){ setState("think"); const r=await H.take_photo({camera:/selfie|front|aage/.test(lo0)?"front":"back",delay_seconds:(lo0.match(/(\d+)\s*(sec|second)/)||[])[1]||0}); dc=r.ok?"Photo taken.":(r.error||"Couldn't take the photo."); }
     else dc=_offDevice(normCmd(text)||lo0); if(dc){ addMsg("j",dc); HIST.push({r:"u",t:text},{r:"j",t:dc}); save(); const fin=()=>{ setState("idle"); if(typeof BGCMD!=="undefined"&&BGCMD){BGCMD=false;try{bridge()?.bgResume?.();}catch(e){}} }; if(CFG.speak&&!/^media_|^Volume|Muted|^Paused|^Playing|track\.$/.test(dc)) speak(dc,fin); else fin(); return; } }
-  const localOK=LOCAL.ready||LOCAL.stored;
+  const localOK=LOCAL.ready||(LOCAL.stored&&!LOCAL.missing);
   let engine=CFG.engine;
   const TS=isTimeSensitive(text); TRUTH.chunks=[]; TRUTH.ts=TS;
   if(engine==="auto") engine=(aiReady()&&navigator.onLine)?"cloud":(localOK?"local":(navigator.onLine?"cloud":"offline"));
@@ -754,15 +754,17 @@ async function run(text,{silent=false}={}){
   const ans=document.createElement("div");box.appendChild(ans);
   let final="", offAns=false;
   const onText=t=>{ ans.innerHTML=md(t)+'<span class="cur">▍</span>'; scroll(); };
+  let SS=null; const onTextL=t=>{ onText(t); if(!CFG.speak||ABORT?.signal.aborted||myRun!==RUNID) return;   // offline: speak each sentence as soon as it is written
+    if(!SS){ SS=sayStream(myRun); if(SS&&TS) SS.say(navigator.onLine?NOVERIFY_PREFIX:OFFLINE_PREFIX,false); } SS?.push(t); };
   try{
     const tS=Date.now();
-    if(engine==="local"){ final=await runLocal(text,img,onText); offAns=true; }
+    if(engine==="local"){ final=await runLocal(text,img,onTextL); offAns=true; }
     else{
       try{ final=await runCloud(text,img,onText); }
       catch(e){
         if(e.name==="AbortError"||ABORT?.signal.aborted) throw e;
-        if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img,onText); offAns=true; }
-        else if((!navigator.onLine||e instanceof TypeError)&&localOK){ step("📴 No internet – offline brain"); final=runOffline(text,true)||await runLocal(text,img,onText); offAns=true; }
+        if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img,onTextL); offAns=true; }
+        else if((!navigator.onLine||e instanceof TypeError)&&localOK){ step("📴 No internet – offline brain"); final=runOffline(text,true)||await runLocal(text,img,onTextL); offAns=true; }
         else if(!navigator.onLine||e instanceof TypeError){ step("📴 No internet – offline mode"); final=runOffline(text); offAns=true; }
         else if(e.name==="ModelsFailed"&&!img&&runOffline(text,true)){ step("☁️ All AI providers failed – offline commands"); final=runOffline(text,true); offAns=true; }
         else throw e;
@@ -788,7 +790,9 @@ async function run(text,{silent=false}={}){
   if(/^(stop|bye|goodbye|thank you|thanks|that's all|ok bye|cancel)\b/i.test(text.trim())) CONVO=false;
   if(myRun!==RUNID) return;   // a newer question took over – never talk over it
   if(typeof TEACH!=="undefined"&&TEACH.lessonRun===myRun){ TEACH.lessonRun=-1; setState("speak"); return; }   // the lesson is talking – don't talk over it
-  if(CFG.speak&&final&&final!=="(stopped)"&&!final.startsWith("⚠️")) speak(final,again); else {setState("idle"); again();}
+  const okAns=CFG.speak&&final&&final!=="(stopped)"&&!final.startsWith("⚠️");
+  if(SS&&SS.started){ if(okAns&&SS.alive()){ SS.end(again); try{ LS.set("say_first_ms",SS.firstMs()); }catch(e){} } else { setState("idle"); again(); } }
+  else if(okAns) speak(final,again); else {setState("idle"); again();}
 }
 /* ================= offline mode (no internet, no on-device model) ================= */
 const _OU="(second|sec|minute|min|hour|hr|ghante|ghanta|minat|mint)";
@@ -903,35 +907,159 @@ const LOCAL_MODELS={
   e2b:{name:"Gemma 4 E2B – GPU phones only (2.0 GB)",kind:"litert",url:"https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.litertlm",file:"gemma-4-E2B-it-web.litertlm",mb:2000},
   e4b:{name:"Gemma 4 E4B – GPU, 8 GB+ RAM (3.0 GB)",kind:"litert",url:"https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.litertlm",file:"gemma-4-E4B-it-web.litertlm",mb:3000}
 };
-const LOCAL={engine:null,ready:false,stored:LS.get("local_stored",""),loading:null,lib:null};
+const LOCAL={engine:null,ready:false,stored:LS.get("local_stored",""),loading:null,lib:null,missing:false,where:""};
 const LOCAL_TOOLS=["set_preferences","set_outfit","get_datetime","calculate","remember","recall","set_reminder","list_reminders","set_timer","add_task","list_tasks","complete_task","save_contact","find_contact","prepare_action","open_app","open_link","get_weather","web_search","device_status"];
+/*NOVAMODELS v1.6.0-c – where offline models live.
+  APK 1.6.0+ (window.TvBridge.listModels): models are files in a "Nova Models" folder the user picks once (Android Storage Access
+  Framework). They survive app updates, data clears and reinstalls; after a reinstall the user picks the same folder again and the
+  models are found there. The APK downloads straight into that folder (resumable) and serves each file to the page at
+  <page>/nova-models/<file> with Range support, so wllama reads it piece by piece (no second copy in memory).
+  Older APKs / plain browsers: the old OPFS copy (navigator.storage), which Android may clear when the phone is low on storage. */
+const NM={folder:null,list:[],cb:{},busy:null,msg:""};
+const nmB=()=>{ const b=typeof window!=="undefined"?window.TvBridge:null; return b&&typeof b.listModels==="function"&&typeof b.pickModelsFolder==="function"&&typeof b.modelDownload==="function"?b:null; };
+const modelPath=()=>nmB()?"native":(typeof navigator!=="undefined"&&navigator.storage?.getDirectory?"opfs":"none");
+function nmFolder(){ const b=nmB(); if(!b) return null; try{ const j=JSON.parse(b.modelsFolder()||"{}"); NM.folder=j.ok?j:null; }catch(e){ NM.folder=null; } return NM.folder; }
+function nmList(){ const b=nmB(); if(!b) return []; try{ const j=JSON.parse(b.listModels()||"{}"); NM.list=j.ok?(j.models||[]):[]; }catch(e){ NM.list=[]; } return NM.list; }
+const nmURL=name=>new URL("nova-models/"+encodeURIComponent(name),location.href).href;
+// Blob-like view of a model file in the folder: size + slice() + arrayBuffer() (one Range request) + stream()
+function nmBlob(name,size,a=0,b=size){ return {name,size:Math.max(0,b-a),type:"application/octet-stream",nmFile:name,
+  slice(s=0,e=this.size){ const n=this.size; s=s<0?Math.max(0,n+s):Math.min(s,n); e=e<0?Math.max(0,n+e):Math.min(e,n); return nmBlob(name,size,a+s,a+Math.max(s,e)); },
+  async arrayBuffer(){ if(this.size<=0) return new ArrayBuffer(0);
+    const r=await fetch(nmURL(name),{headers:{Range:`bytes=${a}-${b-1}`},cache:"no-store"});
+    if(r.status===206||(r.status===200&&a===0&&b===size)){ const buf=await r.arrayBuffer(); if(buf.byteLength!==this.size) throw new Error("model read was short: "+buf.byteLength+" of "+this.size); return buf; }
+    throw new Error("Couldn't read "+name+" from the Nova Models folder (HTTP "+r.status+")"); },
+  stream(){ const self=this; let pos=0; const CH=8<<20;
+    return new ReadableStream({async pull(c){ if(pos>=self.size){ c.close(); return; } const e=Math.min(self.size,pos+CH); c.enqueue(new Uint8Array(await self.slice(pos,e).arrayBuffer())); pos=e; }}); },
+  async text(){ return new TextDecoder().decode(await this.arrayBuffer()); } }; }
+// APK → page events: progress / done / error for downloads and imports, folder picked
+window.onNovaModel=ev=>{ try{ if(!ev) return; if(ev.type==="folder"){ NM.folder=ev.ok?ev:null; nmList(); nmAdopt(); }
+    const f=NM.cb[ev.file||"*"]||NM.cb["*"]; if(f) f(ev); nmRender(); }catch(e){} };
+// after a reinstall / folder pick: use a model that is already in the folder (no download)
+function nmAdopt(){ if(!nmB()) return false; const L=nmList().filter(x=>!x.part&&/\.(gguf|litertlm)$/i.test(x.name)&&x.size>1e6); if(!L.length) return false;
+  if(LOCAL.stored&&L.some(x=>x.name===LOCAL.stored)){ LOCAL.missing=false; LOCAL.where="folder"; return true; }
+  const want=(LOCAL_MODELS[CFG.localModel]||{}).file; const pick=L.find(x=>x.name===want)||L.find(x=>/\.gguf$/i.test(x.name))||L[0];
+  LOCAL.stored=pick.name; LS.set("local_stored",pick.name); LOCAL.missing=false; LOCAL.where="folder"; LOCAL.ready=false; LOCAL.engine=null; return true; }
+async function opfsHas(name){ try{ if(!navigator.storage?.getDirectory) return 0; const f=await (await (await opfsDir()).getFileHandle(name)).getFile(); return f.size; }catch(e){ return 0; } }
+// boot check: is the saved model really there? (old cause of "the model is gone": the page trusted localStorage while Android had cleared the OPFS copy)
+async function localCheck(){ if(nmB()){ nmFolder(); if(nmAdopt()) return "folder"; }
+  if(!LOCAL.stored) return "none";
+  if(/\.(gguf|litertlm)$/i.test(LOCAL.stored)&&await opfsHas(LOCAL.stored)>1e6){ LOCAL.missing=false; LOCAL.where="opfs"; return "opfs"; }
+  LOCAL.missing=true; LOCAL.where=""; return nmB()&&!NM.folder?"need-folder":"missing"; }
 async function opfsDir(){return await (await navigator.storage.getDirectory()).getDirectoryHandle("models",{create:true});}
 async function warmLib(){ if(!navigator.onLine) return; try{ await Promise.all([fetch("./lib/wllama/index.js"),fetch("./lib/wllama/wllama.wasm")].map(p=>p.then(r=>r.arrayBuffer()))); LS.set("lib_warm",1); }catch(e){} }
 setTimeout(()=>{ if(/\.gguf$/i.test(LOCAL.stored||"")&&!LS.get("lib_warm",0)) warmLib(); },8000);
 async function downloadLocal(key,onp){
-  const m=LOCAL_MODELS[key]; if(!navigator.storage?.getDirectory) throw new Error("This phone can't store models (needs Chrome 109+).");
-  try{await navigator.storage.persist();}catch(e){}
+  const m=LOCAL_MODELS[key]; if(m.kind==="gguf") warmLib();
+  if(nmB()) return nmDownload(m,onp);
+  if(!navigator.storage?.getDirectory) throw new Error("This phone can't store models (needs Chrome 109+).");
+  try{ LS.set("opfs_persist",await navigator.storage.persist()); }catch(e){}
   const dir=await opfsDir();
-  if(m.kind==="gguf") warmLib();
-  try{ const f=await (await dir.getFileHandle(m.file)).getFile(); if(f.size>1e6){ LOCAL.stored=m.file; LS.set("local_stored",m.file); onp?.(f.size,f.size,true); return m.file; } }catch(e){}
+  try{ const f=await (await dir.getFileHandle(m.file)).getFile(); if(f.size>1e6){ LOCAL.stored=m.file; LS.set("local_stored",m.file); LOCAL.missing=false; LOCAL.where="opfs"; onp?.(f.size,f.size,true); return m.file; } }catch(e){}
   const fh=await dir.getFileHandle(m.file+".part",{create:true});
   let have=(await fh.getFile()).size;
   const r=await fetch(m.url,have?{headers:{Range:"bytes="+have+"-"}}:{}); if(!r.ok) throw new Error("Download failed: HTTP "+r.status);
   if(have&&r.status!==206) have=0;
   const total=have+(+r.headers.get("content-length")||0);
-  const w=await fh.createWritable({keepExistingData:have>0}); if(have) await w.seek(have); else await w.truncate(0);
-  const rd=r.body.getReader(); let got=have, last=0;
-  try{ for(;;){const {done,value}=await rd.read(); if(done)break; await w.write(value); got+=value.length; if(got-last>2e6){last=got;onp?.(got,total);} } }
+  // OPFS writes only land on disk when the writer closes: commit every 64 MB so a killed app resumes from there, not from 0
+  let w=await fh.createWritable({keepExistingData:have>0}); if(have) await w.seek(have); else await w.truncate(0);
+  const rd=r.body.getReader(); let got=have, last=0, since=0;
+  try{ for(;;){ const {done,value}=await rd.read(); if(done) break; await w.write(value); got+=value.length; since+=value.length;
+      if(since>=64<<20){ since=0; await w.close(); w=await fh.createWritable({keepExistingData:true}); await w.seek(got); }
+      if(got-last>2e6){ last=got; onp?.(got,total); } } }
   finally{ await w.close(); }
   if(total&&got<total) throw new Error("Download paused at "+Math.floor(got*100/total)+"% – tap Download again to resume");
   let ok=false; try{ await fh.move(m.file); ok=true; }catch(e){}
   if(!ok){ const dst=await (await dir.getFileHandle(m.file,{create:true})).createWritable(); await (await fh.getFile()).stream().pipeTo(dst); await dir.removeEntry(m.file+".part").catch(()=>{}); }
-  LOCAL.stored=m.file; LS.set("local_stored",m.file); LOCAL.ready=false; LOCAL.engine=null; return m.file;
+  LOCAL.stored=m.file; LS.set("local_stored",m.file); LOCAL.missing=false; LOCAL.where="opfs"; LOCAL.ready=false; LOCAL.engine=null; return m.file;
 }
+// native download into the Nova Models folder (resumes a .part file, keeps going while the screen is off as long as Nova runs)
+function nmDownload(m,onp){ const b=nmB(); if(!nmFolder()) return Promise.reject(Object.assign(new Error("Choose your Nova Models folder first (📁 Choose folder)."),{code:"NEED_FOLDER"}));
+  return new Promise((res,rej)=>{ NM.busy=m.file; NM.cb[m.file]=ev=>{
+      if(ev.type==="progress") onp?.(ev.got,ev.total);
+      else if(ev.type==="done"){ delete NM.cb[m.file]; NM.busy=null; LOCAL.stored=m.file; LS.set("local_stored",m.file); LOCAL.missing=false; LOCAL.where="folder"; LOCAL.ready=false; LOCAL.engine=null; nmList(); if(ev.already) onp?.(ev.size,ev.size,true); res(m.file); }
+      else if(ev.type==="error"){ delete NM.cb[m.file]; NM.busy=null; rej(new Error(ev.msg||"Download failed")); } };
+    let ok=false; try{ ok=b.modelDownload(m.url,m.file); }catch(e){} if(ok===false){ delete NM.cb[m.file]; NM.busy=null; rej(new Error("The download couldn't start")); } }); }
 async function localFile(){
   if(LOCAL.picked) return LOCAL.picked;
-  const dir=await opfsDir(); return await (await dir.getFileHandle(LOCAL.stored)).getFile();
-}
+  if(nmB()){ const x=nmList().find(r=>r.name===LOCAL.stored&&!r.part); if(x) return nmBlob(x.name,x.size); }
+  try{ const dir=await opfsDir(); return await (await dir.getFileHandle(LOCAL.stored)).getFile(); }
+  catch(e){ LOCAL.missing=true; throw new Error(nmB()?(nmFolder()?"The offline model isn't in your Nova Models folder. Download it again or Import the .gguf.":"Choose your Nova Models folder in ⚙️ Settings → On-device model (the same folder as before)."):"The offline model was removed from this phone's app storage (Android clears it when storage is low). Download it again in ⚙️ Settings."); } }
+// keep the offline brain loaded while it will be needed, so the first offline answer doesn't wait 10-30 s for loading
+function localPrewarm(){ if(LOCAL.ready||LOCAL.loading||!LOCAL.stored||LOCAL.missing||!/\.gguf$/i.test(LOCAL.stored)) return; if(!(CFG.engine==="local"||!navigator.onLine)) return;
+  if((navigator.deviceMemory||4)<3) return; setTimeout(()=>{ if(!BUSY) loadLocal().catch(()=>{}); },1500); }
+// ---- ⚙️ Settings → On-device model box
+const nmMB=n=>n>=1073741824?(n/1073741824).toFixed(2)+" GB":Math.round(n/1048576)+" MB";
+function nmStatus(){ const p=modelPath();
+  if(p==="native"){ const f=nmFolder(); if(!f) return "📁 Choose your Nova Models folder – models saved there stay after updates and reinstalls. After a reinstall, pick the same folder and your models load with no download.";
+    return "📁 Nova Models folder: "+(f.name||"chosen")+(LOCAL.stored&&!LOCAL.missing?" · using "+LOCAL.stored:""); }
+  if(p==="opfs") return LOCAL.stored?(LOCAL.missing?"⚠️ "+LOCAL.stored+" is no longer on this phone (Android cleared app storage). Download it again.":"Saved in app storage: "+LOCAL.stored+(LS.get("opfs_persist",true)===false?" · Android may clear it when storage is low; Nova APK 1.6.0 keeps models in a folder you choose.":"")):"No offline model yet.";
+  return "This browser can't store models."; }
+function nmRender(){ const box=typeof document!=="undefined"&&document.getElementById("nmBox"); if(!box) return; box.innerHTML=nmHtml(); }
+function nmHtml(){ const nat=modelPath()==="native"; const f=nat?NM.folder||nmFolder():null; let h=`<small style="color:var(--mu);white-space:pre-wrap;display:block">${esc(nmStatus())}</small>`;
+  if(nat){ h+=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="nmPick()">📁 ${f?"Change":"Choose"} folder</button>${f?`<button class="btn" onclick="nmImport()">⬆ Import .gguf</button>`:""}</div>`;
+    if(f){ const L=nmList(); h+=L.length?L.map(x=>`<div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid #223"><span style="flex:1;word-break:break-all">${x.name===LOCAL.stored&&!x.part?"✅ ":""}${esc(x.name)} <small style="color:var(--mu)">${nmMB(x.size)}${x.part?" · unfinished download":""}</small></span>${x.part||x.name===LOCAL.stored?"":`<button class="btn" style="padding:2px 8px" onclick="nmUse('${esc(x.name)}')">Use</button>`}<button class="btn" style="padding:2px 8px" title="Delete" onclick="nmDel('${esc(x.name)}')">🗑</button></div>`).join(""):`<small style="color:var(--mu)">No models in this folder yet. Tap Download once or Import .gguf.</small>`; } }
+  if(NM.msg) h+=`<small style="color:#7dd3fc;display:block;margin-top:4px">${esc(NM.msg)}</small>`; return h; }
+function nmPick(){ const b=nmB(); if(!b) return; NM.msg="Pick (or create) a folder named “Nova Models”, then tap Use this folder."; nmRender(); try{ b.pickModelsFolder(); }catch(e){} }
+function nmImport(){ const b=nmB(); if(!b) return; NM.cb["*"]=ev=>{ if(ev.type==="progress") NM.msg="Importing "+ev.file+" – "+nmMB(ev.got)+(ev.total?" / "+nmMB(ev.total):"");
+    else if(ev.type==="done"){ NM.msg="✅ Imported "+ev.file; nmUse(ev.file,true); delete NM.cb["*"]; } else if(ev.type==="error"){ NM.msg="❌ "+ev.msg; delete NM.cb["*"]; } }; try{ b.importModel(); }catch(e){} }
+function nmUse(name,quiet){ LOCAL.picked=null; LOCAL.stored=name; LS.set("local_stored",name); LOCAL.missing=false; LOCAL.where="folder"; try{ LOCAL.engine?.w?.exit?.(); }catch(e){} LOCAL.ready=false; LOCAL.engine=null; if(!quiet) NM.msg="Using "+name+". Tap Test on-device."; nmRender(); }
+async function nmDel(name){ const x=NM.list.find(r=>r.name===name); if(!await sure("Delete "+name+(x?" ("+nmMB(x.size)+")":"")+" from your Nova Models folder? You would need to download it again.")) return;
+  let ok=false; try{ ok=nmB().deleteModel(name); }catch(e){} if(ok&&name===LOCAL.stored){ try{ LOCAL.engine?.w?.exit?.(); }catch(e){} LOCAL.stored=""; LS.set("local_stored",""); LOCAL.ready=false; LOCAL.engine=null; nmAdopt(); }
+  NM.msg=ok?"🗑 Deleted "+name:"❌ Couldn't delete "+name; nmList(); nmRender(); }
+setTimeout(()=>{ localCheck().then(st=>{ LOCAL.check=st; localPrewarm(); }).catch(()=>{}); },1200);
+window.addEventListener("offline",()=>localPrewarm());
+/*NOVAMODELS_END*/
+
+/*SAYSTREAM v1.6.0-c – offline replies are spoken sentence by sentence while the on-device model is still writing.
+  APK 1.6.0+: TvBridge.ttsQueue (QUEUE_ADD, offline voice, no gaps). Older APK: AndroidBridge.ttsSpeak one sentence at a time.
+  Browser: speechSynthesis queue. Guards: RUNID (a newer question wins), SPK generation (stopSpeak/hushAll/barge-in end it),
+  Live mode (never a second voice), the Teacher lesson voice, and voiceClaim (one voice across tabs). */
+// split a growing reply into speakable sentences → [ready sentences, rest still being written]
+function sayCut(buf,final,minLen=8){ const out=[]; const s=String(buf||""); let cur="", last=0, m;
+  const re=/[.!?।]+["'”’)\]]*(?=\s)|\n+/g;
+  while((m=re.exec(s))){ const end=m.index+m[0].length, piece=s.slice(last,end);
+    if(/(?:^|\s)(?:Mr|Mrs|Ms|Dr|Sr|Jr|St|vs|etc|e\.g|i\.e|No|approx)\.$/i.test((cur+piece).trim())) continue;
+    cur+=piece; last=end; if(cur.trim().length>=minLen){ out.push(cur.trim()); cur=""; } }
+  let rest=cur+s.slice(last);
+  if(!final&&rest.length>160){ const k=rest.slice(0,160).search(/[,;:—–][^,;:—–]*$/); if(k>40){ out.push(rest.slice(0,k+1).trim()); rest=rest.slice(k+1); } }
+  if(final){ if(rest.trim()) out.push(rest.trim()); rest=""; }
+  return [out.filter(Boolean),rest]; }
+function sayLang(t){ let L=(LANGS[CFG.replyLang]||LANGS.auto)[1]||CFG.lang||"en-IN"; if(CFG.replyLang==="auto"){ if(/[\u0900-\u097F]/.test(t))L="hi-IN"; else if(/[\u0980-\u09FF]/.test(t))L=/[ৰৱ]/.test(t)?"as-IN":"bn-IN"; } return L; }
+function sayMode(){ const tb=window.TvBridge, ab=bridge(); if(tb?.ttsQueue&&ab?.ttsAvailable?.()!==false&&ab) return "native"; if(ab?.ttsSpeak) return "seq"; if(window.speechSynthesis) return "web"; return null; }
+function sayStream(runId){
+  if(!CFG.speak||(typeof LIVE!=="undefined"&&LIVE.on)) return null; const mode=sayMode(); if(!mode) return null;
+  const S={mode,runId,gen:-1,seen:0,buf:"",q:[],busy:false,started:false,ended:false,seq:0,L:"",ms:{rate:1,pitch:1},done:null,t0:Date.now(),tFirst:0,lipAt:0,said:[]};
+  S.alive=()=>S.gen===SPK&&S.runId===RUNID&&!(typeof LIVE!=="undefined"&&LIVE.on)&&!(typeof TEACH!=="undefined"&&TEACH.lessonRun===S.runId);
+  const fin=()=>{ if(!S.alive()) return; SPEAKING=false; try{window.FACE?.stop();}catch(e){} setState("idle"); const d=S.done; S.done=null; d?.(); };
+  const lips=t=>{ try{ if(!window.FACE?.ready) return; const now=Date.now(), dur=t.length*(/[\u0900-\u09FF]/.test(t)?75:62)/(S.ms.rate||1); const at=Math.max(now,S.lipAt); S.lipAt=at+dur; const g=S.gen;
+      setTimeout(()=>{ if(g===SPK&&SPEAKING) FACE.lipsText(t); },at-now); }catch(e){} };
+  const seqNext=()=>{ if(!S.alive()) return; const t=S.q.shift(); if(t==null){ S.busy=false; if(S.ended) fin(); return; }
+    S.busy=true; SPEAKING=true; setState("speak"); TTS_GEN=SPK; TTS_DONE=seqNext; try{window.FACE?.ready&&FACE.lipsText(t);}catch(e){}
+    let ok=false; try{ ok=bridge().ttsSpeak(t,S.L,(+CFG.rate||1)*S.ms.rate,(+CFG.pitch||1)*S.ms.pitch); }catch(e){} if(!ok){ TTS_DONE=null; S.busy=false; S.q=[]; if(S.ended) fin(); } };
+  let lastU=null;
+  S.say=(raw,last)=>{ const t=clean(faceText(raw).text); if(t){ S.said.push(t); }
+    if(!S.started){ if(!t){ if(last) fin(); return; } S.started=true; hushAll(); voiceClaim(); S.gen=SPK; SPEAKING=true; setState("speak"); TTS_GEN=SPK; TTS_DONE=null; S.L=sayLang(t); S.ms=moodShape(t); S.tFirst=Date.now(); try{ window.FACE?.mood(curMood(t)); }catch(e){} }
+    if(!S.alive()) return;
+    if(S.mode==="native"){ const tb=window.TvBridge; S.seq++;
+      if(last){ TTS_GEN=SPK; TTS_DONE=fin; }
+      let ok=false; if(t){ try{ ok=tb.ttsQueue(t,S.L,(+CFG.rate||1)*S.ms.rate,(+CFG.pitch||1)*S.ms.pitch,S.seq===1,!!last,S.seq); }catch(e){} if(ok) lips(t); }
+      if(last&&!ok){ let e2=false; try{ e2=tb.ttsQueueEnd(S.seq); }catch(e){} if(!e2) fin(); }
+      return; }
+    if(S.mode==="seq"){ if(t) S.q.push(t); if(last) S.ended=true; if(!S.busy) seqNext(); return; }
+    // web speech
+    if(t){ const u=new SpeechSynthesisUtterance(t); const v=typeof pickVoice==="function"?pickVoice():null; if(v){u.voice=v;u.lang=v.lang;} else u.lang=S.L; u.rate=+CFG.rate*S.ms.rate; u.pitch=+CFG.pitch*S.ms.pitch;
+      const g=S.gen; u.onstart=()=>{ if(g===SPK) try{window.FACE?.ready&&FACE.lipsText(t);}catch(e){} }; u.onend=u.onerror=()=>{ if(u===lastU&&S.ended) fin(); }; lastU=u; speechSynthesis.speak(u); }
+    if(last){ S.ended=true; if(!t&&!(window.speechSynthesis.speaking||window.speechSynthesis.pending)) fin(); } };
+  S.push=full=>{ if(S.ended) return; full=String(full||""); if(full.length<S.seen) S.seen=0; const add=full.slice(S.seen); S.seen=full.length; S.buf+=add;
+    if(/^\s*CALL/.test(S.buf)) return; const [ss,rest]=sayCut(S.buf,false); S.buf=rest; for(const x of ss) S.say(x,false); };
+  // the reply is finished: speak what is left and call done when the voice ends
+  S.end=done=>{ if(S.ended) return; S.done=done; const rest=S.buf.replace(/^CALL.*$/gm,"").trim(); S.buf="";
+    if(!S.started){ S.ended=true; return false; }
+    const [ss]=sayCut(rest,true); if(!ss.length) S.say("",true); else ss.forEach((x,i)=>S.say(x,i===ss.length-1)); S.ended=true; return true; };
+  S.firstMs=()=>S.tFirst?S.tFirst-S.t0:-1;
+  return S; }
+/*SAYSTREAM_END*/
+
 const isGGUF=()=>/\.gguf$/i.test(LOCAL.stored||"");
 async function loadLocal(){
   if(LOCAL.ready) return LOCAL.engine;
@@ -960,7 +1088,7 @@ function ggufSys(){
 }
 async function ggufChat(w,messages,onText){
   let out="";
-  const it=await w.createChatCompletion({messages,max_tokens:320,temperature:0.5,top_k:40,top_p:0.9,stream:true});
+  const it=await w.createChatCompletion({messages,max_tokens:220,temperature:0.5,top_k:40,top_p:0.9,stream:true});
   for await(const c of it){ if(ABORT?.signal.aborted) break; const d=c.choices?.[0]?.delta?.content||""; if(d){ out+=d; if(!/^\s*CALL/.test(out)) onText?.(out); } }
   return out.trim();
 }
@@ -977,7 +1105,7 @@ async function runLocal(text,img,onText){
   const eng=await loadLocal();
   if(eng.kind==="gguf"){
     $("sub").textContent="Offline · "+LOCAL.stored.replace(/\.gguf$/i,""); PROG.model="on-device";
-    const msgs=[{role:"system",content:ggufSys()},...HIST.slice(-4).map(h=>({role:h.r==="u"?"user":"assistant",content:String(h.t).slice(0,300)}))];
+    const msgs=[{role:"system",content:ggufSys()},...HIST.slice(-4).map(h=>({role:h.r==="u"?"user":"assistant",content:String(h.t).slice(0,200)}))];
     let msg=img?text+"\n"+img.map(a=>a.text?"[File "+a.name+"]\n"+a.text.slice(0,3000):"(Attached "+a.name+" – offline mode reads text files only.)").join("\n"):text;
     msgs.push({role:"user",content:msg});
     return (await ggufChat(eng.w,msgs,onText)).replace(/^CALL.*$/gm,"").trim()||"(no answer)";
@@ -1470,9 +1598,10 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
     <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"><button class="btn" style="margin-top:6px" onclick="testKey()">Test key &amp; pick models</button><button class="btn" style="margin-top:6px" onclick="openSheet('ai')">🔌 Other AI providers (OpenAI, Groq, OpenRouter, Claude…)</button><small id="keyRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
     <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
     <div class="fld"><label>Usage stats</label><small style="color:var(--mu);white-space:pre-wrap">${statsText()}</small></div>
-    <div class="fld"><label>On-device model ${LOCAL.stored?"· saved: "+esc(LOCAL.stored):"· not downloaded"}</label>
+    <div class="fld"><label>On-device model ${LOCAL.stored&&!LOCAL.missing?"· saved: "+esc(LOCAL.stored):LOCAL.missing?"· missing – download again":"· not downloaded"}</label>
       <select id="sLocal">${Object.entries(LOCAL_MODELS).map(([k,m])=>`<option value="${k}" ${k===CFG.localModel?"selected":""}>${m.name}</option>`).join("")}</select>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="dlLocal()">Download once</button><button class="btn" onclick="$('pickModel').click()">Use a .gguf file</button><button class="btn" onclick="testLocal()">Test on-device</button></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn" onclick="dlLocal()">Download once</button>${nmB()?"":`<button class="btn" onclick="$('pickModel').click()">Use a .gguf file</button>`}<button class="btn" onclick="testLocal()">Test on-device</button></div>
+      <div id="nmBox" style="margin-top:6px">${nmHtml()}</div>
       <input type="file" id="pickModel" hidden onchange="pickLocal(this.files[0])"><small id="locRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
     <div class="fld"><label>Your name</label><input id="sName" value="${esc(CFG.name)}"></div>
     <div class="fld"><label>Address me as</label><input id="sTitle" value="${esc(CFG.title)}"></div>
@@ -1528,7 +1657,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
 async function testKey(){const k=$("sKey").value.trim();const o=$("keyRes");if(!k){o.textContent="Paste a key first.";return;}
   o.textContent="Checking with Google…";
   try{const names=await listModels(k);
-    const want=["gemini-3.1-flash-lite","gemini-3.5-flash-lite","gemini-flash-lite-latest","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3.5-flash","gemini-flash-latest","gemini-2.5-flash-lite","gemini-2.5-flash"];
+    const want=["gemini-3.1-flash-lite","gemini-3.5-flash-lite","gemini-flash-lite-latest","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3.5-flash","gemini-flash-latest","gemini-2.5-flash-lite"];
     const cand=[...want.filter(n=>names.includes(n)),...pickLadder(names).filter(n=>!want.includes(n))].slice(0,8);
     const res=[];
     await Promise.all(cand.map(async m=>{const t0=Date.now();
@@ -1546,9 +1675,12 @@ async function dlLocal(){const k=$("sLocal").value,o=$("locRes");CFG.localModel=
   if(LOCAL_MODELS[k].kind==="litert"&&!navigator.gpu){o.textContent="❌ This phone has no WebGPU. Pick Gemma 3 1B – it works on any phone.";return;}
   if(navigator.connection?.type==="cellular"&&!await sure("You're on mobile data. Download about "+LOCAL_MODELS[k].mb+" MB?"))return;
   o.textContent="Starting download…";
-  try{await downloadLocal(k,(g,t)=>(g,t,already)=>o.textContent=already?"Already on phone – no download needed.":"Downloading "+(g/1048576).toFixed(0)+" / "+(t/1048576).toFixed(0)+" MB ("+(t?Math.floor(g*100/t):0)+"%) – keep Nova open");
-    LOCAL.ready=false;LOCAL.engine=null;if(CFG.engine==="cloud"){CFG.engine="auto";save();}o.textContent="✅ Saved on phone for good. Nova now answers offline automatically. Tap Test.";}catch(e){o.textContent="❌ "+e.message;}}
-function pickLocal(f){if(!f)return;LOCAL.picked=f;LOCAL.stored=f.name;LOCAL.ready=false;LOCAL.engine=null;$("locRes").textContent="Using "+f.name+" for this session ("+(f.size/1048576).toFixed(0)+" MB). Tap Test on-device.";}
+  let already=false;
+  try{await downloadLocal(k,(g,t,al)=>{ if(al){ already=true; return; } o.textContent="Downloading "+(g/1048576).toFixed(0)+" / "+(t/1048576).toFixed(0)+" MB ("+(t?Math.floor(g*100/t):0)+"%) – keep Nova open"; });
+    LOCAL.ready=false;LOCAL.engine=null;if(CFG.engine==="cloud"){CFG.engine="auto";save();}
+    o.textContent=(already?"Already saved – no download needed. ":"✅ Downloaded. ")+(LOCAL.where==="folder"?"It is in your Nova Models folder, so it stays after updates and reinstalls.":"Saved in app storage.")+" Nova now answers offline automatically. Tap Test."; nmRender();}
+  catch(e){o.textContent="❌ "+e.message; if(e.code==="NEED_FOLDER") nmPick(); nmRender();}}
+function pickLocal(f){if(!f)return;LOCAL.missing=false;LOCAL.picked=f;LOCAL.stored=f.name;LOCAL.ready=false;LOCAL.engine=null;$("locRes").textContent="Using "+f.name+" for this session ("+(f.size/1048576).toFixed(0)+" MB). Tap Test on-device.";}
 async function testLocal(){const o=$("locRes");o.textContent="Loading offline model…";const t0=Date.now();
   try{const eng=await loadLocal();
     if(eng.kind==="gguf"){ ABORT=ABORT||null; const r=await ggufChat(eng.w,[{role:"user",content:"Say exactly: Nova online, offline mode."}]); o.textContent="✅ Offline brain OK in "+((Date.now()-t0)/1000).toFixed(0)+" s: "+r; return; }const c=await eng.createConversation({sessionConfig:{maxOutputTokens:30}});const r=await c.sendMessage("Say: Nova online, offline mode.");
@@ -1851,7 +1983,6 @@ setTimeout(()=>{ if(CFG.live) liveOn(true); else liveUI(); },1800);
 </script>
 <script>
 /*TCORE*/
-/*TCORE*/
 // ===== Jarvis Teacher: pure logic (tested in node with a real 609-page book) =====
 const TC={};
 // group pdf.js text items into lines (top to bottom), keeping font height
@@ -1977,8 +2108,8 @@ TC.aSource=function(chunks,maxChars){ const byP=new Map(); for(const c of chunks
   let text=out.join("\n"); if(text.length>maxChars){ const step=text.length/maxChars; const keep=out.filter((_,i)=>Math.floor(i%Math.ceil(step))===0); text=keep.join("\n"); }
   return {text,pages:blocks.map(b=>b.p)}; };
 TC.aPrompt=function(bookName,ch,src,style,lang){ const S=TC.ASTYLES[style]||TC.ASTYLES.summary;
-  const L=lang==="hi"?"Hindi in Devanagari script (keep technical terms in English where Indian students use them, e.g. \"management\", \"SWOT analysis\"). Say page numbers like \"पेज 112 पर\"."
-   :lang==="hinglish"?"Hinglish: conversational Hindi written in Roman (English) letters, mixed with English terms, the way Indian teachers speak in class. Say page numbers like \"page 112 par\"."
+  const L=lang==="hi"?"Hindi in Devanagari script (keep technical terms in English where Indian students use them, e.g. \"management\", \"SWOT analysis\"). Always write page numbers as digits, like \"पेज 112 पर\" or \"पेज 35\", never as Hindi number words."
+   :lang==="hinglish"?"Hinglish: conversational Hindi written in Roman (English) letters, mixed with English terms, the way Indian teachers speak in class. Always write page numbers as digits, like \"page 112 par\", never as words."
    :"simple Indian English. Say page numbers like \"on page 112\".";
   const what=style==="full"?"a FULL spoken lesson ("+S.words+" words, about "+S.time+"): go through the chapter in order, section by section, explain every key idea in simple language, use the examples the book gives, explain each formula or model step by step in words, and finish with a short recap of the main points."
    :style==="quick"?"a QUICK REVISION ("+S.words+" words, about "+S.time+"): only the must-remember points, key terms with one-line meanings and any formulas, in crisp short sentences, then a 3-point recap."
@@ -1995,7 +2126,7 @@ STRICT RULES:
 BOOK PASSAGES (from the chapter's own pages ${ch.start}-${ch.end}):
 ${src}`; };
 // tidy a script for speech and drop any page number that is not inside the chapter
-TC.aClean=function(t,start,end,lang){ let s=String(t||"").replace(/\r/g,"").replace(/```[a-z]*\n?|```/g,"").replace(/^#+\s*/gm,"").replace(/\*\*?|__|`/g,"").replace(/^\s*[-•*]\s+/gm,"").replace(/https?:\/\/\S+/g,"");
+TC.aClean=function(t,start,end,lang){ let s=String(t||"").replace(/[०-९]/g,d=>String("०१२३४५६७८९".indexOf(d))).replace(/\r/g,"").replace(/```[a-z]*\n?|```/g,"").replace(/^#+\s*/gm,"").replace(/\*\*?|__|`/g,"").replace(/^\s*[-•*]\s+/gm,"").replace(/https?:\/\/\S+/g,"");
   const bad=[], refs=[]; const ok=n=>n>=start&&n<=end;
   const word=lang==="hi"?"पेज":"page";
   s=s.replace(/\(\s*(?:p|pp|pg|page|pages)\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\)/gi,(m,a,b)=>{ a=+a; b=b?+b:a; if(!ok(a)||!ok(b)){ bad.push(a); return ""; } refs.push(a); return "("+word+" "+a+(b!==a?" to "+b:"")+")"; });
@@ -2024,6 +2155,22 @@ TC.mp3Check=function(u8){ let i=0; if(u8[0]===0x49&&u8[1]===0x44&&u8[2]===0x33) 
     if(!first) first={offset:i,mpeg:ver===3?1:ver===2?2:2.5,kbps:br/1000,rate:sr,mono:((u8[i+3]>>6)&3)===3};
     frames++; secs+=(ver===3?1152:576)/sr; i+=len; }
   return {ok:frames>0&&!!first,frames,first,secs:Math.round(secs*10)/10,junk:bad}; };
+// MP3 chunks from an online voice (OpenAI / ElevenLabs / Azure) are joined as they are, frame by frame:
+// drop the ID3v2 tag at the start (chunks after the first), an ID3v1 "TAG" at the end, and the Xing/Info/VBRI header frame
+// (its frame count is for that chunk alone). Returns the cleaned bytes and the playing time.
+TC.mp3Strip=function(u8,first){ let a=0, b=u8.length;
+  if(u8[0]===0x49&&u8[1]===0x44&&u8[2]===0x33) a=Math.min(b,10+((u8[6]&127)<<21|(u8[7]&127)<<14|(u8[8]&127)<<7|(u8[9]&127))+((u8[5]&0x10)?10:0));
+  if(b-a>=128&&u8[b-128]===0x54&&u8[b-127]===0x41&&u8[b-126]===0x47) b-=128;
+  let f=a; while(f+4<=b&&!(u8[f]===0xFF&&(u8[f+1]&0xE0)===0xE0)) f++;          // first frame
+  let s=f;
+  if(f+40<=b){ const ver=(u8[f+1]>>3)&3, mono=((u8[f+3]>>6)&3)===3, side=ver===3?(mono?17:32):(mono?9:17);
+    const tag=String.fromCharCode(...u8.subarray(f+4+side,f+8+side)), vbri=String.fromCharCode(...u8.subarray(f+36,f+40));
+    if(tag==="Xing"||tag==="Info"||vbri==="VBRI"){ const bri=u8[f+2]>>4, sri=(u8[f+2]>>2)&3, pad=(u8[f+2]>>1)&1;
+      const BR={1:[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320],2:[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160]}, SR={3:[44100,48000,32000],2:[22050,24000,16000],0:[11025,12000,8000]};
+      const br=(BR[ver===3?1:2][bri]||0)*1000, sr=(SR[ver]||[])[sri]; if(br&&sr) s=f+Math.floor((ver===3?144:72)*br/sr)+pad; } }
+  const head=first?u8.subarray(0,a):new Uint8Array(0), body=u8.subarray(Math.min(s,b),b);
+  const out=new Uint8Array(head.length+body.length); out.set(head); out.set(body,head.length);
+  const c=TC.mp3Check(out); return {data:out,secs:c.secs,rate:c.first?.rate||0,frames:c.frames,junk:c.junk}; };
 TC.aFile=function(bookName,chNo,title,voice,ext){ const c=s=>String(s||"").replace(/[\\/:*?"<>|\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().slice(0,70);
   return `${c(bookName)} - Ch${String(chNo).padStart(2,"0")} - ${c(String(title).replace(/^(chapter|unit|lesson)\s*\d+[:.\s-]*/i,""))||"Chapter"} (${c(voice)}).${ext||"mp3"}`; };
 TC.fmtDur=s=>{ s=Math.round(s||0); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };
@@ -2268,26 +2415,110 @@ async function teacherTool({action,book,chapter,text,voice,style,lang}){ await t
 // ================= AUDIO NOTES: chapter scripts from the book → Gemini voice → MP3 saved on the phone =================
 // stores: "audio"  key bookId|ch|style|lang|voice → {meta…, blob}   (finished notes; never deleted automatically)
 //         "aparts" key <id>|meta and <id>|00007 → finished TTS chunks, so a killed app continues where it stopped
-const AOFF="Audio notes need internet (Gemini voice). Offline voices come in the next APK.";
+const AOFF0="Audio notes need internet (Gemini voice). Offline voices come in the next APK.";
+const aAndroid=()=>!!(typeof window!=="undefined"&&window.TvBridge&&window.TvBridge.ttsFile);
+const aOff=()=>aAndroid()?"Audio notes need internet for the script and online voices. A script made earlier can be voiced offline with “Offline phone voice”.":AOFF0;
+// ---- voice engines: Gemini (default), OpenAI TTS, ElevenLabs, Azure, offline Android TTS (APK 1.6.0+). The engine is the voice's prefix ("openai:nova"); Gemini voices have none,
+//      so note ids stay bookId|ch|style|lang|voice and older notes keep working.
+const AENG={gemini:{label:"Gemini voice",hint:"add a Gemini key in ⚙️ Settings"},openai:{label:"OpenAI TTS",hint:"add an OpenAI profile with a key in 🔌 AI"},
+  eleven:{label:"ElevenLabs",hint:"add an ElevenLabs key in ⚙️ Settings → Voice"},azure:{label:"Azure Speech",hint:"add an Azure Speech key in ⚙️ Settings → Voice"},
+  android:{label:"Offline phone voice",hint:"needs Nova APK 1.6.0 or newer"}};
+const AENG_MP3={openai:1,eleven:1,azure:1};   // these return MP3: chunks are joined frame by frame, no re-encoding
+const AOAI_V=[["alloy","n"],["echo","m"],["fable","m"],["onyx","m"],["nova","f"],["shimmer","f"],["coral","f"],["sage","f"]];
+const aEngOf=v=>{ const m=String(v||"").match(/^(openai|eleven|azure|android):/); return m?m[1]:"gemini"; };
+const aVName=v=>String(v||"").replace(/^(openai|eleven|azure|android):/,"");
+function aOAI(){ try{ const P=typeof aiLoad==="function"?aiLoad():(LS.get("providers",[])||[]); return P.find(p=>p&&p.apiKey&&p.enabled!==false&&(p.preset==="openai"||/api\.openai\.com/.test(p.baseUrl||"")))||null; }catch(e){ return null; } }
+function aEngReady(e){ if(e==="android") return aAndroid(); if(!navigator.onLine) return false;
+  return e==="gemini"?!!CFG.key:e==="openai"?!!aOAI():e==="eleven"?!!CFG.elKey:e==="azure"?!!CFG.azKey:false; }
+const aScriptReady=()=>typeof aiReady==="function"?aiReady():!!CFG.key;
+function aWhy(v){ const e=aEngOf(v); if(!aEngReady(e)) return (navigator.onLine||e==="android")?AENG[e].label+": "+AENG[e].hint+".":aOff();
+  if(navigator.onLine&&!aScriptReady()) return "Audio scripts need an AI provider: a Gemini key in ⚙️ Settings or a profile in 🔌 AI."; return ""; }
+function aVoices(e,lang){
+  if(e==="openai") return AOAI_V.map(([v,g])=>["openai:"+v,v[0].toUpperCase()+v.slice(1)+" – "+(g==="f"?"female":g==="m"?"male":"neutral"),g]);
+  if(e==="eleven"){ const V={...(typeof EL_DEF!=="undefined"?EL_DEF:{}),...(CFG.elVoices||{})}; const out=[];
+    for(const [k,t] of [["en_f","English female"],["en_m","English male"],["hi_f","Hindi female"],["hi_m","Hindi male"]]){ const id=V[k]; if(id&&!out.some(x=>x[0]==="eleven:"+id)) out.push(["eleven:"+id,t+" ("+String(id).slice(0,6)+"…)",k.slice(-1)]); } return out; }
+  if(e==="azure"){ const A=(typeof AZ_V!=="undefined"&&AZ_V[lang==="hi"?"hi":"en"])||{f:[["en-IN-NeerjaNeural","Neerja (India)"]],m:[["en-IN-PrabhatNeural","Prabhat (India)"]]};
+    return [...A.f.map(x=>["azure:"+x[0],x[1]+" – female","f"]),...A.m.map(x=>["azure:"+x[0],x[1]+" – male","m"])]; }
+  if(e==="android"){ let L=[]; try{ L=JSON.parse(window.TvBridge?.ttsVoices?.(lang==="hi"?"hi-IN":"en-IN")||"[]"); }catch(x){}
+    return [["android:default","Phone default voice",""],...L.filter(x=>!x.net).map(x=>["android:"+x.name,x.name+" (offline)",""])]; }
+  return TC.AVOICES.map(v=>[v[0],`${v[0]} – ${v[1]==="f"?"female":"male"}, ${v[2]}`,v[1]]); }
+function aVInfo(v,lang){ const e=aEngOf(v); const hit=aVoices(e,lang||"en").find(x=>x[0]===v)||(e==="gemini"?null:aVoices(e,lang==="hi"?"en":"hi").find(x=>x[0]===v));
+  const name=e==="gemini"?aVName(v):hit?hit[1].replace(/ – .*$/,"").replace(/ \(.*$/,""):aVName(v); return {engine:e,name,gender:hit?.[2]==="f"?"female":hit?.[2]==="m"?"male":""}; }
+function aPickVoice(e,q,lang){ const L=aVoices(e,lang); const s=String(q||"").toLowerCase(); const named=L.find(x=>s.includes(aVName(x[0]).toLowerCase())); if(named) return named[0];
+  const g=/\b(female|woman|lady|girl|mahila|ladki|aurat)\b|महिला|लड़की/.test(s)?"f":/\b(male|man|boy|gents|aadmi|ladka)\b|पुरुष|लड़का/.test(s)?"m":"";
+  return (g&&L.find(x=>x[2]===g)||L[0]||[""])[0]; }
+function aSetEng(e){ TEACH.aEng=e; LS.set("t_aeng",e); const L=aVoices(e,TEACH.aLang); const saved=LS.get("t_avoice_"+e,""); TEACH.aVoice=L.some(x=>x[0]===saved)?saved:(L[0]||[""])[0]; LS.set("t_avoice",TEACH.aVoice); try{ tRender(); }catch(x){} }
+function aSetVoice(v){ TEACH.aVoice=v; LS.set("t_avoice",v); LS.set("t_avoice_"+aEngOf(v),v); }
 const AQ=Object.assign({items:[],paused:false},LS.get("t_aq",{}));   // queue survives restarts
 const aQSave=()=>LS.set("t_aq",{items:AQ.items,paused:AQ.paused,wait:AQ.wait||0});
-TEACH.aStyle=LS.get("t_astyle","summary"); TEACH.aLang=LS.get("t_alang","en"); TEACH.aVoice=LS.get("t_avoice","Kore"); TEACH.aRate=+LS.get("t_arate",1);
+TEACH.aStyle=LS.get("t_astyle","summary"); TEACH.aLang=LS.get("t_alang","en"); TEACH.aVoice=LS.get("t_avoice","Kore"); TEACH.aEng=aEngOf(TEACH.aVoice); TEACH.aRate=+LS.get("t_arate",1);
 TEACH.arun=null; TEACH.alist=null;
 const aId=(bid,ci,st,lg,v)=>[bid,ci,st,lg,v].join("|");
-const aCanMake=()=>navigator.onLine&&!!CFG.key;
+const aCanMake=v=>{ const e=aEngOf(v??TEACH.aVoice); return aEngReady(e)&&(navigator.onLine?aScriptReady():e==="android"); };
 async function aList(force){ if(TEACH.alist&&!force) return TEACH.alist; const out=[]; for(const k of await TDB.keys("audio")){ const r=await TDB.get("audio",k); if(r){ const {blob,...m}=r; out.push({...m,id:k}); } }
   TEACH.alist=out.sort((a,b)=>a.book===b.book?a.ci-b.ci||b.created-a.created:b.created-a.created); return TEACH.alist; }
 // the chapter's own chunks (the same ones the Teacher answers from)
 async function aChunks(b,c){ const rows=await TDB.tx("chunks","readonly",st=>st.getAll(IDBKeyRange.bound(b.id+"|"+PAD(c.start),b.id+"|"+PAD(c.end)))); return (rows||[]).flat(); }
 async function aScript(b,ci,style,lang){ const c=b.chapters[ci]; const key=`${b.id}|AS|${ci}|${style}|${lang}`; const hit=await TDB.get("cache",key); if(hit&&hit.text) return hit;
   const S=TC.ASTYLES[style]; const src=TC.aSource(await aChunks(b,c),S.src); if(!src.text.trim()) throw new Error("This chapter has no readable text yet.");
-  const j=await gemini({systemInstruction:{parts:[{text:"You write spoken study notes strictly from the book passages you are given. Never add outside facts. Never invent page numbers."}]},
-    contents:[{role:"user",parts:[{text:TC.aPrompt(b.name,c,src.text,style,lang)}]}],generationConfig:{temperature:0.4,maxOutputTokens:S.max*(lang==="hi"?3:2)},_think:"low"},{timeout:240000,hedge:90000});
-  const raw=partsText(j.candidates?.[0]); if(!raw) throw new Error("Gemini returned no script – try again.");
-  const cl=TC.aClean(raw,c.start,c.end,lang); const out={text:cl.text,refs:cl.refs,dropped:cl.bad,pages:[c.start,c.end],model:j._model,at:Date.now()};
+  if(!navigator.onLine) throw Object.assign(new Error(aOff()),{code:"OFFLINE"});
+  const body={systemInstruction:{parts:[{text:"You write spoken study notes strictly from the book passages you are given. Never add outside facts. Never invent page numbers."}]},
+    contents:[{role:"user",parts:[{text:TC.aPrompt(b.name,c,src.text,style,lang)}]}],generationConfig:{temperature:0.4,maxOutputTokens:S.max*(lang==="hi"?3:2)},_think:"low"};   // text only: no tools
+  const j=(typeof aiCall==="function"&&typeof aiChain==="function"&&aiChain().length)?await aiCall(body,{timeout:240000}):await gemini(body,{timeout:240000,hedge:90000});
+  const raw=partsText(j.candidates?.[0]); if(!raw) throw new Error((j._prov?.name||"The AI")+" returned no script – try again.");
+  const cl=TC.aClean(raw,c.start,c.end,lang); const out={text:cl.text,refs:cl.refs,dropped:cl.bad,pages:[c.start,c.end],model:j._model||j._prov?.model||"",provider:j._prov?.name||"Gemini",at:Date.now()};
   await TDB.put("cache",out,key); return out; }
 // one TTS request with a fixed voice; 429/5xx → wait (server's retryDelay or backoff) and retry, daily quota → next model
-async function aTTS(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{}); const pre=lang==="hi"?"Read this aloud in Hindi like a warm, clear teacher: ":lang==="hinglish"?"Read this aloud like a friendly Indian teacher speaking Hinglish: ":"Read this aloud like a warm, clear teacher: ";
+async function aTTS(text,voice,lang,o={}){ const e=aEngOf(voice), v=aVName(voice);
+  if(e==="openai") return aTTSopenai(text,v,lang,o); if(e==="eleven") return aTTSeleven(text,v,lang,o); if(e==="azure") return aTTSazure(text,v,lang,o); if(e==="android") return aTTSandroid(text,v,lang,o);
+  return aTTSgemini(text,v,lang,o); }
+// one audio HTTP request with retries: network → wait (offline → stop), 429/5xx → Retry-After or backoff, key errors stop at once
+async function aHttp(name,go,signal,soft=[]){ let last="";
+  for(let a=0;a<4;a++){ if(signal?.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"}); let r;
+    try{ r=await go(); }catch(e){ last="network"; if(!navigator.onLine) throw Object.assign(new Error(aOff()),{code:"OFFLINE"}); await sleep(3000*(a+1)); continue; }
+    if(r.ok){ const u8=new Uint8Array(await r.arrayBuffer()); if(u8.length<64){ last="empty audio"; await sleep(2000); continue; } return {u8}; }
+    const t=await r.text().catch(()=>""); last=r.status+" "+((t.match(/"message":\s*"([^"]{0,140})/)||[,t.slice(0,120)])[1]);
+    if(soft.includes(r.status)) return {soft:true,err:last};
+    if(r.status===401||r.status===403) throw new Error(name+" did not accept the key ("+r.status+") – check it in "+(name==="OpenAI"?"🔌 AI":"⚙️ Settings")+".");
+    if(r.status===402||/quota|credits|insufficient/i.test(t)&&r.status!==429) throw new Error(name+": out of credits or quota ("+last+").");
+    if(r.status===429||r.status>=500){ const ra=+(r.headers?.get?.("retry-after")||0); await sleep(Math.max(ra*1000,6000*2**a)); continue; }
+    break; }
+  throw new Error(name+" voice failed ("+last+")"); }
+async function aTTSopenai(text,v,lang,{signal}={}){ const p=aOAI(); if(!p) throw new Error("OpenAI TTS: "+AENG.openai.hint+".");
+  const base=String(p.baseUrl||"https://api.openai.com/v1").trim().replace(/\/+$/,"");
+  const ins=lang==="hi"?"Speak Hindi like a warm, clear teacher, at a steady pace.":lang==="hinglish"?"Speak Hinglish like a friendly Indian teacher, at a steady pace.":"Speak like a warm, clear teacher, at a steady pace.";
+  let last=""; for(const model of [...new Set([LS.get("t_oai_tts","gpt-4o-mini-tts"),"gpt-4o-mini-tts","tts-1"])]){
+    const body=model==="tts-1"?{model,voice:v,input:text,response_format:"mp3"}:{model,voice:v,input:text,response_format:"mp3",instructions:ins};
+    const r=await aHttp("OpenAI",()=>fetch(base+"/audio/speech",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+p.apiKey},body:JSON.stringify(body)}),signal,[400,404]);
+    if(r.soft){ last=r.err; continue; } LS.set("t_oai_tts",model); return {mp3:r.u8,model}; }
+  throw new Error("OpenAI TTS refused the request ("+last+")"); }
+async function aTTSeleven(text,v,lang,{signal}={}){ if(!CFG.elKey) throw new Error("ElevenLabs: "+AENG.eleven.hint+".");
+  const r=await aHttp("ElevenLabs",()=>fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v)}?output_format=mp3_44100_64`,{method:"POST",headers:{"xi-api-key":CFG.elKey,"Content-Type":"application/json",accept:"audio/mpeg"},
+    body:JSON.stringify({text,model_id:"eleven_multilingual_v2",voice_settings:{stability:0.55,similarity_boost:0.8,style:0.15}})}),signal);
+  return {mp3:r.u8,model:"eleven_multilingual_v2"}; }
+const aXml=t=>String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+function aSSML(text,v,lang){ const xl=lang==="hi"?"hi-IN":"en-IN"; return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${xl}"><voice name="${aXml(v)}"><prosody rate="-4%">${aXml(text)}</prosody></voice></speak>`; }
+async function aTTSazure(text,v,lang,{signal}={}){ if(!CFG.azKey) throw new Error("Azure: "+AENG.azure.hint+".");
+  const r=await aHttp("Azure",()=>fetch(`https://${(CFG.azRegion||"centralindia").trim()}.tts.speech.microsoft.com/cognitiveservices/v1`,{method:"POST",
+    headers:{"Ocp-Apim-Subscription-Key":CFG.azKey,"Content-Type":"application/ssml+xml","X-Microsoft-OutputFormat":"audio-24khz-48kbitrate-mono-mp3"},body:aSSML(text,v,lang)}),signal);
+  return {mp3:r.u8,model:"azure "+v}; }
+// offline: the APK's TvBridge.ttsFile(id,text,lang,voice,rate) runs TextToSpeech.synthesizeToFile and calls window.onNovaTtsFile({id,ok,url}); the WAV is fetched from that url
+const ATTS_W={}; window.onNovaTtsFile=r=>{ const f=ATTS_W[r&&r.id]; if(f) f(r); };
+function aWav(u8){ const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength); let rate=24000, ch=1, i=12, data=null;
+  while(i+8<=u8.length){ const id=String.fromCharCode(u8[i],u8[i+1],u8[i+2],u8[i+3]), n=dv.getUint32(i+4,true);
+    if(id==="fmt "){ ch=dv.getUint16(i+10,true); rate=dv.getUint32(i+12,true); } if(id==="data"){ data=u8.subarray(i+8,Math.min(u8.length,i+8+n)); break; } i+=8+n+(n&1); }
+  if(!data) throw new Error("The phone voice made no audio"); let pcm=new Int16Array(data.buffer.slice(data.byteOffset,data.byteOffset+(data.byteLength&~1)));
+  if(ch===2){ const m=new Int16Array(pcm.length>>1); for(let k=0;k<m.length;k++) m[k]=(pcm[2*k]+pcm[2*k+1])>>1; pcm=m; } return {pcm,rate}; }
+async function aTTSandroid(text,v,lang,{signal}={}){ const B=window.TvBridge; if(!B?.ttsFile) throw new Error("Offline phone voice "+AENG.android.hint+".");
+  if(signal?.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"});
+  const id="t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const res=await new Promise((ok,no)=>{ const t=setTimeout(()=>{ delete ATTS_W[id]; no(new Error("The phone voice took too long")); },300000);
+    ATTS_W[id]=r=>{ clearTimeout(t); delete ATTS_W[id]; ok(r); };
+    let started=false; try{ started=B.ttsFile(id,text,lang==="hi"?"hi-IN":"en-IN",v==="default"?"":v,+CFG.rate||1); }catch(e){} if(!started){ clearTimeout(t); delete ATTS_W[id]; no(new Error("The phone voice is not ready – install a voice in Android Settings → Text-to-speech.")); } });
+  if(!res.ok) throw new Error("Phone voice failed: "+(res.error||"unknown"));
+  const r=await fetch(res.url); const u8=new Uint8Array(await r.arrayBuffer()); try{ B.ttsFileDel?.(id); }catch(e){}
+  const w=aWav(u8); return {pcm:w.pcm,rate:w.rate,model:"android"}; }
+async function aTTSgemini(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{}); const pre=lang==="hi"?"Read this aloud in Hindi like a warm, clear teacher: ":lang==="hinglish"?"Read this aloud like a friendly Indian teacher speaking Hinglish: ":"Read this aloud like a warm, clear teacher: ";
   let tries=0, lastErr="";
   for(let round=0;round<2;round++){ let any=false;
     for(const m of TTS_MODELS){ if((q[m]||0)>Date.now()) continue; any=true;
@@ -2295,7 +2526,7 @@ async function aTTS(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{})
         const ac=new AbortController(); const to=setTimeout(()=>ac.abort(),150000); let r, t="";
         try{ r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},
             body:JSON.stringify({contents:[{parts:[{text:pre+text}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}})}); }
-        catch(e){ clearTimeout(to); lastErr="network"; if(!navigator.onLine) throw Object.assign(new Error(AOFF),{code:"OFFLINE"}); await sleep(3000*(a+1)); continue; }
+        catch(e){ clearTimeout(to); lastErr="network"; if(!navigator.onLine) throw Object.assign(new Error(aOff()),{code:"OFFLINE"}); await sleep(3000*(a+1)); continue; }
         clearTimeout(to);
         if(r.ok){ const j=await r.json(); const d=j.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData; if(!d){ lastErr="no audio"; await sleep(2000); continue; }
           const u8=new Uint8Array(unb64(d.data)); let bytes=u8, rate=+(String(d.mimeType).match(/rate=(\d+)/)||[,24000])[1];
@@ -2314,30 +2545,32 @@ async function aTTS(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{})
 // MP3: lamejs (lib/lame/lame.min.js, loaded only when needed); without it the note is saved as WAV
 async function aLame(){ if(window.lamejs) return window.lamejs; try{ await loadScript("lib/lame/lame.min.js"); }catch(e){ return null; } return window.lamejs||null; }
 async function aMp3(L,pcm,rate,kbps=64){ const enc=new L.Mp3Encoder(1,rate,kbps); const out=[]; const B=1152*8;
-  for(let i=0,n=0;i<pcm.length;i+=B,n++){ const b=enc.encodeBuffer(pcm.subarray(i,i+B)); if(b.length) out.push(new Uint8Array(b)); if(n%40===39) await new Promise(r=>setTimeout(r,0)); }   // let the UI breathe const f=enc.flush(); if(f.length) out.push(new Uint8Array(f));
+  for(let i=0,n=0;i<pcm.length;i+=B,n++){ const b=enc.encodeBuffer(pcm.subarray(i,i+B)); if(b.length) out.push(new Uint8Array(b)); if(n%40===39) await new Promise(r=>setTimeout(r,0)); }   // let the UI breathe
+  const f=enc.flush(); if(f.length) out.push(new Uint8Array(f));
   const n=out.reduce((s,x)=>s+x.length,0), u=new Uint8Array(n); let o=0; for(const x of out){ u.set(x,o); o+=x.length; } return u; }
 // make (or continue) one chapter's audio note
 async function aMake(b,ci,{style,lang,voice},onProg){ const c=b.chapters[ci]; if(!c) throw new Error("No such chapter"); const id=aId(b.id,ci,style,lang,voice);
   if(await TDB.get("audio",id)) return {id,exists:true};
-  if(!aCanMake()) throw Object.assign(new Error(navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":AOFF),{code:"OFFLINE"});
+  const eng=aEngOf(voice); if(!aCanMake(voice)){ const w=aWhy(voice)||aOff(); throw Object.assign(new Error(w),{code:navigator.onLine||eng==="android"?"NOKEY":"OFFLINE"}); }
   const sig=TEACH.arun||{}; onProg?.({phase:"script"});
   const sc=await aScript(b,ci,style,lang); const pieces=TC.aSplit(sc.text,1500);
   let meta=await TDB.get("aparts",id+"|meta");
-  if(!meta||meta.n!==pieces.length){ const L=await aLame(); meta={id,n:pieces.length,fmt:L?"mp3":"pcm",rate:24000,started:Date.now()}; await TDB.put("aparts",meta,id+"|meta"); }
-  const L=meta.fmt==="mp3"?await aLame():null; if(meta.fmt==="mp3"&&!L) throw new Error("The MP3 encoder didn't load – check internet and tap Resume.");
+  if(!meta||meta.n!==pieces.length){ const copy=!!AENG_MP3[eng]; const L=copy?null:await aLame(); meta={id,n:pieces.length,eng,enc:copy?"copy":"lame",fmt:copy||L?"mp3":"pcm",rate:24000,started:Date.now()}; await TDB.put("aparts",meta,id+"|meta"); }
+  const L=meta.fmt==="mp3"&&meta.enc!=="copy"?await aLame():null; if(meta.fmt==="mp3"&&meta.enc!=="copy"&&!L) throw new Error("The MP3 encoder didn't load – check internet and tap Resume.");
   for(let k=0;k<pieces.length;k++){ const pk=id+"|"+PAD(k); if(await TDB.get("aparts",pk)) continue;
     if(sig.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"});
     onProg?.({phase:"voice",k:k+1,n:pieces.length});
-    const t=await aTTS(pieces[k],voice,lang,{signal:sig}); meta.rate=t.rate;
-    const rec={samples:t.pcm.length,rate:t.rate,fmt:meta.fmt,data:meta.fmt==="mp3"?await aMp3(L,t.pcm,t.rate):new Uint8Array(t.pcm.buffer)};
+    const t=await aTTS(pieces[k],voice,lang,{signal:sig}); let rec;
+    if(t.mp3){ const st=TC.mp3Strip(t.mp3,k===0); if(!st.frames) throw new Error(AENG[eng].label+" returned something that is not MP3 audio."); meta.rate=st.rate; rec={samples:Math.round(st.secs*st.rate),rate:st.rate,fmt:"mp3",data:st.data}; }
+    else { meta.rate=t.rate; rec={samples:t.pcm.length,rate:t.rate,fmt:meta.fmt,data:meta.fmt==="mp3"?await aMp3(L,t.pcm,t.rate):new Uint8Array(t.pcm.buffer)}; }
     await TDB.put("aparts",rec,pk); await TDB.put("aparts",meta,id+"|meta"); }
   onProg?.({phase:"save",k:pieces.length,n:pieces.length});
   const parts=[]; let samples=0, rate=meta.rate; for(let k=0;k<pieces.length;k++){ const r=await TDB.get("aparts",id+"|"+PAD(k)); if(!r) throw new Error("A voice chunk is missing – tap Resume."); parts.push(r.data); samples+=r.samples; rate=r.rate; }
   const mime=meta.fmt==="mp3"?"audio/mpeg":"audio/wav"; const bytes=parts.reduce((s,x)=>s+x.byteLength,0);
   const blob=new Blob(meta.fmt==="mp3"?parts:[TC.wavHeader(bytes,rate),...parts],{type:mime});
-  const chNo=b.chapters.filter((x,i)=>!x.extra&&i<=ci).length; const vv=TC.AVOICES.find(v=>v[0]===voice)||[voice,"?"];
-  const rec={book:b.id,bookName:b.name,ci,chNo,title:c.title,pages:[c.start,c.end],voice,gender:vv[1]==="f"?"female":vv[1]==="m"?"male":"",style,lang,dur:samples/rate,size:blob.size,mime,
-    file:TC.aFile(b.name,chNo,c.title,voice,meta.fmt==="mp3"?"mp3":"wav"),refs:sc.refs,created:Date.now(),blob};
+  const chNo=b.chapters.filter((x,i)=>!x.extra&&i<=ci).length; const vi=aVInfo(voice,lang);
+  const rec={book:b.id,bookName:b.name,ci,chNo,title:c.title,pages:[c.start,c.end],voice:vi.name,vkey:voice,engine:eng,gender:vi.gender,style,lang,dur:samples/rate,size:blob.size,mime,
+    file:TC.aFile(b.name,chNo,c.title,vi.name,meta.fmt==="mp3"?"mp3":"wav"),refs:sc.refs,script:sc.provider||"",created:Date.now(),blob};
   await TDB.put("audio",rec,id); await TDB.delRange("aparts",id+"|");   // temporary chunks only; the finished note stays
   try{ if(!TEACH.persisted) navigator.storage?.persist?.().then(ok=>{ TEACH.persisted=ok; }); }catch(e){}
   TEACH.alist=null; return {id,rec}; }
@@ -2346,7 +2579,7 @@ function aQAdd(items){ let n=0; for(const it of items){ const id=aId(it.book,it.
 function aQPause(){ AQ.paused=true; aQSave(); if(TEACH.arun) TEACH.arun.paused=true; aStat(); }
 function aQResume(){ AQ.paused=false; AQ.wait=0; TEACH.alastErr=""; aQSave(); aQRun(); aStat(); }
 function aQCancel(){ if(!confirm("Clear the audio queue? Notes already saved stay.")) return; AQ.items=[]; aQSave(); if(TEACH.arun) TEACH.arun.paused=true; tRender(); }
-async function aQRun(){ if(TEACH.arun||AQ.paused||!AQ.items.length) return; if(!aCanMake()){ aStat(); return; } if((AQ.wait||0)>Date.now()){ aStat(); return; } AQ.wait=0;
+async function aQRun(){ if(TEACH.arun||AQ.paused||!AQ.items.length) return; if(!aCanMake(AQ.items[0].voice)){ aStat(); return; } if((AQ.wait||0)>Date.now()){ aStat(); return; } AQ.wait=0;
   const R=TEACH.arun={paused:false,msg:"",err:""};
   try{ while(AQ.items.length&&!AQ.paused){ const it=AQ.items[0]; await tBooks(); const b=TEACH.books.find(x=>x.id===it.book);
       if(!b||!b.chapters[it.ci]){ AQ.items.shift(); aQSave(); continue; }
@@ -2355,13 +2588,14 @@ async function aQRun(){ if(TEACH.arun||AQ.paused||!AQ.items.length) return; if(!
         AQ.items.shift(); aQSave(); TEACH.alist=null; R.err=""; try{ toast("🎧 Audio notes ready: "+R.title); }catch(e){} }
       catch(e){ if(e.code==="PAUSED") break; R.err=e.message||String(e);
         if(e.code==="OFFLINE") break;                                   // continues by itself when back online
+        if(e.code==="NOKEY"){ AQ.paused=true; aQSave(); break; }
         if(e.code==="QUOTA"){ const q=LS.get("tts_quota",{}); const t=Math.min(...TTS_MODELS.map(m=>q[m]||0).filter(x=>x>Date.now()),Date.now()+3*3600e3); AQ.wait=t; aQSave(); setTimeout(()=>aQRun(),Math.max(60000,t-Date.now()+5000)); break; }
         AQ.paused=true; aQSave(); break; }   // any other error: pause, never loop
       try{ tRender(); }catch(e){} } }
   finally{ TEACH.arun=null; TEACH.alastErr=R.err; try{ tRender(); }catch(e){} } }
 function aStat(){ const e=document.getElementById("aProg"); if(!e) return; e.textContent=aStatText(); }
 function aStatText(){ const R=TEACH.arun; if(R) return (R.paused?"⏸ Pausing after this chunk… ":"")+"“"+R.title+"” "+R.msg+(AQ.items.length>1?` · ${AQ.items.length-1} more queued`:"");
-  if(!AQ.items.length) return TEACH.alastErr?"⚠️ "+TEACH.alastErr:""; if(!aCanMake()) return AOFF+` (${AQ.items.length} waiting)`;
+  if(!AQ.items.length) return TEACH.alastErr?"⚠️ "+TEACH.alastErr:""; if(!aCanMake(AQ.items[0].voice)) return (aWhy(AQ.items[0].voice)||aOff())+` (${AQ.items.length} waiting)`;
   if((AQ.wait||0)>Date.now()) return `⏳ Gemini voice limit reached – continues at ${new Date(AQ.wait).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} by itself · ${AQ.items.length} queued`;
   return (AQ.paused?"⏸ Paused":"⏳ Waiting")+` · ${AQ.items.length} chapter${AQ.items.length>1?"s":""} queued`+(TEACH.alastErr?" · ⚠️ "+TEACH.alastErr:""); }
 // ---- play in the app (speed 0.75–2×, position remembered per note)
@@ -2390,26 +2624,30 @@ async function aDelete(id){ const r=await TDB.get("audio",id); if(!r) return fal
   if(TEACH.ap?.id===id) aStop(); await TDB.del("audio",id); const p=LS.get("t_apos",{}); delete p[id]; LS.set("t_apos",p); TEACH.alist=null; tRender(); return true; }
 // ---- ▶ voice preview (a short sample, cached)
 const APREV={en:"Hello! I'm your audio teacher. Let's revise this chapter together, one simple idea at a time.",hi:"नमस्ते! मैं आपका ऑडियो टीचर हूँ। चलिए, इस अध्याय को आसान भाषा में एक-एक करके दोहराते हैं।",hinglish:"Namaste! Main aapka audio teacher hoon. Chaliye, is chapter ko simple language mein revise karte hain."};
-async function aPreview(voice,lang){ if(!aCanMake()){ toast(AOFF); return; } const key="AP|"+voice+"|"+lang; let blob=await TDB.get("cache",key);
-  if(!blob){ toast("🔊 Getting a sample of "+voice+"…"); const t=await aTTS(APREV[lang]||APREV.en,voice,lang); const pcm=new Uint8Array(t.pcm.buffer); blob=new Blob([TC.wavHeader(pcm.length,t.rate),pcm],{type:"audio/wav"}); await TDB.put("cache",blob,key); }
+async function aPreview(voice,lang){ if(!aEngReady(aEngOf(voice))){ toast(aWhy(voice)||aOff()); return; } const key="AP|"+voice+"|"+lang; let blob=await TDB.get("cache",key);
+  if(!blob){ toast("🔊 Getting a sample of "+aVInfo(voice,lang).name+"…"); const t=await aTTS(APREV[lang]||APREV.en,voice,lang);
+    if(t.mp3) blob=new Blob([TC.mp3Strip(t.mp3,true).data],{type:"audio/mpeg"}); else { const pcm=new Uint8Array(t.pcm.buffer); blob=new Blob([TC.wavHeader(pcm.length,t.rate),pcm],{type:"audio/wav"}); }
+    await TDB.put("cache",blob,key); }
   try{ hushAll(); }catch(e){} const el=new Audio(URL.createObjectURL(blob)); el.play().catch(()=>{}); }
 // ---- dashboard section
 async function aSection(b){ const L=await aList(); const mine=L.filter(x=>x.book===b.id); const orphans=L.filter(x=>!TEACH.books.some(bb=>bb.id===x.book));
-  const ci=TEACH.ach!=null&&b.chapters[TEACH.ach]&&!b.chapters[TEACH.ach].extra?TEACH.ach:(b.cur?.ch??b.chapters.findIndex(c=>!c.extra)); const off=!aCanMake();
+  const ci=TEACH.ach!=null&&b.chapters[TEACH.ach]&&!b.chapters[TEACH.ach].extra?TEACH.ach:(b.cur?.ch??b.chapters.findIndex(c=>!c.extra)); const off=!aCanMake(TEACH.aVoice); const why=aWhy(TEACH.aVoice);
   const opt=(arr,cur)=>arr.map(([v,t])=>`<option value="${v}" ${v===cur?"selected":""}>${t}</option>`).join("");
-  const voices=TC.AVOICES.map(v=>[v[0],`${v[0]} – ${v[1]==="f"?"female":"male"}, ${v[2]}`]);
-  const row=x=>{ const playing=TEACH.ap?.id===x.id; return `<div style="padding:6px 0;border-bottom:1px solid #223"><div><b>${esc(x.title)}</b></div><small style="color:var(--mu)">🎙 ${esc(x.voice)} (${x.gender||"?"}) · ${esc(TC.ASTYLES[x.style]?.label||x.style)} · ${esc(TC.ALANGS[x.lang]||x.lang)} · ${TC.fmtDur(x.dur)} · ${TC.fmtSize(x.size)}${x.mime==="audio/wav"?" · WAV":""}</small>
+  const voices=aVoices(TEACH.aEng||aEngOf(TEACH.aVoice),TEACH.aLang).map(v=>[v[0],v[1]]); if(!voices.some(v=>v[0]===TEACH.aVoice)&&voices[0]) aSetVoice(voices[0][0]);
+  const engs=Object.entries(AENG).map(([k,v])=>{ const r=aEngReady(k); return `<option value="${k}" ${k===(TEACH.aEng||aEngOf(TEACH.aVoice))?"selected":""} ${r?"":"disabled"}>${v.label}${r?"":" – "+v.hint}</option>`; }).join("");
+  const row=x=>{ const playing=TEACH.ap?.id===x.id; return `<div style="padding:6px 0;border-bottom:1px solid #223"><div><b>${esc(x.title)}</b></div><small style="color:var(--mu)">🎙 ${esc(x.voice)}${x.gender?" ("+x.gender+")":""} · ${esc(AENG[x.engine||"gemini"]?.label||"")} · ${esc(TC.ASTYLES[x.style]?.label||x.style)} · ${esc(TC.ALANGS[x.lang]||x.lang)} · ${TC.fmtDur(x.dur)} · ${TC.fmtSize(x.size)}${x.mime==="audio/wav"?" · WAV":""}</small>
     <div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:3px"><button class="btn ${playing?"pri":""}" onclick="aPlay('${x.id}')">${playing&&!TEACH.ap.el.paused?"⏸ Pause":"▶ Play"}</button><button class="btn" onclick="aDownload('${x.id}')">⬇ Download</button><button class="btn" onclick="aDelete('${x.id}')">🗑</button></div>
     ${playing?`<div style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px"><button class="btn" onclick="aSeek(-15)">⏪ 15s</button><button class="btn" onclick="aSeek(15)">15s ⏩</button><span id="aPos">${TC.fmtDur(TEACH.ap.el.currentTime)} / ${TC.fmtDur(x.dur)}</span>
       <select onchange="aRate(this.value)">${opt([["0.75","0.75×"],["1","1×"],["1.25","1.25×"],["1.5","1.5×"],["1.75","1.75×"],["2","2×"]],String(TEACH.aRate))}</select></div>`:""}</div>`; };
   const q=AQ.items.length||TEACH.arun;
   return `<div class="fld" id="aSec"><label>🎧 Audio notes – listen anywhere, download as MP3</label>
-   ${off?`<div style="color:#fbbf24;font-size:13px;margin:4px 0">${navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":AOFF} Saved notes below still play offline.</div>`:""}
+   ${off?`<div style="color:#fbbf24;font-size:13px;margin:4px 0">${esc(why||(navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":aOff()))} Saved notes below still play offline.</div>`:""}
    <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">
     <select onchange="TEACH.ach=+this.value" style="max-width:100%">${b.chapters.map((c,k)=>c.extra?"":`<option value="${k}" ${k===ci?"selected":""}>${esc(c.title.slice(0,60))}</option>`).join("")}</select>
     <select onchange="TEACH.aStyle=this.value;LS.set('t_astyle',this.value)">${opt(Object.entries(TC.ASTYLES).map(([k,v])=>[k,v.label+" ("+v.time+")"]),TEACH.aStyle)}</select>
     <select onchange="TEACH.aLang=this.value;LS.set('t_alang',this.value)">${opt(Object.entries(TC.ALANGS),TEACH.aLang)}</select>
-    <select id="aVoiceSel" onchange="TEACH.aVoice=this.value;LS.set('t_avoice',this.value)">${opt(voices,TEACH.aVoice)}</select>
+    <select id="aEngSel" title="Voice engine" onchange="aSetEng(this.value)">${engs}</select>
+    <select id="aVoiceSel" onchange="aSetVoice(this.value)">${opt(voices,TEACH.aVoice)}</select>
     <button class="btn" title="Hear a sample" onclick="aPreview(TEACH.aVoice,TEACH.aLang).catch(e=>toast('⚠️ '+e.message))">▶ Preview</button></div>
    <div style="display:flex;flex-wrap:wrap;margin-top:4px"><button class="btn pri" ${off?"disabled":""} onclick="aQAdd([{book:'${b.id}',ci:(TEACH.ach!=null?TEACH.ach:${ci}),style:TEACH.aStyle,lang:TEACH.aLang,voice:TEACH.aVoice}]);tRender()">🎧 Make audio for this chapter</button>
     <button class="btn" ${off?"disabled":""} onclick="aAll('${b.id}')">🎧 Make audio for all chapters</button>
@@ -2420,18 +2658,20 @@ async function aSection(b){ const L=await aList(); const mine=L.filter(x=>x.book
 async function aAll(bid){ const b=tBook(bid); if(!b) return; const L=await aList(); const it=b.chapters.map((c,k)=>({c,k})).filter(({c,k})=>!c.extra&&!L.some(x=>x.id===aId(b.id,k,TEACH.aStyle,TEACH.aLang,TEACH.aVoice)))
   .map(({k})=>({book:b.id,ci:k,style:TEACH.aStyle,lang:TEACH.aLang,voice:TEACH.aVoice}));
   if(!it.length){ toast("All chapters already have these audio notes"); return; }
-  if(!confirm(`Make ${TC.ASTYLES[TEACH.aStyle].label} audio for ${it.length} chapters with ${TEACH.aVoice}? It runs in the background one chapter at a time; you can pause any time.`)) return; aQAdd(it); tRender(); }
+  if(!confirm(`Make ${TC.ASTYLES[TEACH.aStyle].label} audio for ${it.length} chapters with ${aVInfo(TEACH.aVoice,TEACH.aLang).name} (${AENG[aEngOf(TEACH.aVoice)].label})? It runs in the background one chapter at a time; you can pause any time.`)) return; aQAdd(it); tRender(); }
 // ---- voice / chat tool
 async function aToolMake(b,{chapter,voice,style,lang,text}){ const hint=[voice,style,lang,text].filter(Boolean).join(" ");
-  const st=TC.ASTYLES[style]?style:TC.aStyle(style||text,TEACH.aStyle), lg=TC.ALANGS[lang]?lang:TC.aLang(lang||text,TEACH.aLang), v=TC.aVoice(voice||text,TEACH.aVoice);
-  if(!aCanMake()) return {error:navigator.onLine?"Audio notes need a Gemini key in Settings.":AOFF};
+  const st=TC.ASTYLES[style]?style:TC.aStyle(style||text,TEACH.aStyle), lg=TC.ALANGS[lang]?lang:TC.aLang(lang||text,TEACH.aLang);
+  const hs=String(voice||hint).toLowerCase(); let eng=/openai|chatgpt/.test(hs)?"openai":/eleven/.test(hs)?"eleven":/azure|microsoft/.test(hs)?"azure":/offline|phone voice|android/.test(hs)?"android":TC.AVOICES.some(x=>hs.includes(x[0].toLowerCase()))?"gemini":(TEACH.aEng||aEngOf(TEACH.aVoice));
+  const v=eng==="gemini"?TC.aVoice(voice||text,aEngOf(TEACH.aVoice)==="gemini"?TEACH.aVoice:"Kore"):aPickVoice(eng,voice||text,lg);
+  if(!aCanMake(v)) return {error:aWhy(v)||(navigator.onLine?"Audio notes need a Gemini key in Settings.":aOff())};
   let list; if(/^(all|every|sab|saare|poori)/i.test(String(chapter||""))||/all chapters|every chapter|sab chapter|saare chapter/i.test(hint)) list=b.chapters.map((c,k)=>c.extra?null:k).filter(k=>k!=null);
   else { const c=chapter!=null&&chapter!==""?tChap(b,chapter):b.chapters[b.cur?.ch??0]; if(!c) return {error:"No chapter matching "+chapter,chapters:b.chapters.filter(c=>!c.extra).map(c=>c.title)}; list=[c.i??b.chapters.indexOf(c)]; }
-  const n=aQAdd(list.map(ci=>({book:b.id,ci,style:st,lang:lg,voice:v}))); const vv=TC.AVOICES.find(x=>x[0]===v);
-  return {queued:n,chapters:list.map(k=>b.chapters[k].title),voice:v+" ("+(vv?.[1]==="f"?"female":"male")+")",style:TC.ASTYLES[st].label,language:TC.ALANGS[lg],
+  const n=aQAdd(list.map(ci=>({book:b.id,ci,style:st,lang:lg,voice:v}))); const vi=aVInfo(v,lg);
+  return {queued:n,chapters:list.map(k=>b.chapters[k].title),voice:vi.name+(vi.gender?" ("+vi.gender+")":"")+(eng!=="gemini"?" · "+AENG[eng].label:""),style:TC.ASTYLES[st].label,language:TC.ALANGS[lg],
     estimate:`about ${st==="full"?"4-8":st==="summary"?"1-3":"1-2"} minutes per chapter while online`,note:"It is being made in the background; it will appear under 🎧 Audio notes in the Teacher dashboard, ready to play or download as MP3. Tell the user that in one short line."}; }
 async function aToolList(b){ const L=(await aList(true)).filter(x=>x.book===b.id);
-  return {book:b.name,audio_notes:L.map(x=>({chapter:x.title,voice:x.voice+" ("+x.gender+")",style:TC.ASTYLES[x.style]?.label,language:TC.ALANGS[x.lang],duration:TC.fmtDur(x.dur),size:TC.fmtSize(x.size)})),queue:aStatText()||"empty"}; }
+  return {book:b.name,audio_notes:L.map(x=>({chapter:x.title,voice:x.voice+(x.gender?" ("+x.gender+")":"")+(x.engine&&x.engine!=="gemini"?" · "+AENG[x.engine].label:""),engine:AENG[x.engine||"gemini"]?.label,style:TC.ASTYLES[x.style]?.label,language:TC.ALANGS[x.lang],duration:TC.fmtDur(x.dur),size:TC.fmtSize(x.size)})),queue:aStatText()||"empty"}; }
 async function aToolPlay(b,chapter){ const L=(await aList(true)).filter(x=>x.book===b.id); const c=chapter!=null&&chapter!==""?tChap(b,chapter):null; const x=c?L.find(r=>r.ci===b.chapters.indexOf(c)):L[0];
   if(!x) return {error:"No audio note for that chapter yet. Offer to make one."}; await aPlay(x.id); return {ok:true,playing:x.title,note:"Playing. Reply with nothing."}; }
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ tProcessAll(); aQRun(); } });

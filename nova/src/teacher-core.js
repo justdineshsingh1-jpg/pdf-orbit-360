@@ -124,8 +124,8 @@ TC.aSource=function(chunks,maxChars){ const byP=new Map(); for(const c of chunks
   let text=out.join("\n"); if(text.length>maxChars){ const step=text.length/maxChars; const keep=out.filter((_,i)=>Math.floor(i%Math.ceil(step))===0); text=keep.join("\n"); }
   return {text,pages:blocks.map(b=>b.p)}; };
 TC.aPrompt=function(bookName,ch,src,style,lang){ const S=TC.ASTYLES[style]||TC.ASTYLES.summary;
-  const L=lang==="hi"?"Hindi in Devanagari script (keep technical terms in English where Indian students use them, e.g. \"management\", \"SWOT analysis\"). Say page numbers like \"पेज 112 पर\"."
-   :lang==="hinglish"?"Hinglish: conversational Hindi written in Roman (English) letters, mixed with English terms, the way Indian teachers speak in class. Say page numbers like \"page 112 par\"."
+  const L=lang==="hi"?"Hindi in Devanagari script (keep technical terms in English where Indian students use them, e.g. \"management\", \"SWOT analysis\"). Always write page numbers as digits, like \"पेज 112 पर\" or \"पेज 35\", never as Hindi number words."
+   :lang==="hinglish"?"Hinglish: conversational Hindi written in Roman (English) letters, mixed with English terms, the way Indian teachers speak in class. Always write page numbers as digits, like \"page 112 par\", never as words."
    :"simple Indian English. Say page numbers like \"on page 112\".";
   const what=style==="full"?"a FULL spoken lesson ("+S.words+" words, about "+S.time+"): go through the chapter in order, section by section, explain every key idea in simple language, use the examples the book gives, explain each formula or model step by step in words, and finish with a short recap of the main points."
    :style==="quick"?"a QUICK REVISION ("+S.words+" words, about "+S.time+"): only the must-remember points, key terms with one-line meanings and any formulas, in crisp short sentences, then a 3-point recap."
@@ -142,7 +142,7 @@ STRICT RULES:
 BOOK PASSAGES (from the chapter's own pages ${ch.start}-${ch.end}):
 ${src}`; };
 // tidy a script for speech and drop any page number that is not inside the chapter
-TC.aClean=function(t,start,end,lang){ let s=String(t||"").replace(/\r/g,"").replace(/```[a-z]*\n?|```/g,"").replace(/^#+\s*/gm,"").replace(/\*\*?|__|`/g,"").replace(/^\s*[-•*]\s+/gm,"").replace(/https?:\/\/\S+/g,"");
+TC.aClean=function(t,start,end,lang){ let s=String(t||"").replace(/[०-९]/g,d=>String("०१२३४५६७८९".indexOf(d))).replace(/\r/g,"").replace(/```[a-z]*\n?|```/g,"").replace(/^#+\s*/gm,"").replace(/\*\*?|__|`/g,"").replace(/^\s*[-•*]\s+/gm,"").replace(/https?:\/\/\S+/g,"");
   const bad=[], refs=[]; const ok=n=>n>=start&&n<=end;
   const word=lang==="hi"?"पेज":"page";
   s=s.replace(/\(\s*(?:p|pp|pg|page|pages)\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\)/gi,(m,a,b)=>{ a=+a; b=b?+b:a; if(!ok(a)||!ok(b)){ bad.push(a); return ""; } refs.push(a); return "("+word+" "+a+(b!==a?" to "+b:"")+")"; });
@@ -171,6 +171,22 @@ TC.mp3Check=function(u8){ let i=0; if(u8[0]===0x49&&u8[1]===0x44&&u8[2]===0x33) 
     if(!first) first={offset:i,mpeg:ver===3?1:ver===2?2:2.5,kbps:br/1000,rate:sr,mono:((u8[i+3]>>6)&3)===3};
     frames++; secs+=(ver===3?1152:576)/sr; i+=len; }
   return {ok:frames>0&&!!first,frames,first,secs:Math.round(secs*10)/10,junk:bad}; };
+// MP3 chunks from an online voice (OpenAI / ElevenLabs / Azure) are joined as they are, frame by frame:
+// drop the ID3v2 tag at the start (chunks after the first), an ID3v1 "TAG" at the end, and the Xing/Info/VBRI header frame
+// (its frame count is for that chunk alone). Returns the cleaned bytes and the playing time.
+TC.mp3Strip=function(u8,first){ let a=0, b=u8.length;
+  if(u8[0]===0x49&&u8[1]===0x44&&u8[2]===0x33) a=Math.min(b,10+((u8[6]&127)<<21|(u8[7]&127)<<14|(u8[8]&127)<<7|(u8[9]&127))+((u8[5]&0x10)?10:0));
+  if(b-a>=128&&u8[b-128]===0x54&&u8[b-127]===0x41&&u8[b-126]===0x47) b-=128;
+  let f=a; while(f+4<=b&&!(u8[f]===0xFF&&(u8[f+1]&0xE0)===0xE0)) f++;          // first frame
+  let s=f;
+  if(f+40<=b){ const ver=(u8[f+1]>>3)&3, mono=((u8[f+3]>>6)&3)===3, side=ver===3?(mono?17:32):(mono?9:17);
+    const tag=String.fromCharCode(...u8.subarray(f+4+side,f+8+side)), vbri=String.fromCharCode(...u8.subarray(f+36,f+40));
+    if(tag==="Xing"||tag==="Info"||vbri==="VBRI"){ const bri=u8[f+2]>>4, sri=(u8[f+2]>>2)&3, pad=(u8[f+2]>>1)&1;
+      const BR={1:[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320],2:[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160]}, SR={3:[44100,48000,32000],2:[22050,24000,16000],0:[11025,12000,8000]};
+      const br=(BR[ver===3?1:2][bri]||0)*1000, sr=(SR[ver]||[])[sri]; if(br&&sr) s=f+Math.floor((ver===3?144:72)*br/sr)+pad; } }
+  const head=first?u8.subarray(0,a):new Uint8Array(0), body=u8.subarray(Math.min(s,b),b);
+  const out=new Uint8Array(head.length+body.length); out.set(head); out.set(body,head.length);
+  const c=TC.mp3Check(out); return {data:out,secs:c.secs,rate:c.first?.rate||0,frames:c.frames,junk:c.junk}; };
 TC.aFile=function(bookName,chNo,title,voice,ext){ const c=s=>String(s||"").replace(/[\\/:*?"<>|\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().slice(0,70);
   return `${c(bookName)} - Ch${String(chNo).padStart(2,"0")} - ${c(String(title).replace(/^(chapter|unit|lesson)\s*\d+[:.\s-]*/i,""))||"Chapter"} (${c(voice)}).${ext||"mp3"}`; };
 TC.fmtDur=s=>{ s=Math.round(s||0); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };

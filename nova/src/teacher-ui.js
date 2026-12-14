@@ -235,26 +235,110 @@ async function teacherTool({action,book,chapter,text,voice,style,lang}){ await t
 // ================= AUDIO NOTES: chapter scripts from the book → Gemini voice → MP3 saved on the phone =================
 // stores: "audio"  key bookId|ch|style|lang|voice → {meta…, blob}   (finished notes; never deleted automatically)
 //         "aparts" key <id>|meta and <id>|00007 → finished TTS chunks, so a killed app continues where it stopped
-const AOFF="Audio notes need internet (Gemini voice). Offline voices come in the next APK.";
+const AOFF0="Audio notes need internet (Gemini voice). Offline voices come in the next APK.";
+const aAndroid=()=>!!(typeof window!=="undefined"&&window.TvBridge&&window.TvBridge.ttsFile);
+const aOff=()=>aAndroid()?"Audio notes need internet for the script and online voices. A script made earlier can be voiced offline with “Offline phone voice”.":AOFF0;
+// ---- voice engines: Gemini (default), OpenAI TTS, ElevenLabs, Azure, offline Android TTS (APK 1.6.0+). The engine is the voice's prefix ("openai:nova"); Gemini voices have none,
+//      so note ids stay bookId|ch|style|lang|voice and older notes keep working.
+const AENG={gemini:{label:"Gemini voice",hint:"add a Gemini key in ⚙️ Settings"},openai:{label:"OpenAI TTS",hint:"add an OpenAI profile with a key in 🔌 AI"},
+  eleven:{label:"ElevenLabs",hint:"add an ElevenLabs key in ⚙️ Settings → Voice"},azure:{label:"Azure Speech",hint:"add an Azure Speech key in ⚙️ Settings → Voice"},
+  android:{label:"Offline phone voice",hint:"needs Nova APK 1.6.0 or newer"}};
+const AENG_MP3={openai:1,eleven:1,azure:1};   // these return MP3: chunks are joined frame by frame, no re-encoding
+const AOAI_V=[["alloy","n"],["echo","m"],["fable","m"],["onyx","m"],["nova","f"],["shimmer","f"],["coral","f"],["sage","f"]];
+const aEngOf=v=>{ const m=String(v||"").match(/^(openai|eleven|azure|android):/); return m?m[1]:"gemini"; };
+const aVName=v=>String(v||"").replace(/^(openai|eleven|azure|android):/,"");
+function aOAI(){ try{ const P=typeof aiLoad==="function"?aiLoad():(LS.get("providers",[])||[]); return P.find(p=>p&&p.apiKey&&p.enabled!==false&&(p.preset==="openai"||/api\.openai\.com/.test(p.baseUrl||"")))||null; }catch(e){ return null; } }
+function aEngReady(e){ if(e==="android") return aAndroid(); if(!navigator.onLine) return false;
+  return e==="gemini"?!!CFG.key:e==="openai"?!!aOAI():e==="eleven"?!!CFG.elKey:e==="azure"?!!CFG.azKey:false; }
+const aScriptReady=()=>typeof aiReady==="function"?aiReady():!!CFG.key;
+function aWhy(v){ const e=aEngOf(v); if(!aEngReady(e)) return (navigator.onLine||e==="android")?AENG[e].label+": "+AENG[e].hint+".":aOff();
+  if(navigator.onLine&&!aScriptReady()) return "Audio scripts need an AI provider: a Gemini key in ⚙️ Settings or a profile in 🔌 AI."; return ""; }
+function aVoices(e,lang){
+  if(e==="openai") return AOAI_V.map(([v,g])=>["openai:"+v,v[0].toUpperCase()+v.slice(1)+" – "+(g==="f"?"female":g==="m"?"male":"neutral"),g]);
+  if(e==="eleven"){ const V={...(typeof EL_DEF!=="undefined"?EL_DEF:{}),...(CFG.elVoices||{})}; const out=[];
+    for(const [k,t] of [["en_f","English female"],["en_m","English male"],["hi_f","Hindi female"],["hi_m","Hindi male"]]){ const id=V[k]; if(id&&!out.some(x=>x[0]==="eleven:"+id)) out.push(["eleven:"+id,t+" ("+String(id).slice(0,6)+"…)",k.slice(-1)]); } return out; }
+  if(e==="azure"){ const A=(typeof AZ_V!=="undefined"&&AZ_V[lang==="hi"?"hi":"en"])||{f:[["en-IN-NeerjaNeural","Neerja (India)"]],m:[["en-IN-PrabhatNeural","Prabhat (India)"]]};
+    return [...A.f.map(x=>["azure:"+x[0],x[1]+" – female","f"]),...A.m.map(x=>["azure:"+x[0],x[1]+" – male","m"])]; }
+  if(e==="android"){ let L=[]; try{ L=JSON.parse(window.TvBridge?.ttsVoices?.(lang==="hi"?"hi-IN":"en-IN")||"[]"); }catch(x){}
+    return [["android:default","Phone default voice",""],...L.filter(x=>!x.net).map(x=>["android:"+x.name,x.name+" (offline)",""])]; }
+  return TC.AVOICES.map(v=>[v[0],`${v[0]} – ${v[1]==="f"?"female":"male"}, ${v[2]}`,v[1]]); }
+function aVInfo(v,lang){ const e=aEngOf(v); const hit=aVoices(e,lang||"en").find(x=>x[0]===v)||(e==="gemini"?null:aVoices(e,lang==="hi"?"en":"hi").find(x=>x[0]===v));
+  const name=e==="gemini"?aVName(v):hit?hit[1].replace(/ – .*$/,"").replace(/ \(.*$/,""):aVName(v); return {engine:e,name,gender:hit?.[2]==="f"?"female":hit?.[2]==="m"?"male":""}; }
+function aPickVoice(e,q,lang){ const L=aVoices(e,lang); const s=String(q||"").toLowerCase(); const named=L.find(x=>s.includes(aVName(x[0]).toLowerCase())); if(named) return named[0];
+  const g=/\b(female|woman|lady|girl|mahila|ladki|aurat)\b|महिला|लड़की/.test(s)?"f":/\b(male|man|boy|gents|aadmi|ladka)\b|पुरुष|लड़का/.test(s)?"m":"";
+  return (g&&L.find(x=>x[2]===g)||L[0]||[""])[0]; }
+function aSetEng(e){ TEACH.aEng=e; LS.set("t_aeng",e); const L=aVoices(e,TEACH.aLang); const saved=LS.get("t_avoice_"+e,""); TEACH.aVoice=L.some(x=>x[0]===saved)?saved:(L[0]||[""])[0]; LS.set("t_avoice",TEACH.aVoice); try{ tRender(); }catch(x){} }
+function aSetVoice(v){ TEACH.aVoice=v; LS.set("t_avoice",v); LS.set("t_avoice_"+aEngOf(v),v); }
 const AQ=Object.assign({items:[],paused:false},LS.get("t_aq",{}));   // queue survives restarts
 const aQSave=()=>LS.set("t_aq",{items:AQ.items,paused:AQ.paused,wait:AQ.wait||0});
-TEACH.aStyle=LS.get("t_astyle","summary"); TEACH.aLang=LS.get("t_alang","en"); TEACH.aVoice=LS.get("t_avoice","Kore"); TEACH.aRate=+LS.get("t_arate",1);
+TEACH.aStyle=LS.get("t_astyle","summary"); TEACH.aLang=LS.get("t_alang","en"); TEACH.aVoice=LS.get("t_avoice","Kore"); TEACH.aEng=aEngOf(TEACH.aVoice); TEACH.aRate=+LS.get("t_arate",1);
 TEACH.arun=null; TEACH.alist=null;
 const aId=(bid,ci,st,lg,v)=>[bid,ci,st,lg,v].join("|");
-const aCanMake=()=>navigator.onLine&&!!CFG.key;
+const aCanMake=v=>{ const e=aEngOf(v??TEACH.aVoice); return aEngReady(e)&&(navigator.onLine?aScriptReady():e==="android"); };
 async function aList(force){ if(TEACH.alist&&!force) return TEACH.alist; const out=[]; for(const k of await TDB.keys("audio")){ const r=await TDB.get("audio",k); if(r){ const {blob,...m}=r; out.push({...m,id:k}); } }
   TEACH.alist=out.sort((a,b)=>a.book===b.book?a.ci-b.ci||b.created-a.created:b.created-a.created); return TEACH.alist; }
 // the chapter's own chunks (the same ones the Teacher answers from)
 async function aChunks(b,c){ const rows=await TDB.tx("chunks","readonly",st=>st.getAll(IDBKeyRange.bound(b.id+"|"+PAD(c.start),b.id+"|"+PAD(c.end)))); return (rows||[]).flat(); }
 async function aScript(b,ci,style,lang){ const c=b.chapters[ci]; const key=`${b.id}|AS|${ci}|${style}|${lang}`; const hit=await TDB.get("cache",key); if(hit&&hit.text) return hit;
   const S=TC.ASTYLES[style]; const src=TC.aSource(await aChunks(b,c),S.src); if(!src.text.trim()) throw new Error("This chapter has no readable text yet.");
-  const j=await gemini({systemInstruction:{parts:[{text:"You write spoken study notes strictly from the book passages you are given. Never add outside facts. Never invent page numbers."}]},
-    contents:[{role:"user",parts:[{text:TC.aPrompt(b.name,c,src.text,style,lang)}]}],generationConfig:{temperature:0.4,maxOutputTokens:S.max*(lang==="hi"?3:2)},_think:"low"},{timeout:240000,hedge:90000});
-  const raw=partsText(j.candidates?.[0]); if(!raw) throw new Error("Gemini returned no script – try again.");
-  const cl=TC.aClean(raw,c.start,c.end,lang); const out={text:cl.text,refs:cl.refs,dropped:cl.bad,pages:[c.start,c.end],model:j._model,at:Date.now()};
+  if(!navigator.onLine) throw Object.assign(new Error(aOff()),{code:"OFFLINE"});
+  const body={systemInstruction:{parts:[{text:"You write spoken study notes strictly from the book passages you are given. Never add outside facts. Never invent page numbers."}]},
+    contents:[{role:"user",parts:[{text:TC.aPrompt(b.name,c,src.text,style,lang)}]}],generationConfig:{temperature:0.4,maxOutputTokens:S.max*(lang==="hi"?3:2)},_think:"low"};   // text only: no tools
+  const j=(typeof aiCall==="function"&&typeof aiChain==="function"&&aiChain().length)?await aiCall(body,{timeout:240000}):await gemini(body,{timeout:240000,hedge:90000});
+  const raw=partsText(j.candidates?.[0]); if(!raw) throw new Error((j._prov?.name||"The AI")+" returned no script – try again.");
+  const cl=TC.aClean(raw,c.start,c.end,lang); const out={text:cl.text,refs:cl.refs,dropped:cl.bad,pages:[c.start,c.end],model:j._model||j._prov?.model||"",provider:j._prov?.name||"Gemini",at:Date.now()};
   await TDB.put("cache",out,key); return out; }
 // one TTS request with a fixed voice; 429/5xx → wait (server's retryDelay or backoff) and retry, daily quota → next model
-async function aTTS(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{}); const pre=lang==="hi"?"Read this aloud in Hindi like a warm, clear teacher: ":lang==="hinglish"?"Read this aloud like a friendly Indian teacher speaking Hinglish: ":"Read this aloud like a warm, clear teacher: ";
+async function aTTS(text,voice,lang,o={}){ const e=aEngOf(voice), v=aVName(voice);
+  if(e==="openai") return aTTSopenai(text,v,lang,o); if(e==="eleven") return aTTSeleven(text,v,lang,o); if(e==="azure") return aTTSazure(text,v,lang,o); if(e==="android") return aTTSandroid(text,v,lang,o);
+  return aTTSgemini(text,v,lang,o); }
+// one audio HTTP request with retries: network → wait (offline → stop), 429/5xx → Retry-After or backoff, key errors stop at once
+async function aHttp(name,go,signal,soft=[]){ let last="";
+  for(let a=0;a<4;a++){ if(signal?.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"}); let r;
+    try{ r=await go(); }catch(e){ last="network"; if(!navigator.onLine) throw Object.assign(new Error(aOff()),{code:"OFFLINE"}); await sleep(3000*(a+1)); continue; }
+    if(r.ok){ const u8=new Uint8Array(await r.arrayBuffer()); if(u8.length<64){ last="empty audio"; await sleep(2000); continue; } return {u8}; }
+    const t=await r.text().catch(()=>""); last=r.status+" "+((t.match(/"message":\s*"([^"]{0,140})/)||[,t.slice(0,120)])[1]);
+    if(soft.includes(r.status)) return {soft:true,err:last};
+    if(r.status===401||r.status===403) throw new Error(name+" did not accept the key ("+r.status+") – check it in "+(name==="OpenAI"?"🔌 AI":"⚙️ Settings")+".");
+    if(r.status===402||/quota|credits|insufficient/i.test(t)&&r.status!==429) throw new Error(name+": out of credits or quota ("+last+").");
+    if(r.status===429||r.status>=500){ const ra=+(r.headers?.get?.("retry-after")||0); await sleep(Math.max(ra*1000,6000*2**a)); continue; }
+    break; }
+  throw new Error(name+" voice failed ("+last+")"); }
+async function aTTSopenai(text,v,lang,{signal}={}){ const p=aOAI(); if(!p) throw new Error("OpenAI TTS: "+AENG.openai.hint+".");
+  const base=String(p.baseUrl||"https://api.openai.com/v1").trim().replace(/\/+$/,"");
+  const ins=lang==="hi"?"Speak Hindi like a warm, clear teacher, at a steady pace.":lang==="hinglish"?"Speak Hinglish like a friendly Indian teacher, at a steady pace.":"Speak like a warm, clear teacher, at a steady pace.";
+  let last=""; for(const model of [...new Set([LS.get("t_oai_tts","gpt-4o-mini-tts"),"gpt-4o-mini-tts","tts-1"])]){
+    const body=model==="tts-1"?{model,voice:v,input:text,response_format:"mp3"}:{model,voice:v,input:text,response_format:"mp3",instructions:ins};
+    const r=await aHttp("OpenAI",()=>fetch(base+"/audio/speech",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+p.apiKey},body:JSON.stringify(body)}),signal,[400,404]);
+    if(r.soft){ last=r.err; continue; } LS.set("t_oai_tts",model); return {mp3:r.u8,model}; }
+  throw new Error("OpenAI TTS refused the request ("+last+")"); }
+async function aTTSeleven(text,v,lang,{signal}={}){ if(!CFG.elKey) throw new Error("ElevenLabs: "+AENG.eleven.hint+".");
+  const r=await aHttp("ElevenLabs",()=>fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(v)}?output_format=mp3_44100_64`,{method:"POST",headers:{"xi-api-key":CFG.elKey,"Content-Type":"application/json",accept:"audio/mpeg"},
+    body:JSON.stringify({text,model_id:"eleven_multilingual_v2",voice_settings:{stability:0.55,similarity_boost:0.8,style:0.15}})}),signal);
+  return {mp3:r.u8,model:"eleven_multilingual_v2"}; }
+const aXml=t=>String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+function aSSML(text,v,lang){ const xl=lang==="hi"?"hi-IN":"en-IN"; return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${xl}"><voice name="${aXml(v)}"><prosody rate="-4%">${aXml(text)}</prosody></voice></speak>`; }
+async function aTTSazure(text,v,lang,{signal}={}){ if(!CFG.azKey) throw new Error("Azure: "+AENG.azure.hint+".");
+  const r=await aHttp("Azure",()=>fetch(`https://${(CFG.azRegion||"centralindia").trim()}.tts.speech.microsoft.com/cognitiveservices/v1`,{method:"POST",
+    headers:{"Ocp-Apim-Subscription-Key":CFG.azKey,"Content-Type":"application/ssml+xml","X-Microsoft-OutputFormat":"audio-24khz-48kbitrate-mono-mp3"},body:aSSML(text,v,lang)}),signal);
+  return {mp3:r.u8,model:"azure "+v}; }
+// offline: the APK's TvBridge.ttsFile(id,text,lang,voice,rate) runs TextToSpeech.synthesizeToFile and calls window.onNovaTtsFile({id,ok,url}); the WAV is fetched from that url
+const ATTS_W={}; window.onNovaTtsFile=r=>{ const f=ATTS_W[r&&r.id]; if(f) f(r); };
+function aWav(u8){ const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength); let rate=24000, ch=1, i=12, data=null;
+  while(i+8<=u8.length){ const id=String.fromCharCode(u8[i],u8[i+1],u8[i+2],u8[i+3]), n=dv.getUint32(i+4,true);
+    if(id==="fmt "){ ch=dv.getUint16(i+10,true); rate=dv.getUint32(i+12,true); } if(id==="data"){ data=u8.subarray(i+8,Math.min(u8.length,i+8+n)); break; } i+=8+n+(n&1); }
+  if(!data) throw new Error("The phone voice made no audio"); let pcm=new Int16Array(data.buffer.slice(data.byteOffset,data.byteOffset+(data.byteLength&~1)));
+  if(ch===2){ const m=new Int16Array(pcm.length>>1); for(let k=0;k<m.length;k++) m[k]=(pcm[2*k]+pcm[2*k+1])>>1; pcm=m; } return {pcm,rate}; }
+async function aTTSandroid(text,v,lang,{signal}={}){ const B=window.TvBridge; if(!B?.ttsFile) throw new Error("Offline phone voice "+AENG.android.hint+".");
+  if(signal?.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"});
+  const id="t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const res=await new Promise((ok,no)=>{ const t=setTimeout(()=>{ delete ATTS_W[id]; no(new Error("The phone voice took too long")); },300000);
+    ATTS_W[id]=r=>{ clearTimeout(t); delete ATTS_W[id]; ok(r); };
+    let started=false; try{ started=B.ttsFile(id,text,lang==="hi"?"hi-IN":"en-IN",v==="default"?"":v,+CFG.rate||1); }catch(e){} if(!started){ clearTimeout(t); delete ATTS_W[id]; no(new Error("The phone voice is not ready – install a voice in Android Settings → Text-to-speech.")); } });
+  if(!res.ok) throw new Error("Phone voice failed: "+(res.error||"unknown"));
+  const r=await fetch(res.url); const u8=new Uint8Array(await r.arrayBuffer()); try{ B.ttsFileDel?.(id); }catch(e){}
+  const w=aWav(u8); return {pcm:w.pcm,rate:w.rate,model:"android"}; }
+async function aTTSgemini(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{}); const pre=lang==="hi"?"Read this aloud in Hindi like a warm, clear teacher: ":lang==="hinglish"?"Read this aloud like a friendly Indian teacher speaking Hinglish: ":"Read this aloud like a warm, clear teacher: ";
   let tries=0, lastErr="";
   for(let round=0;round<2;round++){ let any=false;
     for(const m of TTS_MODELS){ if((q[m]||0)>Date.now()) continue; any=true;
@@ -262,7 +346,7 @@ async function aTTS(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{})
         const ac=new AbortController(); const to=setTimeout(()=>ac.abort(),150000); let r, t="";
         try{ r=await fetch(API+m+":generateContent",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":CFG.key},
             body:JSON.stringify({contents:[{parts:[{text:pre+text}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}})}); }
-        catch(e){ clearTimeout(to); lastErr="network"; if(!navigator.onLine) throw Object.assign(new Error(AOFF),{code:"OFFLINE"}); await sleep(3000*(a+1)); continue; }
+        catch(e){ clearTimeout(to); lastErr="network"; if(!navigator.onLine) throw Object.assign(new Error(aOff()),{code:"OFFLINE"}); await sleep(3000*(a+1)); continue; }
         clearTimeout(to);
         if(r.ok){ const j=await r.json(); const d=j.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData; if(!d){ lastErr="no audio"; await sleep(2000); continue; }
           const u8=new Uint8Array(unb64(d.data)); let bytes=u8, rate=+(String(d.mimeType).match(/rate=(\d+)/)||[,24000])[1];
@@ -281,30 +365,32 @@ async function aTTS(text,voice,lang,{signal}={}){ const q=LS.get("tts_quota",{})
 // MP3: lamejs (lib/lame/lame.min.js, loaded only when needed); without it the note is saved as WAV
 async function aLame(){ if(window.lamejs) return window.lamejs; try{ await loadScript("lib/lame/lame.min.js"); }catch(e){ return null; } return window.lamejs||null; }
 async function aMp3(L,pcm,rate,kbps=64){ const enc=new L.Mp3Encoder(1,rate,kbps); const out=[]; const B=1152*8;
-  for(let i=0,n=0;i<pcm.length;i+=B,n++){ const b=enc.encodeBuffer(pcm.subarray(i,i+B)); if(b.length) out.push(new Uint8Array(b)); if(n%40===39) await new Promise(r=>setTimeout(r,0)); }   // let the UI breathe const f=enc.flush(); if(f.length) out.push(new Uint8Array(f));
+  for(let i=0,n=0;i<pcm.length;i+=B,n++){ const b=enc.encodeBuffer(pcm.subarray(i,i+B)); if(b.length) out.push(new Uint8Array(b)); if(n%40===39) await new Promise(r=>setTimeout(r,0)); }   // let the UI breathe
+  const f=enc.flush(); if(f.length) out.push(new Uint8Array(f));
   const n=out.reduce((s,x)=>s+x.length,0), u=new Uint8Array(n); let o=0; for(const x of out){ u.set(x,o); o+=x.length; } return u; }
 // make (or continue) one chapter's audio note
 async function aMake(b,ci,{style,lang,voice},onProg){ const c=b.chapters[ci]; if(!c) throw new Error("No such chapter"); const id=aId(b.id,ci,style,lang,voice);
   if(await TDB.get("audio",id)) return {id,exists:true};
-  if(!aCanMake()) throw Object.assign(new Error(navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":AOFF),{code:"OFFLINE"});
+  const eng=aEngOf(voice); if(!aCanMake(voice)){ const w=aWhy(voice)||aOff(); throw Object.assign(new Error(w),{code:navigator.onLine||eng==="android"?"NOKEY":"OFFLINE"}); }
   const sig=TEACH.arun||{}; onProg?.({phase:"script"});
   const sc=await aScript(b,ci,style,lang); const pieces=TC.aSplit(sc.text,1500);
   let meta=await TDB.get("aparts",id+"|meta");
-  if(!meta||meta.n!==pieces.length){ const L=await aLame(); meta={id,n:pieces.length,fmt:L?"mp3":"pcm",rate:24000,started:Date.now()}; await TDB.put("aparts",meta,id+"|meta"); }
-  const L=meta.fmt==="mp3"?await aLame():null; if(meta.fmt==="mp3"&&!L) throw new Error("The MP3 encoder didn't load – check internet and tap Resume.");
+  if(!meta||meta.n!==pieces.length){ const copy=!!AENG_MP3[eng]; const L=copy?null:await aLame(); meta={id,n:pieces.length,eng,enc:copy?"copy":"lame",fmt:copy||L?"mp3":"pcm",rate:24000,started:Date.now()}; await TDB.put("aparts",meta,id+"|meta"); }
+  const L=meta.fmt==="mp3"&&meta.enc!=="copy"?await aLame():null; if(meta.fmt==="mp3"&&meta.enc!=="copy"&&!L) throw new Error("The MP3 encoder didn't load – check internet and tap Resume.");
   for(let k=0;k<pieces.length;k++){ const pk=id+"|"+PAD(k); if(await TDB.get("aparts",pk)) continue;
     if(sig.paused) throw Object.assign(new Error("PAUSED"),{code:"PAUSED"});
     onProg?.({phase:"voice",k:k+1,n:pieces.length});
-    const t=await aTTS(pieces[k],voice,lang,{signal:sig}); meta.rate=t.rate;
-    const rec={samples:t.pcm.length,rate:t.rate,fmt:meta.fmt,data:meta.fmt==="mp3"?await aMp3(L,t.pcm,t.rate):new Uint8Array(t.pcm.buffer)};
+    const t=await aTTS(pieces[k],voice,lang,{signal:sig}); let rec;
+    if(t.mp3){ const st=TC.mp3Strip(t.mp3,k===0); if(!st.frames) throw new Error(AENG[eng].label+" returned something that is not MP3 audio."); meta.rate=st.rate; rec={samples:Math.round(st.secs*st.rate),rate:st.rate,fmt:"mp3",data:st.data}; }
+    else { meta.rate=t.rate; rec={samples:t.pcm.length,rate:t.rate,fmt:meta.fmt,data:meta.fmt==="mp3"?await aMp3(L,t.pcm,t.rate):new Uint8Array(t.pcm.buffer)}; }
     await TDB.put("aparts",rec,pk); await TDB.put("aparts",meta,id+"|meta"); }
   onProg?.({phase:"save",k:pieces.length,n:pieces.length});
   const parts=[]; let samples=0, rate=meta.rate; for(let k=0;k<pieces.length;k++){ const r=await TDB.get("aparts",id+"|"+PAD(k)); if(!r) throw new Error("A voice chunk is missing – tap Resume."); parts.push(r.data); samples+=r.samples; rate=r.rate; }
   const mime=meta.fmt==="mp3"?"audio/mpeg":"audio/wav"; const bytes=parts.reduce((s,x)=>s+x.byteLength,0);
   const blob=new Blob(meta.fmt==="mp3"?parts:[TC.wavHeader(bytes,rate),...parts],{type:mime});
-  const chNo=b.chapters.filter((x,i)=>!x.extra&&i<=ci).length; const vv=TC.AVOICES.find(v=>v[0]===voice)||[voice,"?"];
-  const rec={book:b.id,bookName:b.name,ci,chNo,title:c.title,pages:[c.start,c.end],voice,gender:vv[1]==="f"?"female":vv[1]==="m"?"male":"",style,lang,dur:samples/rate,size:blob.size,mime,
-    file:TC.aFile(b.name,chNo,c.title,voice,meta.fmt==="mp3"?"mp3":"wav"),refs:sc.refs,created:Date.now(),blob};
+  const chNo=b.chapters.filter((x,i)=>!x.extra&&i<=ci).length; const vi=aVInfo(voice,lang);
+  const rec={book:b.id,bookName:b.name,ci,chNo,title:c.title,pages:[c.start,c.end],voice:vi.name,vkey:voice,engine:eng,gender:vi.gender,style,lang,dur:samples/rate,size:blob.size,mime,
+    file:TC.aFile(b.name,chNo,c.title,vi.name,meta.fmt==="mp3"?"mp3":"wav"),refs:sc.refs,script:sc.provider||"",created:Date.now(),blob};
   await TDB.put("audio",rec,id); await TDB.delRange("aparts",id+"|");   // temporary chunks only; the finished note stays
   try{ if(!TEACH.persisted) navigator.storage?.persist?.().then(ok=>{ TEACH.persisted=ok; }); }catch(e){}
   TEACH.alist=null; return {id,rec}; }
@@ -313,7 +399,7 @@ function aQAdd(items){ let n=0; for(const it of items){ const id=aId(it.book,it.
 function aQPause(){ AQ.paused=true; aQSave(); if(TEACH.arun) TEACH.arun.paused=true; aStat(); }
 function aQResume(){ AQ.paused=false; AQ.wait=0; TEACH.alastErr=""; aQSave(); aQRun(); aStat(); }
 function aQCancel(){ if(!confirm("Clear the audio queue? Notes already saved stay.")) return; AQ.items=[]; aQSave(); if(TEACH.arun) TEACH.arun.paused=true; tRender(); }
-async function aQRun(){ if(TEACH.arun||AQ.paused||!AQ.items.length) return; if(!aCanMake()){ aStat(); return; } if((AQ.wait||0)>Date.now()){ aStat(); return; } AQ.wait=0;
+async function aQRun(){ if(TEACH.arun||AQ.paused||!AQ.items.length) return; if(!aCanMake(AQ.items[0].voice)){ aStat(); return; } if((AQ.wait||0)>Date.now()){ aStat(); return; } AQ.wait=0;
   const R=TEACH.arun={paused:false,msg:"",err:""};
   try{ while(AQ.items.length&&!AQ.paused){ const it=AQ.items[0]; await tBooks(); const b=TEACH.books.find(x=>x.id===it.book);
       if(!b||!b.chapters[it.ci]){ AQ.items.shift(); aQSave(); continue; }
@@ -322,13 +408,14 @@ async function aQRun(){ if(TEACH.arun||AQ.paused||!AQ.items.length) return; if(!
         AQ.items.shift(); aQSave(); TEACH.alist=null; R.err=""; try{ toast("🎧 Audio notes ready: "+R.title); }catch(e){} }
       catch(e){ if(e.code==="PAUSED") break; R.err=e.message||String(e);
         if(e.code==="OFFLINE") break;                                   // continues by itself when back online
+        if(e.code==="NOKEY"){ AQ.paused=true; aQSave(); break; }
         if(e.code==="QUOTA"){ const q=LS.get("tts_quota",{}); const t=Math.min(...TTS_MODELS.map(m=>q[m]||0).filter(x=>x>Date.now()),Date.now()+3*3600e3); AQ.wait=t; aQSave(); setTimeout(()=>aQRun(),Math.max(60000,t-Date.now()+5000)); break; }
         AQ.paused=true; aQSave(); break; }   // any other error: pause, never loop
       try{ tRender(); }catch(e){} } }
   finally{ TEACH.arun=null; TEACH.alastErr=R.err; try{ tRender(); }catch(e){} } }
 function aStat(){ const e=document.getElementById("aProg"); if(!e) return; e.textContent=aStatText(); }
 function aStatText(){ const R=TEACH.arun; if(R) return (R.paused?"⏸ Pausing after this chunk… ":"")+"“"+R.title+"” "+R.msg+(AQ.items.length>1?` · ${AQ.items.length-1} more queued`:"");
-  if(!AQ.items.length) return TEACH.alastErr?"⚠️ "+TEACH.alastErr:""; if(!aCanMake()) return AOFF+` (${AQ.items.length} waiting)`;
+  if(!AQ.items.length) return TEACH.alastErr?"⚠️ "+TEACH.alastErr:""; if(!aCanMake(AQ.items[0].voice)) return (aWhy(AQ.items[0].voice)||aOff())+` (${AQ.items.length} waiting)`;
   if((AQ.wait||0)>Date.now()) return `⏳ Gemini voice limit reached – continues at ${new Date(AQ.wait).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} by itself · ${AQ.items.length} queued`;
   return (AQ.paused?"⏸ Paused":"⏳ Waiting")+` · ${AQ.items.length} chapter${AQ.items.length>1?"s":""} queued`+(TEACH.alastErr?" · ⚠️ "+TEACH.alastErr:""); }
 // ---- play in the app (speed 0.75–2×, position remembered per note)
@@ -357,26 +444,30 @@ async function aDelete(id){ const r=await TDB.get("audio",id); if(!r) return fal
   if(TEACH.ap?.id===id) aStop(); await TDB.del("audio",id); const p=LS.get("t_apos",{}); delete p[id]; LS.set("t_apos",p); TEACH.alist=null; tRender(); return true; }
 // ---- ▶ voice preview (a short sample, cached)
 const APREV={en:"Hello! I'm your audio teacher. Let's revise this chapter together, one simple idea at a time.",hi:"नमस्ते! मैं आपका ऑडियो टीचर हूँ। चलिए, इस अध्याय को आसान भाषा में एक-एक करके दोहराते हैं।",hinglish:"Namaste! Main aapka audio teacher hoon. Chaliye, is chapter ko simple language mein revise karte hain."};
-async function aPreview(voice,lang){ if(!aCanMake()){ toast(AOFF); return; } const key="AP|"+voice+"|"+lang; let blob=await TDB.get("cache",key);
-  if(!blob){ toast("🔊 Getting a sample of "+voice+"…"); const t=await aTTS(APREV[lang]||APREV.en,voice,lang); const pcm=new Uint8Array(t.pcm.buffer); blob=new Blob([TC.wavHeader(pcm.length,t.rate),pcm],{type:"audio/wav"}); await TDB.put("cache",blob,key); }
+async function aPreview(voice,lang){ if(!aEngReady(aEngOf(voice))){ toast(aWhy(voice)||aOff()); return; } const key="AP|"+voice+"|"+lang; let blob=await TDB.get("cache",key);
+  if(!blob){ toast("🔊 Getting a sample of "+aVInfo(voice,lang).name+"…"); const t=await aTTS(APREV[lang]||APREV.en,voice,lang);
+    if(t.mp3) blob=new Blob([TC.mp3Strip(t.mp3,true).data],{type:"audio/mpeg"}); else { const pcm=new Uint8Array(t.pcm.buffer); blob=new Blob([TC.wavHeader(pcm.length,t.rate),pcm],{type:"audio/wav"}); }
+    await TDB.put("cache",blob,key); }
   try{ hushAll(); }catch(e){} const el=new Audio(URL.createObjectURL(blob)); el.play().catch(()=>{}); }
 // ---- dashboard section
 async function aSection(b){ const L=await aList(); const mine=L.filter(x=>x.book===b.id); const orphans=L.filter(x=>!TEACH.books.some(bb=>bb.id===x.book));
-  const ci=TEACH.ach!=null&&b.chapters[TEACH.ach]&&!b.chapters[TEACH.ach].extra?TEACH.ach:(b.cur?.ch??b.chapters.findIndex(c=>!c.extra)); const off=!aCanMake();
+  const ci=TEACH.ach!=null&&b.chapters[TEACH.ach]&&!b.chapters[TEACH.ach].extra?TEACH.ach:(b.cur?.ch??b.chapters.findIndex(c=>!c.extra)); const off=!aCanMake(TEACH.aVoice); const why=aWhy(TEACH.aVoice);
   const opt=(arr,cur)=>arr.map(([v,t])=>`<option value="${v}" ${v===cur?"selected":""}>${t}</option>`).join("");
-  const voices=TC.AVOICES.map(v=>[v[0],`${v[0]} – ${v[1]==="f"?"female":"male"}, ${v[2]}`]);
-  const row=x=>{ const playing=TEACH.ap?.id===x.id; return `<div style="padding:6px 0;border-bottom:1px solid #223"><div><b>${esc(x.title)}</b></div><small style="color:var(--mu)">🎙 ${esc(x.voice)} (${x.gender||"?"}) · ${esc(TC.ASTYLES[x.style]?.label||x.style)} · ${esc(TC.ALANGS[x.lang]||x.lang)} · ${TC.fmtDur(x.dur)} · ${TC.fmtSize(x.size)}${x.mime==="audio/wav"?" · WAV":""}</small>
+  const voices=aVoices(TEACH.aEng||aEngOf(TEACH.aVoice),TEACH.aLang).map(v=>[v[0],v[1]]); if(!voices.some(v=>v[0]===TEACH.aVoice)&&voices[0]) aSetVoice(voices[0][0]);
+  const engs=Object.entries(AENG).map(([k,v])=>{ const r=aEngReady(k); return `<option value="${k}" ${k===(TEACH.aEng||aEngOf(TEACH.aVoice))?"selected":""} ${r?"":"disabled"}>${v.label}${r?"":" – "+v.hint}</option>`; }).join("");
+  const row=x=>{ const playing=TEACH.ap?.id===x.id; return `<div style="padding:6px 0;border-bottom:1px solid #223"><div><b>${esc(x.title)}</b></div><small style="color:var(--mu)">🎙 ${esc(x.voice)}${x.gender?" ("+x.gender+")":""} · ${esc(AENG[x.engine||"gemini"]?.label||"")} · ${esc(TC.ASTYLES[x.style]?.label||x.style)} · ${esc(TC.ALANGS[x.lang]||x.lang)} · ${TC.fmtDur(x.dur)} · ${TC.fmtSize(x.size)}${x.mime==="audio/wav"?" · WAV":""}</small>
     <div style="display:flex;flex-wrap:wrap;gap:2px;margin-top:3px"><button class="btn ${playing?"pri":""}" onclick="aPlay('${x.id}')">${playing&&!TEACH.ap.el.paused?"⏸ Pause":"▶ Play"}</button><button class="btn" onclick="aDownload('${x.id}')">⬇ Download</button><button class="btn" onclick="aDelete('${x.id}')">🗑</button></div>
     ${playing?`<div style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px"><button class="btn" onclick="aSeek(-15)">⏪ 15s</button><button class="btn" onclick="aSeek(15)">15s ⏩</button><span id="aPos">${TC.fmtDur(TEACH.ap.el.currentTime)} / ${TC.fmtDur(x.dur)}</span>
       <select onchange="aRate(this.value)">${opt([["0.75","0.75×"],["1","1×"],["1.25","1.25×"],["1.5","1.5×"],["1.75","1.75×"],["2","2×"]],String(TEACH.aRate))}</select></div>`:""}</div>`; };
   const q=AQ.items.length||TEACH.arun;
   return `<div class="fld" id="aSec"><label>🎧 Audio notes – listen anywhere, download as MP3</label>
-   ${off?`<div style="color:#fbbf24;font-size:13px;margin:4px 0">${navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":AOFF} Saved notes below still play offline.</div>`:""}
+   ${off?`<div style="color:#fbbf24;font-size:13px;margin:4px 0">${esc(why||(navigator.onLine?"Audio notes need a Gemini key (⚙️ Settings).":aOff()))} Saved notes below still play offline.</div>`:""}
    <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">
     <select onchange="TEACH.ach=+this.value" style="max-width:100%">${b.chapters.map((c,k)=>c.extra?"":`<option value="${k}" ${k===ci?"selected":""}>${esc(c.title.slice(0,60))}</option>`).join("")}</select>
     <select onchange="TEACH.aStyle=this.value;LS.set('t_astyle',this.value)">${opt(Object.entries(TC.ASTYLES).map(([k,v])=>[k,v.label+" ("+v.time+")"]),TEACH.aStyle)}</select>
     <select onchange="TEACH.aLang=this.value;LS.set('t_alang',this.value)">${opt(Object.entries(TC.ALANGS),TEACH.aLang)}</select>
-    <select id="aVoiceSel" onchange="TEACH.aVoice=this.value;LS.set('t_avoice',this.value)">${opt(voices,TEACH.aVoice)}</select>
+    <select id="aEngSel" title="Voice engine" onchange="aSetEng(this.value)">${engs}</select>
+    <select id="aVoiceSel" onchange="aSetVoice(this.value)">${opt(voices,TEACH.aVoice)}</select>
     <button class="btn" title="Hear a sample" onclick="aPreview(TEACH.aVoice,TEACH.aLang).catch(e=>toast('⚠️ '+e.message))">▶ Preview</button></div>
    <div style="display:flex;flex-wrap:wrap;margin-top:4px"><button class="btn pri" ${off?"disabled":""} onclick="aQAdd([{book:'${b.id}',ci:(TEACH.ach!=null?TEACH.ach:${ci}),style:TEACH.aStyle,lang:TEACH.aLang,voice:TEACH.aVoice}]);tRender()">🎧 Make audio for this chapter</button>
     <button class="btn" ${off?"disabled":""} onclick="aAll('${b.id}')">🎧 Make audio for all chapters</button>
@@ -387,18 +478,20 @@ async function aSection(b){ const L=await aList(); const mine=L.filter(x=>x.book
 async function aAll(bid){ const b=tBook(bid); if(!b) return; const L=await aList(); const it=b.chapters.map((c,k)=>({c,k})).filter(({c,k})=>!c.extra&&!L.some(x=>x.id===aId(b.id,k,TEACH.aStyle,TEACH.aLang,TEACH.aVoice)))
   .map(({k})=>({book:b.id,ci:k,style:TEACH.aStyle,lang:TEACH.aLang,voice:TEACH.aVoice}));
   if(!it.length){ toast("All chapters already have these audio notes"); return; }
-  if(!confirm(`Make ${TC.ASTYLES[TEACH.aStyle].label} audio for ${it.length} chapters with ${TEACH.aVoice}? It runs in the background one chapter at a time; you can pause any time.`)) return; aQAdd(it); tRender(); }
+  if(!confirm(`Make ${TC.ASTYLES[TEACH.aStyle].label} audio for ${it.length} chapters with ${aVInfo(TEACH.aVoice,TEACH.aLang).name} (${AENG[aEngOf(TEACH.aVoice)].label})? It runs in the background one chapter at a time; you can pause any time.`)) return; aQAdd(it); tRender(); }
 // ---- voice / chat tool
 async function aToolMake(b,{chapter,voice,style,lang,text}){ const hint=[voice,style,lang,text].filter(Boolean).join(" ");
-  const st=TC.ASTYLES[style]?style:TC.aStyle(style||text,TEACH.aStyle), lg=TC.ALANGS[lang]?lang:TC.aLang(lang||text,TEACH.aLang), v=TC.aVoice(voice||text,TEACH.aVoice);
-  if(!aCanMake()) return {error:navigator.onLine?"Audio notes need a Gemini key in Settings.":AOFF};
+  const st=TC.ASTYLES[style]?style:TC.aStyle(style||text,TEACH.aStyle), lg=TC.ALANGS[lang]?lang:TC.aLang(lang||text,TEACH.aLang);
+  const hs=String(voice||hint).toLowerCase(); let eng=/openai|chatgpt/.test(hs)?"openai":/eleven/.test(hs)?"eleven":/azure|microsoft/.test(hs)?"azure":/offline|phone voice|android/.test(hs)?"android":TC.AVOICES.some(x=>hs.includes(x[0].toLowerCase()))?"gemini":(TEACH.aEng||aEngOf(TEACH.aVoice));
+  const v=eng==="gemini"?TC.aVoice(voice||text,aEngOf(TEACH.aVoice)==="gemini"?TEACH.aVoice:"Kore"):aPickVoice(eng,voice||text,lg);
+  if(!aCanMake(v)) return {error:aWhy(v)||(navigator.onLine?"Audio notes need a Gemini key in Settings.":aOff())};
   let list; if(/^(all|every|sab|saare|poori)/i.test(String(chapter||""))||/all chapters|every chapter|sab chapter|saare chapter/i.test(hint)) list=b.chapters.map((c,k)=>c.extra?null:k).filter(k=>k!=null);
   else { const c=chapter!=null&&chapter!==""?tChap(b,chapter):b.chapters[b.cur?.ch??0]; if(!c) return {error:"No chapter matching "+chapter,chapters:b.chapters.filter(c=>!c.extra).map(c=>c.title)}; list=[c.i??b.chapters.indexOf(c)]; }
-  const n=aQAdd(list.map(ci=>({book:b.id,ci,style:st,lang:lg,voice:v}))); const vv=TC.AVOICES.find(x=>x[0]===v);
-  return {queued:n,chapters:list.map(k=>b.chapters[k].title),voice:v+" ("+(vv?.[1]==="f"?"female":"male")+")",style:TC.ASTYLES[st].label,language:TC.ALANGS[lg],
+  const n=aQAdd(list.map(ci=>({book:b.id,ci,style:st,lang:lg,voice:v}))); const vi=aVInfo(v,lg);
+  return {queued:n,chapters:list.map(k=>b.chapters[k].title),voice:vi.name+(vi.gender?" ("+vi.gender+")":"")+(eng!=="gemini"?" · "+AENG[eng].label:""),style:TC.ASTYLES[st].label,language:TC.ALANGS[lg],
     estimate:`about ${st==="full"?"4-8":st==="summary"?"1-3":"1-2"} minutes per chapter while online`,note:"It is being made in the background; it will appear under 🎧 Audio notes in the Teacher dashboard, ready to play or download as MP3. Tell the user that in one short line."}; }
 async function aToolList(b){ const L=(await aList(true)).filter(x=>x.book===b.id);
-  return {book:b.name,audio_notes:L.map(x=>({chapter:x.title,voice:x.voice+" ("+x.gender+")",style:TC.ASTYLES[x.style]?.label,language:TC.ALANGS[x.lang],duration:TC.fmtDur(x.dur),size:TC.fmtSize(x.size)})),queue:aStatText()||"empty"}; }
+  return {book:b.name,audio_notes:L.map(x=>({chapter:x.title,voice:x.voice+(x.gender?" ("+x.gender+")":"")+(x.engine&&x.engine!=="gemini"?" · "+AENG[x.engine].label:""),engine:AENG[x.engine||"gemini"]?.label,style:TC.ASTYLES[x.style]?.label,language:TC.ALANGS[x.lang],duration:TC.fmtDur(x.dur),size:TC.fmtSize(x.size)})),queue:aStatText()||"empty"}; }
 async function aToolPlay(b,chapter){ const L=(await aList(true)).filter(x=>x.book===b.id); const c=chapter!=null&&chapter!==""?tChap(b,chapter):null; const x=c?L.find(r=>r.ci===b.chapters.indexOf(c)):L[0];
   if(!x) return {error:"No audio note for that chapter yet. Offer to make one."}; await aPlay(x.id); return {ok:true,playing:x.title,note:"Playing. Reply with nothing."}; }
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ tProcessAll(); aQRun(); } });

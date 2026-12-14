@@ -28,12 +28,13 @@ $J/javac -source 8 -target 8 -nowarn -cp plat/android-34/android.jar -d cls $W/T
 $J/java -cp android-14/lib/d8.jar com.android.tools.r8.D8 --release --min-api 24 --lib plat/android-34/android.jar --output dexo $(find cls -name "*.class")
 $J/java -jar baksmali.jar d apk/classes.dex -o so; $J/java -jar baksmali.jar d dexo/classes.dex -o sn
 rm -f so/com/nova/agent/TvBridge*.smali; cp sn/com/nova/agent/TvBridge*.smali so/com/nova/agent/
+python3 /workspace/work/tvb/smali_hooks.py
 $J/java -jar smali.jar a so -o classes.dex --api 24
 python3 - <<'PY'
 import zipfile
 W='/workspace/projects/f24e2912-6fcc-4343-b81f-d641303ec139/work'; B='/workspace/work/tvb'
 zi=zipfile.ZipFile(W+'/build/Nova-v1.5.3-tvfix.apk'); dst=B+'/unsigned.apk'
-rep={'assets/www/index.html':open(W+'/index-patched.html','rb').read(),'classes.dex':open(B+'/classes.dex','rb').read(),'AndroidManifest.xml':open(B+'/man/AndroidManifest.fixed.xml','rb').read(),'res/mipmap-xxxhdpi-v4/ic_launcher.png':open(W+'/avatar-src/ic_launcher_new.png','rb').read()}
+rep={'assets/www/index.html':open(W+'/index-patched.html','rb').read(),'assets/www/sw.js':open(W+'/v160c/sw.js','rb').read(),'classes.dex':open(B+'/classes.dex','rb').read(),'AndroidManifest.xml':open(B+'/man/AndroidManifest.fixed.xml','rb').read(),'res/mipmap-xxxhdpi-v4/ic_launcher.png':open(W+'/avatar-src/ic_launcher_new.png','rb').read()}
 with open(dst,'wb') as f:
   zo=zipfile.ZipFile(f,'w')
   for i in zi.infolist():
@@ -45,7 +46,7 @@ with open(dst,'wb') as f:
     zo.writestr(ni,rep.get(n, zi.read(n)))
   import os
   have=set(i.filename for i in zi.infolist())
-  for n,src in [('assets/www/avatars/devi.glb',W+'/avatars/devi.glb')]:
+  for n,src in [('assets/www/avatars/devi.glb',W+'/avatars/devi.glb'),('assets/www/lib/lame/lame.min.js',W+'/v160c/lame.min.js')]:
     if n in have or not os.path.exists(src): continue
     ni=zipfile.ZipInfo(n, date_time=(1980,1,1,0,0,0)); ni.compress_type=zipfile.ZIP_STORED
     off=f.tell()+30+len(n.encode()); ni.extra=b'\x00'*((-off)%4)

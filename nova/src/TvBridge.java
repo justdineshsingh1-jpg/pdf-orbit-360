@@ -39,7 +39,7 @@ public class TvBridge {
     SSLSocket pairSock; SSLSocket remSock; OutputStream remOut; volatile boolean remReady;
     final Object wlock = new Object();
 
-    public TvBridge(Activity a, WebView w) { act = a; web = w; sp = a.getSharedPreferences("nova_tv", Context.MODE_PRIVATE); }
+    public TvBridge(Activity a, WebView w) { act = a; web = w; sp = a.getSharedPreferences("nova_tv", Context.MODE_PRIVATE); mp = a.getSharedPreferences("nova_models", Context.MODE_PRIVATE); INST = this; }
 
     // ---------- JS callbacks ----------
     void cb(final JSONObject o) {
@@ -251,7 +251,7 @@ public class TvBridge {
             for (String p : csv.split(",")) { p = p.trim(); if (p.length() == 0) continue; int code = Integer.parseInt(p);
                 ByteArrayOutputStream k = pb(); fInt(k, 1, code); fInt(k, 2, 3); ByteArrayOutputStream o = pb(); fBytes(o, 10, k.toByteArray()); send(o.toByteArray()); Thread.sleep(250); } } });
     }
-    @JavascriptInterface public String ver() { return "3"; }
+    @JavascriptInterface public String ver() { return "4"; }
     // ---------- TV apps Nova has seen on the TV ----------
     @JavascriptInterface public String tvApps() { try { JSONArray a = new JSONArray(); for (String x : sp.getStringSet("seen", new java.util.HashSet<String>())) a.put(x); JSONObject o = new JSONObject(); o.put("seen", a); o.put("current", sp.getString("current", "")); return o.toString(); } catch (Exception e) { return "{}"; } }
 
@@ -307,4 +307,331 @@ public class TvBridge {
             cb("error", fail.length() > 0 ? fail : "TV couldn't open that");
         } });
     }
+    // =====================================================================================================
+    // v1.6.0: Nova Models folder (Storage Access Framework), native model downloader, model server for the
+    // WebView (<origin>/…/nova-models/<file>, Range → 206), file save to Downloads, streaming TTS queue,
+    // TTS to WAV file (audio notes). Everything below is new; the TV code above is unchanged.
+    // =====================================================================================================
+    static volatile TvBridge INST;
+    static final int REQ_TREE = 0x4e01, REQ_IMPORT = 0x4e02;
+    static final String HOST = "justdineshsingh1-jpg.github.io";
+    final SharedPreferences mp;
+    final ExecutorService dx = Executors.newSingleThreadExecutor();
+    volatile boolean dlCancel;
+    final java.util.Map<String, String[]> docCache = new java.util.concurrent.ConcurrentHashMap<String, String[]>(); // name -> {docUri, size}
+
+    void mcb(final JSONObject o) {
+        final String js = "window.onNovaModel&&window.onNovaModel(" + o.toString() + ")";
+        web.post(new Runnable() { public void run() { try { web.evaluateJavascript(js, null); } catch (Throwable t) {} } });
+    }
+    void mev(String type, String file, String msg) { try { JSONObject o = new JSONObject(); o.put("type", type); if (file != null) o.put("file", file); if (msg != null) o.put("msg", msg); mcb(o); } catch (Exception e) {} }
+    android.content.ContentResolver cr() { return act.getContentResolver(); }
+
+    android.net.Uri tree() {
+        String s = mp.getString("tree", null); if (s == null) return null;
+        android.net.Uri u = android.net.Uri.parse(s);
+        try { for (android.content.UriPermission p : cr().getPersistedUriPermissions()) if (p.getUri().equals(u) && p.isReadPermission() && p.isWritePermission()) return u; } catch (Throwable t) {}
+        return null;
+    }
+    android.net.Uri rootDoc(android.net.Uri t) { return android.provider.DocumentsContract.buildDocumentUriUsingTree(t, android.provider.DocumentsContract.getTreeDocumentId(t)); }
+    // children of the folder: {docUri, name, size}
+    List<String[]> kids(android.net.Uri t) {
+        List<String[]> out = new ArrayList<String[]>(); if (t == null) return out;
+        android.database.Cursor c = null;
+        try {
+            android.net.Uri k = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(t, android.provider.DocumentsContract.getTreeDocumentId(t));
+            c = cr().query(k, new String[]{ android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME, android.provider.DocumentsContract.Document.COLUMN_SIZE, android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE }, null, null, null);
+            while (c != null && c.moveToNext()) {
+                if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(3))) continue;
+                out.add(new String[]{ android.provider.DocumentsContract.buildDocumentUriUsingTree(t, c.getString(0)).toString(), c.getString(1), String.valueOf(c.isNull(2) ? 0 : c.getLong(2)) });
+            }
+        } catch (Throwable e) {} finally { if (c != null) c.close(); }
+        docCache.clear(); for (String[] r : out) docCache.put(r[1], new String[]{ r[0], r[2] });
+        return out;
+    }
+    String[] find(String name, boolean fresh) { String[] r = fresh ? null : docCache.get(name); if (r != null) return r; kids(tree()); return docCache.get(name); }
+    long docSize(android.net.Uri d) { android.database.Cursor c = null; try { c = cr().query(d, new String[]{ android.provider.DocumentsContract.Document.COLUMN_SIZE }, null, null, null); if (c != null && c.moveToFirst()) return c.getLong(0); } catch (Throwable t) {} finally { if (c != null) c.close(); } return 0; }
+    String docName(android.net.Uri d) { android.database.Cursor c = null; try { c = cr().query(d, new String[]{ android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null); if (c != null && c.moveToFirst()) return c.getString(0); } catch (Throwable t) {} finally { if (c != null) c.close(); } return null; }
+    static boolean okName(String n) { return n != null && n.length() > 0 && n.length() < 200 && n.indexOf('/') < 0 && n.indexOf('\\') < 0 && !n.startsWith("."); }
+
+    @JavascriptInterface public String modelsFolder() {
+        try { JSONObject o = new JSONObject(); android.net.Uri t = tree(); o.put("ok", t != null);
+            if (t != null) { o.put("name", docName(rootDoc(t))); o.put("uri", t.toString()); } else if (mp.getString("tree", null) != null) o.put("lost", true);
+            return o.toString(); } catch (Exception e) { return "{\"ok\":false}"; }
+    }
+    @JavascriptInterface public void pickModelsFolder() {
+        act.runOnUiThread(new Runnable() { public void run() { try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
+            i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+            String old = mp.getString("tree", null);
+            if (old != null && android.os.Build.VERSION.SDK_INT >= 26) i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, rootDoc(android.net.Uri.parse(old)));
+            act.startActivityForResult(i, REQ_TREE);
+        } catch (Throwable e) { mev("error", null, "Can't open the folder picker: " + e.getMessage()); } } });
+    }
+    @JavascriptInterface public String listModels() {
+        try { JSONObject o = new JSONObject(); android.net.Uri t = tree(); o.put("ok", t != null); JSONArray a = new JSONArray();
+            if (t != null) for (String[] r : kids(t)) { String n = r[1]; if (n == null) continue; String lo = n.toLowerCase(java.util.Locale.ROOT);
+                boolean part = lo.endsWith(".part"); String base = part ? lo.substring(0, lo.length() - 5) : lo;
+                if (!(base.endsWith(".gguf") || base.endsWith(".litertlm"))) continue;
+                JSONObject m = new JSONObject(); m.put("name", n); m.put("size", Long.parseLong(r[2])); m.put("part", part); a.put(m); }
+            o.put("models", a); return o.toString(); } catch (Exception e) { return "{\"ok\":false}"; }
+    }
+    @JavascriptInterface public boolean deleteModel(String name) {
+        try { if (!okName(name)) return false; String[] r = find(name, true); if (r == null) return false;
+            boolean ok = android.provider.DocumentsContract.deleteDocument(cr(), android.net.Uri.parse(r[0])); docCache.remove(name); return ok; } catch (Throwable e) { return false; }
+    }
+    @JavascriptInterface public void modelCancel() { dlCancel = true; }
+    @JavascriptInterface public boolean modelDownload(final String url, final String name) {
+        if (!okName(name) || url == null || !url.startsWith("https://")) return false;
+        if (tree() == null) return false;
+        dlCancel = false;
+        dx.execute(new Runnable() { public void run() { doDownload(url, name); } });
+        return true;
+    }
+    void progress(String type, String file, long got, long total) { try { JSONObject o = new JSONObject(); o.put("type", type); o.put("file", file); o.put("got", got); o.put("total", total); mcb(o); } catch (Exception e) {} }
+    void doDownload(String url, String name) {
+        android.os.PowerManager.WakeLock wl = null;
+        try {
+            try { wl = ((android.os.PowerManager) act.getSystemService(Context.POWER_SERVICE)).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "nova:model"); wl.acquire(3 * 3600 * 1000L); } catch (Throwable t) { wl = null; }
+            android.net.Uri t = tree(); if (t == null) { mev("error", name, "Choose your Nova Models folder first."); return; }
+            String[] fin = find(name, true);
+            if (fin != null && Long.parseLong(fin[1]) > 1000000) { JSONObject o = new JSONObject(); o.put("type", "done"); o.put("file", name); o.put("size", Long.parseLong(fin[1])); o.put("already", true); mcb(o); return; }
+            String pn = name + ".part"; String[] pr = find(pn, false); android.net.Uri part;
+            if (pr != null) part = android.net.Uri.parse(pr[0]);
+            else { part = android.provider.DocumentsContract.createDocument(cr(), rootDoc(t), "application/octet-stream", pn); if (part == null) { mev("error", name, "Couldn't create a file in the folder."); return; } }
+            long have = docSize(part);
+            java.net.HttpURLConnection con = null; java.io.InputStream in = null;
+            int redirects = 0; String u = url;
+            while (true) {
+                con = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                con.setInstanceFollowRedirects(false); con.setConnectTimeout(20000); con.setReadTimeout(60000);
+                con.setRequestProperty("User-Agent", "Nova/1.6.0 (Android)");
+                if (have > 0) con.setRequestProperty("Range", "bytes=" + have + "-");
+                int code = con.getResponseCode();
+                if (code >= 300 && code < 400 && redirects++ < 8) { String loc = con.getHeaderField("Location"); con.disconnect(); if (loc == null) break; u = new java.net.URL(new java.net.URL(u), loc).toString(); continue; }
+                break;
+            }
+            int code = con.getResponseCode();
+            if (code == 416 && have > 0) { have = 0; con.disconnect(); con = (java.net.HttpURLConnection) new java.net.URL(u).openConnection(); con.setConnectTimeout(20000); con.setReadTimeout(60000); code = con.getResponseCode(); }
+            if (code >= 400) { mev("error", name, "Download failed: HTTP " + code); con.disconnect(); return; }
+            if (have > 0 && code != 206) have = 0;
+            long len = con.getContentLengthLong(); long total = len > 0 ? have + len : 0;
+            in = con.getInputStream();
+            android.os.ParcelFileDescriptor pfd = cr().openFileDescriptor(part, "rw");
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(pfd.getFileDescriptor());
+            java.nio.channels.FileChannel ch = fos.getChannel();
+            if (have == 0) ch.truncate(0); ch.position(have);
+            byte[] buf = new byte[1 << 18]; long got = have; long last = 0; int n;
+            try {
+                while ((n = in.read(buf)) > 0) {
+                    ch.write(java.nio.ByteBuffer.wrap(buf, 0, n)); got += n;
+                    long now = System.currentTimeMillis(); if (now - last > 700) { last = now; progress("progress", name, got, total); }
+                    if (dlCancel) break;
+                }
+                try { fos.getFD().sync(); } catch (Throwable e) {}
+            } finally { try { fos.close(); } catch (Throwable e) {} try { pfd.close(); } catch (Throwable e) {} try { in.close(); } catch (Throwable e) {} con.disconnect(); }
+            progress("progress", name, got, total);
+            if (dlCancel) { mev("error", name, "Download paused – tap Download again to continue."); return; }
+            if (total > 0 && got < total) { mev("error", name, "Download stopped at " + (got * 100 / total) + "% – tap Download again to continue."); return; }
+            if (fin != null) { try { android.provider.DocumentsContract.deleteDocument(cr(), android.net.Uri.parse(fin[0])); } catch (Throwable e) {} }
+            android.net.Uri done = android.provider.DocumentsContract.renameDocument(cr(), part, name);
+            if (done == null) { mev("error", name, "Downloaded, but couldn't rename " + pn + " to " + name + "."); return; }
+            String real = docName(done); kids(t);
+            JSONObject o = new JSONObject(); o.put("type", "done"); o.put("file", real != null ? real : name); o.put("size", got); mcb(o);
+        } catch (Throwable e) { mev("error", name, "Download failed: " + e.getMessage() + " – tap Download again to continue."); }
+        finally { try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable t) {} }
+    }
+    @JavascriptInterface public void importModel() {
+        act.runOnUiThread(new Runnable() { public void run() { try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(android.content.Intent.CATEGORY_OPENABLE); i.setType("*/*");
+            act.startActivityForResult(i, REQ_IMPORT);
+        } catch (Throwable e) { mev("error", null, "Can't open the file picker: " + e.getMessage()); } } });
+    }
+    void doImport(final android.net.Uri src) {
+        dx.execute(new Runnable() { public void run() {
+            String name = docName(src); if (name == null) name = "model.gguf";
+            try {
+                android.net.Uri t = tree(); if (t == null) { mev("error", name, "Choose your Nova Models folder first."); return; }
+                if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".gguf")) { mev("error", name, "Pick a .gguf model file."); return; }
+                String[] have = find(name, true); long size = docSize(src);
+                if (have != null && Long.parseLong(have[1]) == size && size > 0) { JSONObject o = new JSONObject(); o.put("type", "done"); o.put("file", name); o.put("size", size); o.put("already", true); mcb(o); return; }
+                android.net.Uri part = android.provider.DocumentsContract.createDocument(cr(), rootDoc(t), "application/octet-stream", name + ".part");
+                java.io.InputStream in = cr().openInputStream(src); java.io.OutputStream out = cr().openOutputStream(part, "w");
+                byte[] buf = new byte[1 << 18]; long got = 0, last = 0; int n;
+                try { while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); got += n; long now = System.currentTimeMillis(); if (now - last > 700) { last = now; progress("progress", name, got, size); } } }
+                finally { try { out.close(); } catch (Throwable e) {} try { in.close(); } catch (Throwable e) {} }
+                if (have != null) { try { android.provider.DocumentsContract.deleteDocument(cr(), android.net.Uri.parse(have[0])); } catch (Throwable e) {} }
+                android.net.Uri d = android.provider.DocumentsContract.renameDocument(cr(), part, name); kids(t);
+                JSONObject o = new JSONObject(); o.put("type", d != null ? "done" : "error"); o.put("file", name); o.put("size", got); if (d == null) o.put("msg", "Copied, but couldn't rename the file."); mcb(o);
+            } catch (Throwable e) { mev("error", name, "Import failed: " + e.getMessage()); }
+        } });
+    }
+    // called first from MainActivity.onActivityResult (smali patch in build.sh)
+    public static boolean onResult(int req, int res, android.content.Intent data) {
+        TvBridge b = INST; if (b == null) return false;
+        if (req == REQ_TREE) {
+            try { if (res == Activity.RESULT_OK && data != null && data.getData() != null) {
+                    android.net.Uri u = data.getData();
+                    b.cr().takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    String old = b.mp.getString("tree", null);
+                    if (old != null && !old.equals(u.toString())) { try { b.cr().releasePersistableUriPermission(android.net.Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Throwable e) {} }
+                    b.mp.edit().putString("tree", u.toString()).apply(); b.docCache.clear();
+                    JSONObject o = new JSONObject(); o.put("type", "folder"); o.put("ok", true); o.put("name", b.docName(b.rootDoc(u))); b.mcb(o);
+                } else { JSONObject o = new JSONObject(); o.put("type", "folder"); o.put("ok", b.tree() != null); o.put("cancelled", true); b.mcb(o); }
+            } catch (Throwable e) { b.mev("error", null, "Couldn't use that folder: " + e.getMessage()); }
+            return true;
+        }
+        if (req == REQ_IMPORT) { if (res == Activity.RESULT_OK && data != null && data.getData() != null) b.doImport(data.getData()); else b.mev("error", null, "No file picked."); return true; }
+        return false;
+    }
+
+    // ---------- serve models (and TTS files) to the WebView; called first from both shouldInterceptRequest (smali patch) ----------
+    public static android.webkit.WebResourceResponse intercept(android.webkit.WebResourceRequest req) {
+        TvBridge b = INST; if (b == null || req == null) return null;
+        try {
+            android.net.Uri u = req.getUrl(); if (u == null || !HOST.equals(u.getHost())) return null;
+            String p = u.getPath(); if (p == null) return null;
+            int i = p.indexOf("/nova-models/"); if (i >= 0) return b.serveModel(p.substring(i + 13), req);
+            i = p.indexOf("/nova-tts/"); if (i >= 0) return b.serveTts(p.substring(i + 10));
+        } catch (Throwable e) {}
+        return null;
+    }
+    static java.util.Map<String, String> hdrs(String type) { java.util.Map<String, String> h = new java.util.HashMap<String, String>(); h.put("Access-Control-Allow-Origin", "*"); h.put("Cache-Control", "no-store"); h.put("Accept-Ranges", "bytes"); h.put("Content-Type", type); return h; }
+    static android.webkit.WebResourceResponse status(int code, String reason) { android.webkit.WebResourceResponse r = new android.webkit.WebResourceResponse("text/plain", "utf-8", code, reason, hdrs("text/plain"), new ByteArrayInputStream(new byte[0])); return r; }
+    // InputStream over part of a file descriptor; closes the descriptor when WebView is done
+    static class SliceStream extends InputStream {
+        final android.os.ParcelFileDescriptor pfd; final java.io.FileInputStream in; long left;
+        SliceStream(android.os.ParcelFileDescriptor p, long start, long len) throws java.io.IOException { pfd = p; in = new java.io.FileInputStream(p.getFileDescriptor()); in.getChannel().position(start); left = len; }
+        public int read() throws java.io.IOException { if (left <= 0) return -1; int c = in.read(); if (c >= 0) left--; return c; }
+        public int read(byte[] b, int o, int n) throws java.io.IOException { if (left <= 0) return -1; int r = in.read(b, o, (int) Math.min(n, left)); if (r > 0) left -= r; return r; }
+        public int available() { return (int) Math.min(Integer.MAX_VALUE, left); }
+        public void close() throws java.io.IOException { try { in.close(); } finally { pfd.close(); } }
+    }
+    android.webkit.WebResourceResponse serveModel(String enc, android.webkit.WebResourceRequest req) throws Exception {
+        String name = android.net.Uri.decode(enc); if (!okName(name)) return status(400, "Bad Request");
+        String[] r = find(name, false); if (r == null) return status(404, "Not Found");
+        android.net.Uri d = android.net.Uri.parse(r[0]); long size = docSize(d); if (size <= 0) size = Long.parseLong(r[1]);
+        String range = null; java.util.Map<String, String> rh = req.getRequestHeaders();
+        if (rh != null) for (java.util.Map.Entry<String, String> e : rh.entrySet()) if ("range".equalsIgnoreCase(e.getKey())) range = e.getValue();
+        long a = 0, z = size - 1; boolean part = false;
+        if (range != null) { java.util.regex.Matcher m = java.util.regex.Pattern.compile("bytes=(\\d*)-(\\d*)").matcher(range.trim());
+            if (m.find()) { String s1 = m.group(1), s2 = m.group(2);
+                if (s1.length() > 0) { a = Long.parseLong(s1); if (s2.length() > 0) z = Math.min(size - 1, Long.parseLong(s2)); }
+                else if (s2.length() > 0) { a = Math.max(0, size - Long.parseLong(s2)); }
+                part = true; } }
+        java.util.Map<String, String> h = hdrs("application/octet-stream");
+        if (part && (a >= size || a > z)) { h.put("Content-Range", "bytes */" + size); return new android.webkit.WebResourceResponse("application/octet-stream", null, 416, "Range Not Satisfiable", h, new ByteArrayInputStream(new byte[0])); }
+        long len = z - a + 1; h.put("Content-Length", String.valueOf(len));
+        if (part) h.put("Content-Range", "bytes " + a + "-" + z + "/" + size);
+        InputStream body = "HEAD".equalsIgnoreCase(req.getMethod()) ? new ByteArrayInputStream(new byte[0]) : new SliceStream(cr().openFileDescriptor(d, "r"), a, len);
+        return new android.webkit.WebResourceResponse("application/octet-stream", null, part ? 206 : 200, part ? "Partial Content" : "OK", h, body);
+    }
+    java.io.File ttsDir() { java.io.File f = new java.io.File(act.getCacheDir(), "nova-tts"); f.mkdirs(); return f; }
+    android.webkit.WebResourceResponse serveTts(String file) throws Exception {
+        if (!file.matches("[A-Za-z0-9_-]{1,40}\\.wav")) return status(400, "Bad Request");
+        java.io.File f = new java.io.File(ttsDir(), file); if (!f.exists()) return status(404, "Not Found");
+        java.util.Map<String, String> h = hdrs("audio/wav"); h.put("Content-Length", String.valueOf(f.length()));
+        return new android.webkit.WebResourceResponse("audio/wav", null, 200, "OK", h, new java.io.FileInputStream(f));
+    }
+
+    // ---------- save a file (audio notes) to Downloads/Nova ----------
+    @JavascriptInterface public boolean saveFile(String name, String b64, String mime) {
+        try {
+            if (name == null || b64 == null) return false; name = name.replaceAll("[\\\\/:*?\"<>|\\u0000-\\u001f]+", " ").trim(); if (name.length() == 0) name = "nova-file";
+            int comma = b64.indexOf(','); if (b64.startsWith("data:") && comma > 0) b64 = b64.substring(comma + 1);
+            byte[] data = Base64.decode(b64, Base64.DEFAULT); if (mime == null || mime.length() == 0) mime = "application/octet-stream";
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name); cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+                cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Nova"); cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+                android.net.Uri u = cr().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv); if (u == null) return false;
+                OutputStream o = cr().openOutputStream(u); try { o.write(data); } finally { o.close(); }
+                cv.clear(); cv.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0); cr().update(u, cv, null, null); return true;
+            }
+            android.net.Uri t = tree();
+            if (t != null) { android.net.Uri d = android.provider.DocumentsContract.createDocument(cr(), rootDoc(t), mime, name); if (d == null) return false; OutputStream o = cr().openOutputStream(d); try { o.write(data); } finally { o.close(); } return true; }
+            java.io.File dir = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Nova"); dir.mkdirs();
+            java.io.FileOutputStream f = new java.io.FileOutputStream(new java.io.File(dir, name)); try { f.write(data); } finally { f.close(); } return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    // ---------- TTS: streaming queue on MainActivity's engine (its listener fires onAndroidTtsDone for ids starting "last") ----------
+    android.speech.tts.TextToSpeech mainTts() { try { java.lang.reflect.Field f = act.getClass().getDeclaredField("tts"); f.setAccessible(true); return (android.speech.tts.TextToSpeech) f.get(act); } catch (Throwable t) { return null; } }
+    boolean mainReady() { try { java.lang.reflect.Field f = act.getClass().getDeclaredField("ttsReady"); f.setAccessible(true); return f.getBoolean(act); } catch (Throwable t) { return false; } }
+    java.util.Locale qLocale; String qVoice;
+    // best installed voice for a locale that needs no network (fast and works offline)
+    static android.speech.tts.Voice localVoice(android.speech.tts.TextToSpeech t, java.util.Locale L) {
+        android.speech.tts.Voice best = null; int bs = -1;
+        try { for (android.speech.tts.Voice v : t.getVoices()) { java.util.Locale vl = v.getLocale(); if (vl == null || !vl.getLanguage().equals(L.getLanguage())) continue;
+                if (v.isNetworkConnectionRequired()) continue; java.util.Set<String> ft = v.getFeatures(); if (ft != null && ft.contains(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                int s = v.getQuality() + (L.getCountry().equals(vl.getCountry()) ? 1000 : 0); if (s > bs) { bs = s; best = v; } } } catch (Throwable e) {}
+        return best;
+    }
+    @JavascriptInterface public boolean ttsQueue(String text, String lang, float rate, float pitch, boolean flush, boolean last, int seq) {
+        android.speech.tts.TextToSpeech t = mainTts(); if (t == null || !mainReady() || text == null) return false;
+        try {
+            java.util.Locale L = java.util.Locale.forLanguageTag(lang == null || lang.length() == 0 ? "en-IN" : lang);
+            if (flush || !L.equals(qLocale)) { if (t.isLanguageAvailable(L) >= 0) t.setLanguage(L); android.speech.tts.Voice v = localVoice(t, L); if (v != null) { t.setVoice(v); qVoice = v.getName(); } qLocale = L; }
+            t.setSpeechRate(rate > 0 ? rate : 1f); t.setPitch(pitch > 0 ? pitch : 1f);
+            return t.speak(text, flush ? android.speech.tts.TextToSpeech.QUEUE_FLUSH : android.speech.tts.TextToSpeech.QUEUE_ADD, null, (last ? "last" : "q") + "s" + seq) == android.speech.tts.TextToSpeech.SUCCESS;
+        } catch (Throwable e) { return false; }
+    }
+    @JavascriptInterface public boolean ttsQueueEnd(int seq) { android.speech.tts.TextToSpeech t = mainTts(); if (t == null) return false; try { return t.playSilentUtterance(20, android.speech.tts.TextToSpeech.QUEUE_ADD, "lasts" + seq) == android.speech.tts.TextToSpeech.SUCCESS; } catch (Throwable e) { return false; } }
+    @JavascriptInterface public String ttsVoices(String lang) {
+        JSONArray a = new JSONArray(); android.speech.tts.TextToSpeech t = mainTts(); if (t == null) return "[]";
+        try { java.util.Locale L = java.util.Locale.forLanguageTag(lang == null || lang.length() == 0 ? "en-IN" : lang);
+            for (android.speech.tts.Voice v : t.getVoices()) { java.util.Locale vl = v.getLocale(); if (vl == null || !vl.getLanguage().equals(L.getLanguage())) continue;
+                java.util.Set<String> ft = v.getFeatures(); JSONObject o = new JSONObject(); o.put("name", v.getName()); o.put("locale", vl.toLanguageTag()); o.put("net", v.isNetworkConnectionRequired()); o.put("q", v.getQuality());
+                o.put("installed", ft == null || !ft.contains(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)); a.put(o); } } catch (Throwable e) {}
+        return a.toString();
+    }
+    @JavascriptInterface public String ttsInfo() {
+        try { android.speech.tts.TextToSpeech t = mainTts(); JSONObject o = new JSONObject(); o.put("ready", mainReady()); if (t == null) return o.toString();
+            o.put("engine", t.getDefaultEngine()); android.speech.tts.Voice cv = t.getVoice(); if (cv != null) { o.put("voice", cv.getName()); o.put("voiceNet", cv.isNetworkConnectionRequired()); }
+            o.put("queueVoice", qVoice); o.put("en", new JSONArray(ttsVoices("en-IN"))); o.put("hi", new JSONArray(ttsVoices("hi-IN")));
+            android.speech.tts.Voice le = localVoice(t, java.util.Locale.forLanguageTag("en-IN")), lh = localVoice(t, java.util.Locale.forLanguageTag("hi-IN"));
+            o.put("offlineEn", le != null ? le.getName() : JSONObject.NULL); o.put("offlineHi", lh != null ? lh.getName() : JSONObject.NULL); return o.toString(); } catch (Throwable e) { return "{}"; }
+    }
+
+    // ---------- TTS to WAV file (audio notes with the offline phone voice): own engine, never interrupts Nova's voice ----------
+    android.speech.tts.TextToSpeech ft; volatile int ftState; final List<Runnable> ftWait = new ArrayList<Runnable>();
+    void tcb(String id, boolean ok, String err) { try { JSONObject o = new JSONObject(); o.put("id", id); o.put("ok", ok); if (ok) o.put("url", "/pdf-orbit-360/nova/nova-tts/" + id + ".wav"); if (err != null) o.put("error", err);
+            final String js = "window.onNovaTtsFile&&window.onNovaTtsFile(" + o.toString() + ")"; web.post(new Runnable() { public void run() { try { web.evaluateJavascript(js, null); } catch (Throwable t) {} } }); } catch (Exception e) {} }
+    void withFt(final Runnable r) {
+        synchronized (ftWait) {
+            if (ftState == 2) { r.run(); return; }
+            if (ftState == -1) { ftState = 0; }
+            ftWait.add(r); if (ftState == 1) return; ftState = 1;
+        }
+        act.runOnUiThread(new Runnable() { public void run() {
+            try { ft = new android.speech.tts.TextToSpeech(act, new android.speech.tts.TextToSpeech.OnInitListener() { public void onInit(int st) {
+                    List<Runnable> go; synchronized (ftWait) { ftState = st == android.speech.tts.TextToSpeech.SUCCESS ? 2 : -1; go = new ArrayList<Runnable>(ftWait); ftWait.clear(); }
+                    if (ftState == 2) ft.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                        public void onStart(String id) {}
+                        public void onDone(String id) { tcb(id, true, null); }
+                        public void onError(String id) { tcb(id, false, "the TTS engine reported an error"); }
+                        public void onError(String id, int code) { tcb(id, false, "the TTS engine reported error " + code); } });
+                    for (Runnable x : go) { try { x.run(); } catch (Throwable e) {} } } }); }
+            catch (Throwable e) { synchronized (ftWait) { ftState = -1; ftWait.clear(); } }
+        } });
+    }
+    @JavascriptInterface public boolean ttsFile(final String id, final String text, final String lang, final String voice, final float rate) {
+        if (id == null || !id.matches("[A-Za-z0-9_-]{1,40}") || text == null) return false;
+        withFt(new Runnable() { public void run() {
+            try { if (ftState != 2) { tcb(id, false, "no TTS engine"); return; }
+                java.util.Locale L = java.util.Locale.forLanguageTag(lang == null || lang.length() == 0 ? "en-IN" : lang);
+                if (ft.isLanguageAvailable(L) >= 0) ft.setLanguage(L);
+                android.speech.tts.Voice pick = null;
+                if (voice != null && voice.length() > 0) for (android.speech.tts.Voice v : ft.getVoices()) if (v.getName().equals(voice)) pick = v;
+                if (pick == null) pick = localVoice(ft, L); if (pick != null) ft.setVoice(pick);
+                ft.setSpeechRate(rate > 0 ? rate : 1f); ft.setPitch(1f);
+                java.io.File f = new java.io.File(ttsDir(), id + ".wav");
+                int r = ft.synthesizeToFile(text, new android.os.Bundle(), f, id);
+                if (r != android.speech.tts.TextToSpeech.SUCCESS) tcb(id, false, "synthesizeToFile refused the text");
+            } catch (Throwable e) { tcb(id, false, String.valueOf(e.getMessage())); } } });
+        return true;
+    }
+    @JavascriptInterface public void ttsFileDel(String id) { try { if (id != null && id.matches("[A-Za-z0-9_-]{1,40}")) new java.io.File(ttsDir(), id + ".wav").delete(); } catch (Throwable e) {} }
+
 }
