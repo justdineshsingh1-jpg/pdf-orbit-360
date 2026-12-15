@@ -251,7 +251,7 @@ public class TvBridge {
             for (String p : csv.split(",")) { p = p.trim(); if (p.length() == 0) continue; int code = Integer.parseInt(p);
                 ByteArrayOutputStream k = pb(); fInt(k, 1, code); fInt(k, 2, 3); ByteArrayOutputStream o = pb(); fBytes(o, 10, k.toByteArray()); send(o.toByteArray()); Thread.sleep(250); } } });
     }
-    @JavascriptInterface public String ver() { return "4"; }
+    @JavascriptInterface public String ver() { return "5"; }
     // ---------- TV apps Nova has seen on the TV ----------
     @JavascriptInterface public String tvApps() { try { JSONArray a = new JSONArray(); for (String x : sp.getStringSet("seen", new java.util.HashSet<String>())) a.put(x); JSONObject o = new JSONObject(); o.put("seen", a); o.put("current", sp.getString("current", "")); return o.toString(); } catch (Exception e) { return "{}"; } }
 
@@ -633,5 +633,196 @@ public class TvBridge {
         return true;
     }
     @JavascriptInterface public void ttsFileDel(String id) { try { if (id != null && id.matches("[A-Za-z0-9_-]{1,40}")) new java.io.File(ttsDir(), id + ".wav").delete(); } catch (Throwable e) {} }
+
+
+    // =================== v5 (APK 1.6.1): routines/alarms, phone calendar, clipboard, system stats ===================
+    static final int REQ_CAL = 0x4e10;
+    static final String SCHED_ACT = "com.nova.agent.SCHED";
+    static SharedPreferences schedPrefs(Context c) { return c.getSharedPreferences("nova_sched", Context.MODE_PRIVATE); }
+    @JavascriptInterface public boolean schedSet(String json) {
+        try { new JSONArray(json); } catch (Throwable e) { return false; }
+        schedPrefs(act).edit().putString("list", json).apply(); armAll(act); return true;
+    }
+    @JavascriptInterface public String schedPending() {
+        SharedPreferences p = schedPrefs(act); String s = p.getString("pending", "[]"); p.edit().putString("pending", "[]").apply(); return s;
+    }
+    @JavascriptInterface public String schedInfo() {
+        try { JSONObject o = new JSONObject(); android.app.AlarmManager am = (android.app.AlarmManager) act.getSystemService(Context.ALARM_SERVICE);
+            o.put("exact", android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms());
+            android.app.NotificationManager nm = (android.app.NotificationManager) act.getSystemService(Context.NOTIFICATION_SERVICE);
+            o.put("notif", android.os.Build.VERSION.SDK_INT < 24 || nm.areNotificationsEnabled());
+            o.put("armed", new JSONArray(schedPrefs(act).getString("armedJson", "[]"))); return o.toString(); } catch (Throwable e) { return "{}"; }
+    }
+    @JavascriptInterface public void schedAskExact() {
+        act.runOnUiThread(new Runnable() { public void run() { try {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && act.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) act.requestPermissions(new String[]{ "android.permission.POST_NOTIFICATIONS" }, REQ_CAL + 1);
+            if (android.os.Build.VERSION.SDK_INT >= 31) { android.app.AlarmManager am = (android.app.AlarmManager) act.getSystemService(Context.ALARM_SERVICE);
+                if (!am.canScheduleExactAlarms()) { android.content.Intent i = new android.content.Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM", android.net.Uri.parse("package:" + act.getPackageName())); act.startActivity(i); } }
+        } catch (Throwable e) {} } });
+    }
+    // next occurrence strictly after `from`; days = JS weekdays 0=Sun..6=Sat
+    static long nextOcc(JSONObject e, long from) {
+        try {
+            String kind = e.optString("kind", "daily");
+            if ("once".equals(kind)) { long at = e.optLong("at", 0); return at > from ? at : 0; }
+            String[] hm = e.optString("time", "08:00").split(":"); int h = Integer.parseInt(hm[0].trim()), m = Integer.parseInt(hm[1].trim());
+            JSONArray days = e.optJSONArray("days");
+            java.util.Calendar base = java.util.Calendar.getInstance(); base.setTimeInMillis(from);
+            for (int i = 0; i <= 8; i++) {
+                java.util.Calendar c = (java.util.Calendar) base.clone(); c.add(java.util.Calendar.DAY_OF_MONTH, i);
+                c.set(java.util.Calendar.HOUR_OF_DAY, h); c.set(java.util.Calendar.MINUTE, m); c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0);
+                if (c.getTimeInMillis() <= from) continue;
+                if ("weekly".equals(kind)) { int wd = c.get(java.util.Calendar.DAY_OF_WEEK) - 1; boolean hit = false; if (days != null) for (int k = 0; k < days.length(); k++) if (days.optInt(k, -1) == wd) hit = true; if (!hit) continue; }
+                return c.getTimeInMillis();
+            }
+        } catch (Throwable t) {}
+        return 0;
+    }
+    static android.app.PendingIntent alarmPI(Context c, String id) {
+        android.content.Intent i = new android.content.Intent(c, AlarmRx.class); i.setAction(SCHED_ACT); i.setData(android.net.Uri.parse("nova-sched://" + id)); i.putExtra("id", id);
+        return android.app.PendingIntent.getBroadcast(c, 0, i, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+    static synchronized void armAll(Context c) {
+        try {
+            SharedPreferences p = schedPrefs(c); JSONArray a = new JSONArray(p.getString("list", "[]"));
+            android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            JSONArray old = new JSONArray(p.getString("armedJson", "[]")); for (int i = 0; i < old.length(); i++) { try { am.cancel(alarmPI(c, old.getJSONObject(i).getString("id"))); } catch (Throwable e) {} }
+            JSONArray armed = new JSONArray(); SharedPreferences.Editor ed = p.edit(); long now = System.currentTimeMillis();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject e = a.getJSONObject(i); if (!e.optBoolean("enabled", true)) continue; String id = e.optString("id", ""); if (id.length() == 0) continue;
+                long t = nextOcc(e, Math.max(now, e.optLong("lastOcc", 0))); if (t <= 0) continue;
+                android.app.PendingIntent pi = alarmPI(c, id);
+                try { if (android.os.Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t, pi); else am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t, pi); }
+                catch (SecurityException se) { am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t, pi); }
+                ed.putLong("at_" + id, t); JSONObject o = new JSONObject(); o.put("id", id); o.put("at", t); armed.put(o);
+            }
+            ed.putString("armedJson", armed.toString()).apply();
+        } catch (Throwable t) {}
+    }
+    static boolean appForeground() {
+        try { android.app.ActivityManager.RunningAppProcessInfo i = new android.app.ActivityManager.RunningAppProcessInfo(); android.app.ActivityManager.getMyMemoryState(i);
+            return i.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND; } catch (Throwable t) { return false; }
+    }
+    static void fire(Context c, String id) {
+        try {
+            SharedPreferences p = schedPrefs(c); JSONArray a = new JSONArray(p.getString("list", "[]")); JSONObject e = null;
+            for (int i = 0; i < a.length(); i++) if (id != null && id.equals(a.getJSONObject(i).optString("id"))) e = a.getJSONObject(i);
+            if (e == null) return;
+            long occ = p.getLong("at_" + id, System.currentTimeMillis());
+            e.put("lastOcc", occ); if ("once".equals(e.optString("kind"))) e.put("enabled", false);
+            JSONArray pend = new JSONArray(p.getString("pending", "[]")); JSONObject po = new JSONObject(); po.put("id", id); po.put("occ", occ); pend.put(po);
+            JSONArray keep = new JSONArray(); long now = System.currentTimeMillis(); for (int i = 0; i < pend.length(); i++) if (now - pend.getJSONObject(i).optLong("occ") < 6 * 3600000L) keep.put(pend.getJSONObject(i));
+            p.edit().putString("list", a.toString()).putString("pending", keep.toString()).apply();
+            final TvBridge b = INST; boolean fg = appForeground() && b != null && !b.act.isFinishing() && !b.act.isDestroyed();
+            if (fg) { final String js = "window.onNovaSchedule&&window.onNovaSchedule(" + JSONObject.quote(id) + "," + occ + ")"; b.web.post(new Runnable() { public void run() { try { b.web.evaluateJavascript(js, null); } catch (Throwable t) {} } }); }
+            else notifySched(c, id, e.optString("title", "Nova routine"), e.optString("say", e.optString("prompt", "")));
+        } catch (Throwable t) {}
+        armAll(c);
+    }
+    static void notifySched(Context c, String id, String title, String text) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (android.os.Build.VERSION.SDK_INT >= 26) { android.app.NotificationChannel ch = new android.app.NotificationChannel("nova_sched", "Nova routines", android.app.NotificationManager.IMPORTANCE_HIGH); ch.setDescription("Scheduled routines and the morning briefing"); nm.createNotificationChannel(ch); }
+            android.content.Intent li = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName()); if (li == null) li = new android.content.Intent(); li.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP); li.putExtra("nova_sched", id);
+            android.app.PendingIntent ci = android.app.PendingIntent.getActivity(c, id.hashCode(), li, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+            android.app.Notification.Builder nb = android.os.Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, "nova_sched") : new android.app.Notification.Builder(c);
+            nb.setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("⏰ " + title).setContentText(text.length() > 0 ? "Tap to run: " + text : "Tap to open Nova").setAutoCancel(true).setContentIntent(ci).setCategory(android.app.Notification.CATEGORY_REMINDER);
+            nm.notify(0x4e00 + (id.hashCode() & 0xfff), nb.build());
+        } catch (Throwable t) {}
+    }
+    /** Alarm + boot receiver (manifest: com.nova.agent.TvBridge$AlarmRx). */
+    public static class AlarmRx extends android.content.BroadcastReceiver {
+        public AlarmRx() {}
+        @Override public void onReceive(Context c, android.content.Intent in) {
+            String a = in == null ? null : in.getAction();
+            if (SCHED_ACT.equals(a)) fire(c, in.getStringExtra("id")); else armAll(c);
+        }
+    }
+
+    // ---------- phone calendar (CalendarContract; Google Calendar synced to the phone) ----------
+    static final String[] CALP = { "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR" };
+    boolean has(String p) { return act.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED; }
+    @JavascriptInterface public String calPerm(boolean ask) {
+        boolean r = has(CALP[0]), w = has(CALP[1]); if (r && w) return "granted";
+        if (ask) act.runOnUiThread(new Runnable() { public void run() { try { act.requestPermissions(CALP, REQ_CAL); } catch (Throwable e) {} } });
+        return r ? "read" : "none";
+    }
+    @JavascriptInterface public String calEvents(double fromD, double toD) {
+        long from = (long) fromD, to = (long) toD; JSONArray out = new JSONArray(); android.database.Cursor c = null;
+        try {
+            if (!has(CALP[0])) return "{\"error\":\"no_permission\"}";
+            android.net.Uri.Builder b = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon(); android.content.ContentUris.appendId(b, from); android.content.ContentUris.appendId(b, to);
+            String[] cols = { android.provider.CalendarContract.Instances.EVENT_ID, android.provider.CalendarContract.Instances.TITLE, android.provider.CalendarContract.Instances.BEGIN, android.provider.CalendarContract.Instances.END,
+                android.provider.CalendarContract.Instances.ALL_DAY, android.provider.CalendarContract.Instances.EVENT_LOCATION, android.provider.CalendarContract.Instances.CALENDAR_DISPLAY_NAME, android.provider.CalendarContract.Instances.DESCRIPTION, android.provider.CalendarContract.Instances.VISIBLE };
+            c = cr().query(b.build(), cols, null, null, android.provider.CalendarContract.Instances.BEGIN + " ASC");
+            while (c != null && c.moveToNext() && out.length() < 300) {
+                if (c.getInt(8) == 0) continue;
+                JSONObject o = new JSONObject(); o.put("id", c.getLong(0)); o.put("title", c.isNull(1) ? "(no title)" : c.getString(1)); o.put("begin", c.getLong(2)); o.put("end", c.getLong(3)); o.put("allDay", c.getInt(4) == 1);
+                o.put("location", c.isNull(5) ? "" : c.getString(5)); o.put("calendar", c.isNull(6) ? "" : c.getString(6)); String d = c.isNull(7) ? "" : c.getString(7); o.put("notes", d.length() > 300 ? d.substring(0, 300) : d); out.put(o);
+            }
+            return out.toString();
+        } catch (Throwable e) { return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; } finally { if (c != null) c.close(); }
+    }
+    @JavascriptInterface public String calList() {
+        JSONArray out = new JSONArray(); android.database.Cursor c = null;
+        try { if (!has(CALP[0])) return "{\"error\":\"no_permission\"}";
+            c = cr().query(android.provider.CalendarContract.Calendars.CONTENT_URI, new String[]{ android.provider.CalendarContract.Calendars._ID, android.provider.CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, android.provider.CalendarContract.Calendars.ACCOUNT_TYPE, android.provider.CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, android.provider.CalendarContract.Calendars.IS_PRIMARY, android.provider.CalendarContract.Calendars.VISIBLE }, null, null, null);
+            while (c != null && c.moveToNext()) { JSONObject o = new JSONObject(); o.put("id", c.getLong(0)); o.put("name", c.getString(1)); o.put("type", c.getString(2)); o.put("access", c.getInt(3)); o.put("primary", c.getInt(4) == 1); o.put("visible", c.getInt(5) == 1); out.put(o); }
+            return out.toString();
+        } catch (Throwable e) { return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; } finally { if (c != null) c.close(); }
+    }
+    @JavascriptInterface public String calAdd(String title, double beginD, double endD, boolean allDay, String loc, String desc) {
+        android.database.Cursor c = null;
+        try {
+            if (!has(CALP[1])) return "{\"error\":\"no_permission\"}";
+            long calId = -1, best = -1; String calName = "";
+            c = cr().query(android.provider.CalendarContract.Calendars.CONTENT_URI, new String[]{ android.provider.CalendarContract.Calendars._ID, android.provider.CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, android.provider.CalendarContract.Calendars.ACCOUNT_TYPE, android.provider.CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, android.provider.CalendarContract.Calendars.IS_PRIMARY, android.provider.CalendarContract.Calendars.VISIBLE }, null, null, null);
+            while (c != null && c.moveToNext()) {
+                if (c.getInt(3) < android.provider.CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR || c.getInt(5) == 0) continue;
+                long score = (c.getInt(4) == 1 ? 4 : 0) + ("com.google".equals(c.getString(2)) ? 2 : 0) + (c.getInt(3) >= android.provider.CalendarContract.Calendars.CAL_ACCESS_OWNER ? 1 : 0);
+                if (score > best) { best = score; calId = c.getLong(0); calName = c.getString(1); }
+            }
+            if (calId < 0) return "{\"error\":\"no_writable_calendar\"}";
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.CalendarContract.Events.CALENDAR_ID, calId); v.put(android.provider.CalendarContract.Events.TITLE, title);
+            v.put(android.provider.CalendarContract.Events.DTSTART, (long) beginD); v.put(android.provider.CalendarContract.Events.DTEND, (long) endD);
+            v.put(android.provider.CalendarContract.Events.ALL_DAY, allDay ? 1 : 0); v.put(android.provider.CalendarContract.Events.EVENT_TIMEZONE, allDay ? "UTC" : java.util.TimeZone.getDefault().getID());
+            if (loc != null && loc.length() > 0) v.put(android.provider.CalendarContract.Events.EVENT_LOCATION, loc);
+            if (desc != null && desc.length() > 0) v.put(android.provider.CalendarContract.Events.DESCRIPTION, desc);
+            android.net.Uri u = cr().insert(android.provider.CalendarContract.Events.CONTENT_URI, v);
+            if (u == null) return "{\"error\":\"insert_failed\"}";
+            JSONObject o = new JSONObject(); o.put("ok", true); o.put("id", android.content.ContentUris.parseId(u)); o.put("calendar", calName); return o.toString();
+        } catch (Throwable e) { return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; } finally { if (c != null) c.close(); }
+    }
+
+    // ---------- clipboard ----------
+    @JavascriptInterface public String clipGet() {
+        final String[] r = { null }; final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+        act.runOnUiThread(new Runnable() { public void run() { try { android.content.ClipboardManager cm = (android.content.ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+            android.content.ClipData d = cm.getPrimaryClip(); if (d != null && d.getItemCount() > 0) { CharSequence t = d.getItemAt(0).coerceToText(act); r[0] = t == null ? "" : t.toString(); } else r[0] = ""; } catch (Throwable e) {} l.countDown(); } });
+        try { l.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (Throwable e) {}
+        try { JSONObject o = new JSONObject(); o.put("ok", r[0] != null); o.put("text", r[0] == null ? "" : (r[0].length() > 20000 ? r[0].substring(0, 20000) : r[0])); return o.toString(); } catch (Throwable e) { return "{\"ok\":false}"; }
+    }
+    @JavascriptInterface public boolean clipSet(final String text) {
+        act.runOnUiThread(new Runnable() { public void run() { try { android.content.ClipboardManager cm = (android.content.ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE); cm.setPrimaryClip(android.content.ClipData.newPlainText("Nova", text == null ? "" : text)); } catch (Throwable e) {} } });
+        return true;
+    }
+
+    // ---------- system stats ----------
+    @JavascriptInterface public String systemStats() {
+        try {
+            JSONObject o = new JSONObject();
+            android.app.ActivityManager am = (android.app.ActivityManager) act.getSystemService(Context.ACTIVITY_SERVICE); android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi);
+            o.put("ramTotal", mi.totalMem); o.put("ramAvail", mi.availMem); o.put("lowMemory", mi.lowMemory);
+            android.os.StatFs fs = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath()); o.put("storageTotal", fs.getTotalBytes()); o.put("storageFree", fs.getAvailableBytes());
+            o.put("cores", Runtime.getRuntime().availableProcessors()); o.put("abi", android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "");
+            o.put("model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL); o.put("android", android.os.Build.VERSION.RELEASE); o.put("sdk", android.os.Build.VERSION.SDK_INT);
+            o.put("uptimeMs", android.os.SystemClock.elapsedRealtime());
+            Runtime rt = Runtime.getRuntime(); o.put("appHeapUsed", rt.totalMemory() - rt.freeMemory()); o.put("appHeapMax", rt.maxMemory());
+            try { android.os.BatteryManager bm = (android.os.BatteryManager) act.getSystemService(Context.BATTERY_SERVICE); o.put("battery", bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)); o.put("charging", bm.isCharging()); } catch (Throwable e) {}
+            try { if (android.os.Build.VERSION.SDK_INT >= 29) { android.os.PowerManager pm = (android.os.PowerManager) act.getSystemService(Context.POWER_SERVICE); o.put("thermal", pm.getCurrentThermalStatus()); } } catch (Throwable e) {}
+            return o.toString();
+        } catch (Throwable e) { return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
+    }
 
 }

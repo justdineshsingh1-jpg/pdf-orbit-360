@@ -12,6 +12,13 @@ xml.set(A+'versionName',sys.argv[1]); xml.set(A+'versionCode',sys.argv[2])
 idx=list(xml).index(xml.find('uses-permission'))
 for p in ['android.permission.SYSTEM_ALERT_WINDOW','android.permission.QUERY_ALL_PACKAGES','android.permission.BLUETOOTH_CONNECT']:
     e=etree.Element('uses-permission'); e.set(A+'name',p); xml.insert(idx+1,e)
+# v1.6.1: phone calendar + exact alarms for routines, alarm/boot receiver
+for p in ['android.permission.READ_CALENDAR','android.permission.WRITE_CALENDAR','android.permission.SCHEDULE_EXACT_ALARM','android.permission.USE_EXACT_ALARM']:
+    e=etree.Element('uses-permission'); e.set(A+'name',p); xml.insert(idx+1,e)
+app=xml.find('application'); rx=etree.SubElement(app,'receiver'); rx.set(A+'name','com.nova.agent.TvBridge$AlarmRx'); rx.set(A+'exported','false')
+fl=etree.SubElement(rx,'intent-filter')
+for a in ['android.intent.action.BOOT_COMPLETED','android.intent.action.MY_PACKAGE_REPLACED']:
+    ae=etree.SubElement(fl,'action'); ae.set(A+'name',a)
 r=pyaxml.AXML(); r.from_xml(xml); d=bytearray(r.pack()); off=8
 while off<len(d):
     t,h,sz=struct.unpack('<HHI',d[off:off+8])
