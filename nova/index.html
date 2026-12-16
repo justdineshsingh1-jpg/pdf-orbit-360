@@ -3187,5 +3187,267 @@ async function init(){
 }
 init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textContent="Face couldn't load ("+e.message+") – voice still works"; });
 </script>
+<script>
+"use strict";
+/*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
+  web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
+const NOVA_WEB_VER="1.7.0";
+const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
+(function(){ const st=document.createElement("style"); st.textContent=`
+.card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
+.j170 .row{flex-wrap:wrap}.j170 .btn{padding:6px 10px;font-size:13px}.j170 .mt{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#064e3b;color:#a7f3d0;margin-left:6px}
+.j170 .mt.lo{background:#4a3a08;color:#fde68a}.j170 .pl{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.j170 .pl a{font-size:12px;color:var(--a2)}
+.j170 .res{display:block;padding:7px 0;border-bottom:1px solid var(--ln);text-decoration:none;color:var(--tx)}.j170 .res b{display:block;font-size:13.5px;color:#93c5fd}
+.j170 .res small{display:block;font-size:11.5px;color:var(--ok)}.j170 .res span{display:block;font-size:12.5px;color:var(--mu)}
+.j170 textarea,.j170 input{width:100%;background:#0003;border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:6px;font:inherit;font-size:13px}
+#upd170{position:fixed;left:10px;right:10px;bottom:84px;z-index:60;background:#0a2236;border:1px solid var(--a);border-radius:12px;padding:10px 12px;display:flex;gap:8px;align-items:center;font-size:13.5px}`;
+  document.head.appendChild(st); })();
+
+/* ---------- helpers ---------- */
+const J7={busy:false};
+const j7json=t=>{ const s=String(t||"").replace(/```(?:json)?/gi,""); for(const re of [/\[[\s\S]*\]/,/\{[\s\S]*\}/]){ const m=s.match(re); if(m){ try{ return JSON.parse(m[0]); }catch(e){} } } return null; };
+const j7host=u=>{ try{ return new URL(u).hostname.replace(/^www\./,""); }catch(e){ return ""; } };
+async function j7zip(){ if(window.JSZip) return; try{ await loadScript("lib/jszip/jszip.min.js"); }catch(e){} if(!window.JSZip) await loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"); }
+const j7g=q=>"https://www.google.com/search?q="+encodeURIComponent(q);
+function j7card(html){ const c=document.createElement("div"); c.className="card j170"; c.innerHTML=html; document.body.classList.remove("facefull"); $("log").appendChild(c); scroll(); return c; }
+function j7links(c){ c.querySelectorAll("a[data-u]").forEach(a=>a.onclick=ev=>{ ev.preventDefault(); openURL(a.dataset.u); }); }
+async function j7llm(prompt,{temp=0.3,timeout=90000}={}){
+  if(!navigator.onLine) throw new Error("This needs internet.");
+  const body={contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:temp}};
+  try{ const j=await aiCall(body,{timeout}); const t=partsText(j.candidates?.[0]); if(t) return t; }catch(e){ if(!CFG.key) throw e; }
+  const j=await gemini({...body,_think:"low"},{timeout}); return partsText(j.candidates?.[0])||"";
+}
+/* Google-grounded search that returns the text plus the real source links Google used */
+async function j7ground(prompt){
+  if(!navigator.onLine) return {error:"offline"};
+  if(CFG.key&&!(NOGROUND>Date.now())){ try{
+    const j=await gemini({contents:[{role:"user",parts:[{text:prompt}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:40000,models:GROUND_MODELS()});
+    const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).map(w=>({title:w.title||"",url:w.uri,domain:(w.title&&/\./.test(w.title)?w.title:j7host(w.uri)).replace(/^www\./,"")}));
+    const text=partsText(c); if(text) return {text,sources:src}; }catch(e){ if(e.message==="BAD_KEY") return {error:"Your Gemini key was refused."}; NOGROUND=Date.now()+120000; } }
+  const tv=await tavilySearch(prompt.slice(0,380)).catch(()=>null); if(tv) return {text:(tv.summary||"")+"\n"+JSON.stringify(tv.results),sources:tv.results.map(r=>({title:r.title,url:r.url,domain:j7host(r.url),snippet:r.snippet}))};
+  const bs=await bingSearch(prompt.slice(0,200)).catch(()=>null); if(bs&&bs.results) return {text:JSON.stringify(bs.results),sources:bs.results.map(r=>({title:r.title,url:r.url,domain:j7host(r.url),snippet:r.snippet}))};
+  return {error:"Live search failed right now."};
+}
+/* keep a URL only if it came from the search sources; otherwise point at the matching source or a Google search */
+function j7safeUrl(url,sources,fallbackQuery){ const h=j7host(url);
+  if(h&&sources.some(s=>s.url===url||j7host(s.url)===h||s.domain===h||h.endsWith("."+s.domain))) return url;
+  const s=h&&sources.find(s=>s.domain&&(s.domain===h||h.endsWith(s.domain))); if(s) return s.url;
+  return j7g(fallbackQuery); }
+function j7saveBin(name,b64,mime,blob){ const t=window.TvBridge, ab=bridge();
+  try{ if(t?.saveFile&&t.saveFile(name,b64,mime)) return "Saved to Downloads/Nova/"+name; if(ab?.saveFile&&ab.saveFile(name,b64,mime)) return "Saved to Downloads/"+name; }catch(e){}
+  try{ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); return "Downloading "+name; }catch(e){ return "Couldn't save "+name; } }
+
+/* ---------- profile (CV) ---------- */
+const jProf=()=>LS.get("job_profile",null);
+const jJobs=()=>LS.get("jobs170",[]);
+const jSaveJobs=a=>LS.set("jobs170",a.slice(0,80));
+async function jCvText(f){ const n=f.name.toLowerCase();
+  if(n.endsWith(".docx")){ await j7zip(); const z=await JSZip.loadAsync(f); const x=await z.file("word/document.xml").async("string");
+    return x.replace(/<w:tab\/>/g,"\t").replace(/<\/w:p>/g,"\n").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/\n{3,}/g,"\n\n").trim(); }
+  if(n.endsWith(".pdf")){ await loadScript("lib/pdf/pdf.min.js"); pdfjsLib.GlobalWorkerOptions.workerSrc=new URL("lib/pdf/pdf.worker.min.js",location.href).href;
+    const doc=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise; let out=""; for(let i=1;i<=Math.min(doc.numPages,6);i++){ const tc=await (await doc.getPage(i)).getTextContent(); out+=tc.items.map(t=>t.str).join(" ")+"\n"; } return out.trim(); }
+  return (await f.text()).trim(); }
+async function jSetCv(f){ const o=$("jpOut"); if(o) o.textContent="Reading your CV…";
+  try{ const text=await jCvText(f); if(text.length<200) throw new Error("Couldn't read enough text from this file. Try the .docx version.");
+    let profile=null; try{ profile=j7json(await j7llm(`Extract a job-search profile from this CV. Return ONLY JSON: {"name":"","headline":"current title","years":number,"roles":["3-5 job titles this person should search for, most suitable first"],"skills":["top 12 skills/tools"],"industries":[""],"location":"city, state","email":"","phone":""}\n\nCV:\n${text.slice(0,12000)}`)); }catch(e){}
+    if(!profile||!profile.headline){ const ln=text.split(/\n/).map(s=>s.trim()).filter(Boolean); const hd=(ln[1]||"").split("|")[0].trim(); profile={...(profile||{}),name:(profile&&profile.name)||ln[0]||"",headline:hd,roles:(profile&&profile.roles&&profile.roles.length)?profile.roles:[hd].filter(Boolean)}; }
+    const p={cvName:f.name,cvText:text,profile,location:(jProf()&&jProf().location)||"Guwahati, Assam",at:Date.now()};
+    LS.set("job_profile",p); toast("✅ CV saved: "+f.name); jobsSheet(); return p; }
+  catch(e){ if(o) o.textContent="⚠️ "+e.message; else toast("⚠️ "+e.message); } }
+
+/* ---------- job search ---------- */
+function jPortals(q,loc){ const city=String(loc||"Guwahati").split(",")[0].trim(); const e=encodeURIComponent, slug=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+  return [["Naukri",`https://www.naukri.com/${slug(q)}-jobs-in-${slug(city)}`],["LinkedIn",`https://www.linkedin.com/jobs/search/?keywords=${e(q)}&location=${e(city+", India")}&f_TPR=r604800`],
+          ["Indeed",`https://in.indeed.com/jobs?q=${e(q)}&l=${e(city)}`],["foundit",`https://www.foundit.in/srp/results?query=${e(q)}&locations=${e(city)}`],["Google Jobs",j7g(q+" jobs in "+city)]]; }
+const jLocRank=l=>{ const s=String(l||"").toLowerCase(); return /guwahati|kamrup|dispur/.test(s)?0:/assam|shillong|meghalaya|north ?east|nagaland|manipur|tripura|arunachal|mizoram|sikkim/.test(s)?1:/remote|work from home|wfh|hybrid/.test(s)?2:3; };
+async function jSearch({query,location}={}){
+  const P=jProf(); const pr=P?.profile||{}; const loc=location||P?.location||"Guwahati, Assam";
+  const q=query||(pr.roles&&pr.roles[0])||pr.headline||"MIS Executive";
+  if(J7.busy) return {error:"A job search is already running."}; J7.busy=true; step("💼 Jobs: "+q+" · "+loc);
+  try{
+    const roles=[q,...(query?[]:(pr.roles||[]).slice(1,3))].filter((v,i,a)=>v&&a.indexOf(v)===i);
+    const runs=await Promise.all(roles.map(r=>j7ground(`Find currently open job vacancies for "${r}" in ${loc}, India (also nearby Assam / North-East and remote roles open to candidates in ${loc.split(",")[0]}). Today is ${nowStr()}. Only include postings from the last 30 days on job sites or company career pages (Naukri, LinkedIn, Indeed, foundit, Apna, company sites). For each job give: job title, company, location, date posted, salary if shown, experience required, key requirements, HR email if shown, and the direct posting URL.`)));
+    const sources=runs.flatMap(r=>r.sources||[]); const raw=runs.map(r=>r.text||"").join("\n\n").slice(0,16000);
+    if(!raw.trim()) return {error:runs[0]?.error||"No jobs came back from search.",portals:jPortals(q,loc)};
+    const prof=P?`CANDIDATE: ${pr.headline||""}, ${pr.years||"?"} yrs, skills: ${(pr.skills||[]).join(", ")}`:"CANDIDATE: no CV uploaded yet – score on title fit only.";
+    let jobs=j7json(await j7llm(`From these search findings, list real, distinct job postings. Do not invent jobs, companies, salaries or URLs – skip anything not stated in the findings. ${prof}\nReturn ONLY a JSON array (max 12): [{"title":"","company":"","location":"","posted":"","salary":"","experience":"","requirements":["up to 6"],"hr_email":"","url":"posting URL exactly as in findings or empty","match":0-100,"why":"one short line: why it fits or what is missing"}]\n\nFINDINGS:\n${raw}`))||[];
+    if(!Array.isArray(jobs)) jobs=[];
+    const old=jJobs(); const now=Date.now();
+    jobs=jobs.filter(j=>j&&j.title).map(j=>{ const id="j"+uid(); const prev=old.find(o=>o.title===j.title&&o.company===j.company);
+      return {...j,id:prev?.id||id,url:j7safeUrl(j.url,sources,`${j.title} ${j.company} ${j.location||loc} job apply`),status:prev?.status||"new",found:prev?.found||now,tailored:prev?.tailored||null,q}; });
+    jobs.sort((a,b)=>jLocRank(a.location)-jLocRank(b.location)||(+b.match||0)-(+a.match||0));
+    jSaveJobs([...jobs,...old.filter(o=>!jobs.some(j=>j.id===o.id))]);
+    jRender(jobs,q,loc);
+    return {count:jobs.length,query:q,location:loc,top:jobs.slice(0,5).map(j=>({id:j.id,title:j.title,company:j.company,location:j.location,match:j.match,posted:j.posted})),note:"Job cards with Apply / Tailor CV buttons are on screen. Summarise the top 2-3 briefly and offer to tailor the CV for one."+(P?"":" Tell the user to upload their CV in 💼 Jobs for better matching.")};
+  }finally{ J7.busy=false; } }
+function jRender(jobs,q,loc){
+  const pl=jPortals(q,loc).map(([n,u])=>`<a href="#" data-u="${esc(u)}">${esc(n)} ↗</a>`).join("");
+  const c=j7card(`<h4>💼 JOBS · ${esc(q)} · ${esc(loc)}</h4>${jobs.length?"":"<div class='f'>No confirmed postings in search right now – try the job sites below.</div>"}
+   ${jobs.map(j=>`<div class="li" style="display:block"><div><b>${esc(j.title)}</b>${j.match?`<span class="mt ${+j.match<60?"lo":""}">${esc(j.match)}% match</span>`:""}</div>
+     <div class="meta">${esc([j.company,j.location,j.posted&&("posted "+j.posted),j.salary,j.experience].filter(Boolean).join(" · "))}</div>
+     ${j.why?`<div class="why">${esc(j.why)}</div>`:""}
+     <div class="row"><button class="btn" data-u="${esc(j.url)}">Open / Apply ↗</button><button class="btn" onclick="jTailor('${j.id}')">✍️ Tailor CV</button><button class="btn pri" onclick="jApply('${j.id}')">📨 Apply</button></div></div>`).join("")}
+   <div class="f" style="margin-top:6px">More on job sites:</div><div class="pl">${pl}</div>`);
+  c.querySelectorAll("button[data-u]").forEach(b=>b.onclick=()=>{ openURL(b.dataset.u); const J=jJobs(); const x=J.find(y=>y.url===b.dataset.u); if(x&&x.status==="new"){ x.status="opened"; jSaveJobs(J);} });
+  j7links(c); }
+
+/* ---------- CV tailoring ---------- */
+const jFind=k=>{ const J=jJobs(); const s=String(k||"").toLowerCase(); return J.find(j=>j.id===k)||J.find(j=>s&&(j.title+" "+j.company).toLowerCase().includes(s))||null; };
+async function jTailor(id,{quiet=false}={}){
+  const P=jProf(); if(!P) { toast("Upload your CV first in 💼 Jobs"); jobsSheet(); return {error:"No CV uploaded. Ask the user to upload it in 💼 Jobs."}; }
+  const J=jJobs(); const j=J.find(x=>x.id===id)||jFind(id); if(!j) return {error:"Job not found – search jobs first."};
+  if(!quiet) toast("✍️ Tailoring your CV for "+j.title+"…");
+  let jd=[j.title,j.company,j.location,j.experience,...(j.requirements||[])].join("\n");
+  if(j.url&&!/google\.com\/search/.test(j.url)){ try{ const r=await H.read_webpage({url:j.url,goal:"the full job description: responsibilities, required skills, qualifications, experience, how to apply, HR email"}); if(r.content) jd+="\n\nPOSTING:\n"+String(r.content).slice(0,7000); }catch(e){} }
+  const out=j7json(await j7llm(`You tailor a CV to a job. STRICT RULES: keep every employer, job title, date, degree, certification and location exactly as in the CV. Never add a skill, tool, number or achievement the CV does not support. You may reorder, rephrase, emphasise relevant work, mirror the job's wording where the CV truly supports it, and drop less relevant bullets. Keep it to 2 pages.
+Return ONLY JSON: {"name":"","headline":"","contact":"phone | email | city | linkedin","summary":"","competencies":[""],"experience":[{"role":"","company":"","dates":"","location":"","bullets":[""]}],"skills":[{"group":"","items":""}],"education":[{"degree":"","school":"","dates":""}],"certifications":"","languages":"","cover_letter":"short cover letter (150-220 words) in first person, signed with the candidate's name","subject":"email subject line for applying","changes":["3-5 short notes on what you changed"],"gaps":["requirements the CV doesn't show – for the candidate to address honestly"]}
+JOB:\n${jd.slice(0,9000)}\n\nCV:\n${P.cvText.slice(0,12000)}`,{temp:0.35,timeout:120000}));
+  if(!out||!out.experience) { toast("⚠️ Couldn't tailor the CV – try again"); return {error:"The AI didn't return a usable CV. Offer to retry."}; }
+  j.tailored={at:Date.now(),cv:out}; if(j.hr_email&&!j.email) j.email=j.hr_email; const all=jJobs(); const k=all.findIndex(x=>x.id===j.id); if(k>=0) all[k]=j; else all.unshift(j); jSaveJobs(all);
+  const c=j7card(`<h4>✍️ CV TAILORED · ${esc(j.title)} · ${esc(j.company||"")}</h4>
+    <div class="f">What changed</div><ul>${(out.changes||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+    ${(out.gaps||[]).length?`<div class="f">Not in your CV (be ready to talk about these)</div><ul>${out.gaps.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
+    <div class="row"><button class="btn" onclick="jDocx('${j.id}')">⬇️ CV (.docx)</button><button class="btn" onclick="jCopyCover('${j.id}')">📋 Cover letter</button><button class="btn pri" onclick="jApply('${j.id}')">📨 Apply</button></div>`);
+  return {ok:true,job:j.title,changes:out.changes,gaps:out.gaps,note:"Tailored CV card is on screen with Download and Apply buttons. Nothing has been sent."}; }
+function jCopyCover(id){ const j=jJobs().find(x=>x.id===id); const t=j?.tailored?.cv?.cover_letter||""; if(!t) return; clipboardTool({action:"write",text:t}).then(()=>toast("📋 Cover letter copied")).catch(()=>{ try{ navigator.clipboard.writeText(t); toast("📋 Copied"); }catch(e){} }); }
+
+/* minimal .docx writer (JSZip) */
+async function jDocxBlob(cv){
+  await j7zip();
+  const x=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const run=(t,{b=false,sz=21,c=""}={})=>`<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>${b?"<w:b/>":""}${c?`<w:color w:val="${c}"/>`:""}<w:sz w:val="${sz}"/></w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
+  const p=(runs,{al="",sp=60,bul=false,line=false}={})=>`<w:p><w:pPr>${bul?'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>':""}${line?'<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="1F4E79"/></w:pBdr>':""}<w:spacing w:after="${sp}"/>${al?`<w:jc w:val="${al}"/>`:""}</w:pPr>${runs}</w:p>`;
+  const H=t=>p(run(t.toUpperCase(),{b:true,sz:23,c:"1F4E79"}),{sp:80,line:true});
+  let b=p(run(cv.name||"",{b:true,sz:36,c:"1F4E79"}),{al:"center",sp:20})+p(run(cv.headline||"",{sz:22}),{al:"center",sp:20})+p(run(cv.contact||"",{sz:19}),{al:"center",sp:160});
+  if(cv.summary) b+=H("Professional Summary")+p(run(cv.summary));
+  if((cv.competencies||[]).length) b+=H("Core Competencies")+cv.competencies.map(t=>p(run(t),{bul:true,sp:20})).join("");
+  if((cv.experience||[]).length) b+=H("Work Experience")+cv.experience.map(e=>p(run(e.role+(e.company?" — "+e.company:""),{b:true})+run("    "+[e.dates,e.location].filter(Boolean).join(" | "),{sz:19}),{sp:30})+(e.bullets||[]).map(t=>p(run(t),{bul:true,sp:20})).join("")+p("",{sp:40})).join("");
+  if((cv.skills||[]).length) b+=H("Technical Skills")+cv.skills.map(s=>p(run((s.group||"")+": ",{b:true})+run(s.items||""),{sp:30})).join("");
+  if((cv.education||[]).length) b+=H("Education")+cv.education.map(e=>p(run(e.degree||"",{b:true})+run("    "+(e.dates||""),{sz:19}),{sp:10})+p(run(e.school||""),{sp:60})).join("");
+  if(cv.certifications||cv.languages) b+=H("Certifications & Languages")+(cv.certifications?p(run("Certifications: ",{b:true})+run(cv.certifications)):"")+(cv.languages?p(run("Languages: ",{b:true})+run(cv.languages)):"");
+  const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const z=new JSZip();
+  z.file("[Content_Types].xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>`);
+  z.file("_rels/.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  z.file("word/_rels/document.xml.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>`);
+  z.file("word/numbering.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="240"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`);
+  z.file("word/document.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${b}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="400" w:footer="400" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  return await z.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}); }
+async function jDocx(id){ const j=jJobs().find(x=>x.id===id); if(!j?.tailored) return toast("Tailor the CV first");
+  const blob=await jDocxBlob(j.tailored.cv); const b64=await fileB64(blob);
+  const nm=((j.tailored.cv.name||"CV").replace(/\s+/g,"_")+"_"+String(j.company||j.title).replace(/[^\w]+/g,"_")).slice(0,60)+".docx";
+  toast(j7saveBin(nm,b64,blob.type,blob)); return nm; }
+
+/* ---------- apply (always needs the user's tap) ---------- */
+async function jApply(id){
+  let j=jJobs().find(x=>x.id===id)||jFind(id); if(!j) return {error:"Job not found – search jobs first."};
+  if(!j.tailored){ const r=await jTailor(j.id,{quiet:true}); if(r.error) return r; j=jJobs().find(x=>x.id===j.id); }
+  const cv=j.tailored.cv; const to=j.email||j.hr_email||"";
+  const c=j7card(`<h4>📨 APPLY · ${esc(j.title)} · ${esc(j.company||"")}</h4>
+    <div class="f">${to?"Send by email to HR, with your tailored CV saved to Downloads to attach.":"No HR email in the posting – Nova saves your tailored CV, copies the cover letter and opens the apply page. Paste and attach there."}</div>
+    <div class="f" style="margin-top:6px">HR email (optional)</div><input class="to" value="${esc(to)}" placeholder="hr@company.com">
+    <div class="f" style="margin-top:6px">Subject</div><input class="sub" value="${esc(cv.subject||("Application for "+j.title))}">
+    <div class="f" style="margin-top:6px">Cover letter</div><textarea class="b" rows="8">${esc(cv.cover_letter||"")}</textarea>
+    <div class="row"><button class="btn pri">✅ Approve & apply</button><button class="btn dng">Cancel</button></div><div class="f st7"></div>`);
+  const [go,no]=c.querySelectorAll(".row button"), st=c.querySelector(".st7");
+  no.onclick=()=>{ c.querySelector(".row").innerHTML='<span class="f">Cancelled – nothing sent.</span>'; };
+  go.onclick=async()=>{ go.disabled=true; no.disabled=true; go.textContent="Applying…";
+    const em=c.querySelector(".to").value.trim(), sub=c.querySelector(".sub").value.trim(), body=c.querySelector(".b").value;
+    const file=await jDocx(j.id).catch(()=>null);
+    try{
+      if(/@/.test(em)){ const r=await execAction("email",em,sub,body+"\n\n(CV attached: "+(file||"tailored CV")+")",false); st.textContent=(r==="Sent ✓"?"✅ Email sent. ":"✉️ Email opened – attach "+(file||"the CV")+" from Downloads and tap Send. ")+(CFG.mailRelay?"Note: the mail relay sends text only, so reply with the CV if HR asks.":""); }
+      else { try{ await clipboardTool({action:"write",text:body}); }catch(e){ try{ navigator.clipboard.writeText(body); }catch(_){} } openURL(j.url); st.textContent="✅ CV saved ("+(file||"Downloads")+"), cover letter copied, apply page opened. Finish the form there."; }
+      const all=jJobs(); const x=all.find(y=>y.id===j.id); if(x){ x.status="applied"; x.applied=Date.now(); jSaveJobs(all); }
+      go.textContent="Done ✓";
+    }catch(e){ go.disabled=false; go.textContent="Retry"; st.textContent="⚠️ "+e.message; } };
+  return {status:"Apply card shown. NOTHING is sent until the user taps Approve. Tell them to review the cover letter and tap Approve & apply."}; }
+
+/* ---------- 💼 Jobs sheet ---------- */
+function jobsSheet(){ const P=jProf(), pr=P?.profile||{}, J=jJobs(); const cnt=s=>J.filter(j=>j.status===s).length;
+  sheetOpen161(`<h3>💼 JOBS &amp; CV</h3>
+   <div class="fld"><label>Your CV</label>${P?`<div style="font-size:13px">📄 ${esc(P.cvName)} · ${esc(pr.headline||"")}${pr.years?" · "+esc(pr.years)+" yrs":""}<br><small style="color:var(--mu)">${esc((pr.skills||[]).slice(0,8).join(", "))}</small></div>`:"<small style='color:var(--w)'>Upload your CV (.docx, .pdf or .txt) so Nova can match and tailor.</small>"}
+     <input type="file" id="jpF" hidden accept=".docx,.pdf,.txt,.md" onchange="if(this.files[0])jSetCv(this.files[0]);this.value=''"><button class="btn" style="margin-top:6px" onclick="$('jpF').click()">${P?"Replace CV":"📤 Upload CV"}</button> <small id="jpOut" style="color:var(--mu)"></small></div>
+   <div class="fld"><label>Job title / keywords</label><input id="jpQ" value="${esc((pr.roles&&pr.roles[0])||pr.headline||"")}" placeholder="e.g. MIS Executive, Data Analyst, Power BI"></div>
+   <div class="fld"><label>Location (searched first)</label><input id="jpL" value="${esc(P?.location||"Guwahati, Assam")}"></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" onclick="const q=$('jpQ').value.trim(),l=$('jpL').value.trim();const p=jProf();if(p){p.location=l;LS.set('job_profile',p);}closeSheet();jSearch({query:q,location:l}).then(r=>{if(r.error)toast('⚠️ '+r.error)})">🔎 Find jobs</button><button class="btn" onclick="closeSheet()">Close</button></div>
+   <h3 style="margin-top:14px">TRACKER · ${J.length} saved · ${cnt("applied")} applied</h3>
+   ${J.slice(0,30).map(j=>`<div class="li"><div>${esc(j.title)}<small>${esc([j.company,j.location].filter(Boolean).join(" · "))} · ${j.status==="applied"?"✅ applied "+esc(fmt(new Date(j.applied))):j.tailored?"✍️ CV ready":esc(j.status)}</small></div><div class="x"><button class="btn" onclick="openURL('${esc(j.url)}')">↗</button><button class="btn" onclick="closeSheet();jApply('${j.id}')">📨</button><button class="btn dng" onclick="jSaveJobs(jJobs().filter(x=>x.id!=='${j.id}'));jobsSheet()">✕</button></div></div>`).join("")||"<small>No jobs yet. Tap Find jobs or just say “find MIS jobs in Guwahati”.</small>"}`); }
+SHEETS161.jobs=jobsSheet;
+
+/* ---------- 🔎 web results cards ---------- */
+async function webResults({query}){ step("🔎 Web results: "+query);
+  let items=[], summary="";
+  const tv=await tavilySearch(query).catch(()=>null);
+  if(tv){ items=tv.results; summary=tv.summary||""; }
+  else { const g=await j7ground(`Search the web for: ${query}. Today is ${nowStr()}. Give a 2-3 sentence answer with dates where relevant.`); if(g.error&&!g.sources) return {error:g.error}; summary=g.text||""; items=(g.sources||[]).map(s=>({title:s.title,url:s.url,snippet:s.snippet||""}));
+    if(items.length<3){ const bs=await bingSearch(query).catch(()=>null); if(bs?.results) items=[...items,...bs.results]; } }
+  items=items.filter((x,i,a)=>x.url&&a.findIndex(y=>y.url===x.url)===i).slice(0,8);
+  const c=j7card(`<h4>🔎 WEB RESULTS · ${esc(query)}</h4>${summary?`<div class="why">${md(String(summary).slice(0,700))}</div>`:""}
+    ${items.map(r=>`<a class="res" href="#" data-u="${esc(r.url)}"><small>${esc(j7host(r.url))}${r.date?" · "+esc(r.date):""}</small><b>${esc(r.title||j7host(r.url))}</b>${r.snippet?`<span>${esc(String(r.snippet).slice(0,180))}</span>`:""}</a>`).join("")||"<div class='f'>No results came back.</div>"}
+    <div class="pl"><a href="#" data-u="${esc(j7g(query))}">Open in Google ↗</a></div>`); j7links(c);
+  items.forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
+  return {summary,results:items.map(r=>({title:r.title,url:r.url,snippet:r.snippet})),note:"Result cards are on screen; give a one or two sentence answer, don't read the links aloud."}; }
+
+/* ---------- 🛒 deal cards (replaces shop_deals) ---------- */
+async function shopDeals({item,open}){ step("🛒 Deals: "+item);
+  const g=await j7ground(`Find today's best online price in India for "${item}". Today is ${nowStr()}. Check Flipkart, Amazon.in and other big stores (Croma, Reliance Digital, Vijay Sales, Tata CLiQ, JioMart, Myntra as relevant). For each store give the exact product name, current price in ₹, MRP if shown, bank/exchange/coupon offers, and the product page URL.`);
+  let rows=[];
+  if(g.text){ rows=j7json(await j7llm(`From these findings, list store prices for "${item}". Use only prices stated in the findings; skip a store with no price. Return ONLY JSON array sorted cheapest first: [{"store":"","product":"","price":"₹…","price_num":number,"mrp":"","offer":"","url":"product URL exactly as in findings or empty"}]\n\nFINDINGS:\n${g.text.slice(0,9000)}`).catch(()=>"[]"))||[]; }
+  if(!Array.isArray(rows)) rows=[];
+  rows=rows.filter(r=>r&&r.store&&r.price).map(r=>({...r,url:j7safeUrl(r.url,g.sources||[],r.product+" "+r.store)}));
+  const e=encodeURIComponent(item);
+  const c=j7card(`<h4>🛒 BEST DEALS · ${esc(item)}</h4>${rows.length?"":"<div class='f'>Couldn't confirm live prices right now – open the stores below.</div>"}
+    ${rows.map((r,i)=>`<div class="li" style="display:block"><div><b>${esc(r.store)}</b> · ${esc(r.price)}${i===0&&rows.length>1?'<span class="mt">Cheapest</span>':""}${r.mrp?` <small style="color:var(--mu);text-decoration:line-through">${esc(r.mrp)}</small>`:""}</div><div class="meta">${esc(r.product||"")}</div>${r.offer?`<div class="why">🏷 ${esc(r.offer)}</div>`:""}<div class="row"><button class="btn" data-u="${esc(r.url)}">View deal ↗</button></div></div>`).join("")}
+    <div class="pl"><a href="#" data-u="https://www.flipkart.com/search?q=${e}">Flipkart ↗</a><a href="#" data-u="https://www.amazon.in/s?k=${e}">Amazon ↗</a><a href="#" data-u="${esc(j7g(item+" price"))}">Google Shopping ↗</a></div>
+    <div class="f" style="margin-top:4px">Prices change often – check the final price on the store page.</div>`);
+  c.querySelectorAll("button[data-u]").forEach(b=>b.onclick=()=>openURL(b.dataset.u)); j7links(c);
+  if(open) H.open_store({store:open,query:item});
+  return rows.length?{deals:rows.map(({store,product,price,offer})=>({store,product,price,offer})),note:"Deal card is on screen. Say which store is cheapest and the price, mention a good bank offer if any."}:{error:g.error||"No confirmed prices.",note:"Store links are on screen."}; }
+
+/* ---------- tools ---------- */
+TOOLS.push(
+ T("jobs","Job search and applications for the user. search: find open jobs matching the user's CV (their city first, Guwahati by default) with apply links; tailor: rewrite the CV + cover letter for one job; apply: show the apply card (the user must tap Approve – never claim it was sent); list: saved jobs and their status; profile: open the Jobs & CV screen (upload CV).",{action:S("search | tailor | apply | list | profile"),query:S("job title / keywords (optional – defaults to the CV)"),location:S("city (optional, default from profile / Guwahati)"),job:S("job id or title/company words, for tailor/apply")},["action"]),
+ T("web_results","Show Google-style web search result cards (titles, sites, snippets, links) when the user asks to see search results, links or 'search the web for…'. For a plain factual question use web_search instead.",{query:S("search query")},["query"])
+);
+Object.assign(H,{
+ async jobs({action,query,location,job}){ const a=String(action||"search").toLowerCase();
+   if(a==="profile"){ jobsSheet(); return {ok:true,note:"Opened the Jobs & CV screen."}; }
+   if(a==="list"){ return {jobs:jJobs().slice(0,15).map(j=>({id:j.id,title:j.title,company:j.company,location:j.location,status:j.status,cv_tailored:!!j.tailored}))}; }
+   if(a==="tailor"||a==="apply"){ const j=jFind(job||query); if(!j) return {error:"Which job? Search first or give the job title/company.",saved:jJobs().slice(0,6).map(x=>x.title+" – "+x.company)}; return a==="tailor"?await jTailor(j.id):await jApply(j.id); }
+   return await jSearch({query,location}); },
+ async web_results(a){ return await webResults(a||{}); },
+ async shop_deals(a){ return await shopDeals(a||{}); }
+});
+try{ const t=TOOLS.find(x=>x.name==="shop_deals"); if(t) t.description="Find and show the best current deal/price for a product across Indian online stores (Flipkart, Amazon.in, Croma, Reliance Digital…) as a deal card with links. Set open to flipkart or amazon to also open that app's search."; }catch(e){}
+butlerSys=(f=>function(){ return f()+`\nJOBS: use jobs for job search, CV tailoring and applying (search the user's city first; Guwahati by default). Applying ALWAYS needs the user's tap on Approve – never say an application was sent unless the card says so. Never invent jobs, salaries or links. WEB RESULTS: when asked to show search results or links, use web_results. SHOPPING: use shop_deals for prices and deals.`; })(butlerSys);
+
+/* ---------- smarter dates: "this Friday", "coming weekend" -> real dates ---------- */
+const WD7=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
+function j7dates(text){ const t=String(text||""); const now=new Date(); const add=[];
+  const m=t.toLowerCase().match(/\b(this|coming|next|this coming|upcoming)?\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday|weekend)\b/);
+  if(m){ const want=m[2]==="weekend"?6:WD7.indexOf(m[2]); let d=(want-now.getDay()+7)%7; if(m[1]==="next"&&d<7) d+= d===0?7:0; const dt=new Date(now.getTime()+d*864e5);
+    add.push((m[0].trim())+" = "+dt.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"})); }
+  return add.join("; "); }
+isTimeSensitive=(f=>function(text){ return f(text)||/\b(this|coming|next|upcoming)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday|weekend|week)\b|\b(jobs?|vacanc(y|ies)|hiring|openings?|deals?|offers?|sale)\b/i.test(String(text||"")); })(isTimeSensitive);
+{ const ws=H.web_search; H.web_search=async function(a){ const q=String(a?.query||""); const d=j7dates(q); return ws.call(this,{...a,query:d?q+" ("+d+")":q}); }; }
+
+/* ---------- ⬆️ over-the-air updates ---------- */
+function j7ver(a,b){ const x=String(a).split(".").map(Number), y=String(b).split(".").map(Number); for(let i=0;i<3;i++){ if((x[i]||0)!==(y[i]||0)) return (x[i]||0)-(y[i]||0); } return 0; }
+function j7updBar(html){ let e=$("upd170"); if(!e){ e=document.createElement("div"); e.id="upd170"; document.body.appendChild(e); } e.innerHTML=html; return e; }
+async function j7checkUpdate(){ if(!navigator.onLine) return;
+  try{ const r=await fetch("latest.json?t="+Date.now(),{cache:"no-store"}); if(!r.ok) return; const L=await r.json();
+    if(L.web&&j7ver(L.web,NOVA_WEB_VER)>0&&LS.get("upd_dismiss","")!==L.web){
+      j7updBar(`<span>⬆️ Nova ${esc(L.web)} is ready${L.webNotes?" – "+esc(String(L.webNotes).slice(0,90)):""}</span><span class="sp" style="flex:1"></span><button class="btn pri" id="updGo">Update</button><button class="btn" id="updNo">Later</button>`);
+      $("updGo").onclick=async()=>{ try{ const rg=await navigator.serviceWorker?.getRegistration(); await rg?.update(); const ks=await caches.keys(); await Promise.all(ks.filter(k=>k.startsWith("nova-")&&k!=="nova-libs").map(k=>caches.delete(k))); }catch(e){} location.reload(); };
+      $("updNo").onclick=()=>{ LS.set("upd_dismiss",L.web); $("upd170").remove(); }; } }catch(e){} }
+setTimeout(()=>{ const seen=LS.get("seen_ver",""); if(seen!==NOVA_WEB_VER){ LS.set("seen_ver",NOVA_WEB_VER); if(seen){ const c=j7card(`<h4>⬆️ UPDATED TO NOVA ${NOVA_WEB_VER}</h4><ul>${NOVA_WHATS_NEW.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><div class="row"><button class="btn pri" onclick="this.closest('.card').remove();jobsSheet()">💼 Open Jobs</button><button class="btn" onclick="this.closest('.card').remove()">OK</button></div>`); } }
+  j7checkUpdate(); },3000);
+setInterval(j7checkUpdate,30*60*1000); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) j7checkUpdate(); });
+
+/* ---------- UI: 💼 button + chips ---------- */
+setTimeout(()=>{ try{ const hb=document.querySelector("header button[title='Teacher']"); if(hb&&!$("jobBtn")){ const b=document.createElement("button"); b.className="ib"; b.id="jobBtn"; b.title="Jobs & CV"; b.textContent="💼"; b.onclick=jobsSheet; hb.after(b); }
+  const ch=$("chips"); if(ch&&!ch.querySelector(".c170")) [["💼 Jobs for me",()=>{ jSearch({}).then(r=>{ if(r.error) toast("⚠️ "+r.error); }); }],["🛒 Best deal",()=>{ const it=prompt("Which product?"); if(it) shopDeals({item:it}); }]].forEach(([t,fn])=>{ const c=document.createElement("button"); c.className="chip c170"; c.textContent=t; c.onclick=fn; ch.appendChild(c); }); }catch(e){} },1200);
+/*NOVA170_END*/
+</script>
 </body>
 </html>
