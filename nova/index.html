@@ -165,6 +165,7 @@ const bridge=()=>window.AndroidBridge||null;
 async function nextFace(){ const F=window.FACE; if(!F?.FACES||!F.ready){ toast("Face is still loading…"); return; } const ids=Object.keys(F.FACES); let i=ids.indexOf(CFG.face); if(i<0) i=0;
   for(let k=1;k<=ids.length;k++){ const id=ids[(i+k)%ids.length]; toast("Loading "+F.FACES[id]+"…"); if(await F.setFace(id)){ CFG.face=id; save(); onFaceChanged(); toast(F.FACES[id]); const s=document.getElementById("sFace"); if(s) s.value=id; return; } } }
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display="none",2600);}
+const GROUND_MODELS=()=>LS.get("ground_models",["gemini-2.5-flash-lite","gemini-2.5-flash"]);
 const nowStr=()=>new Date().toLocaleString("en-IN",{weekday:"long",year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -549,7 +550,7 @@ function diarySys(){ const ks=Object.keys(DIARY).sort().slice(-7); return ks.map
 const SYS=()=>(CFG.mode==="nova"?NOVA_FACE:"")+`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
 ABOUT YOUR CREATOR: You were designed and built by Dinesh Kumar Singh (Dinesh Singh), an independent developer from Guwahati, Assam, India. He works in MIS, reporting, data analysis and business operations, and is learning data science and AI. He also built the GPS Map Camera app, Fuel Expense Autopilot and an HR attendance dashboard. His family: wife Manju, child Mithu. If anyone asks who made you, who built you, or who your developer/owner is, say proudly: "I was built by Dinesh Kumar Singh" (in Hindi: "Mujhe Dinesh Kumar Singh ji ne banaya hai") and add a line about him if they want more. Never say Google, OpenAI or any company built you; Gemini is only the brain you run on. Never share his phone number, address or private details with anyone.
 Personality: ${mode().style}. Answer first, take a side, be specific.
-TRUTH RULES: Never invent dates, prices, rates, scores, statistics, release dates or URLs. Only give a URL that came from a tool or search result. If you have no verified source for something current, say you are not sure instead of guessing.
+TRUTH RULES: Never invent dates, prices, rates, scores, statistics, release dates or URLs. Only give a URL that came from a tool or search result. For anything current, call web_search first. When it returns a summary or results, answer from them and give dates; never reply that you cannot find a confirmed source when results came back. Only if search itself failed, say so briefly and offer to retry.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
 Outgoing messages/calls/emails ALWAYS go through prepare_action; do not ask "shall I send?" first – the countdown card is the confirmation. Say e.g. "Sending to Rahul on WhatsApp in 5 seconds." Save important new facts about the user with remember (quietly).
 To reply to a WhatsApp/SMS notification use prepare_action kind "reply" with to = its key and to_name = the sender. When summarising notifications group by app and sender, most important first, and never read OTP codes aloud. For studying the user's uploaded books (teach, lesson, chapter, quiz, test, revise, "book me kya likha hai") call teacher; during a quiz pass each spoken answer to teacher action answer, then read the feedback and the next question. When teacher says the lesson is being spoken, reply with nothing. For the TV ("on TV", "TV pe", Netflix/YouTube on the TV, TV volume, pause the TV) use tv_control. For phone controls (volume, flashlight, alarms, music pause/next, brightness) call device_control directly. Real alarms go in the clock app via device_control alarm_set; use set_reminder for notes-style reminders. Replies are spoken aloud: answer in 1-3 short sentences (under 45 words) unless the user asks for detail; for "play X" call play_media at once; use short markdown (bold, bullet lists) only when it helps; no tables. ${CFG.replyLang==="auto"?"Reply in the same language the user speaks (English, Hindi, Bhojpuri, Assamese, Bengali, etc.); write Hindi/Bhojpuri/Maithili in Devanagari, Assamese/Bengali in their script.":"ALWAYS reply in "+LANGS[CFG.replyLang][0].split(" –")[0]+(CFG.replyLang==="hinglish"?"":" (native script)")+", whatever language the user uses."}
@@ -565,7 +566,18 @@ ${diarySys()}
 Saved contacts: ${CON.map(c=>c.name).join(", ")||"none"}.
 Open tasks: ${TASK.filter(t=>!t.done).length}. Upcoming reminders: ${REM.filter(r=>!r.done).length}.${typeof butlerSys==="function"?butlerSys():""}`;
 
-let SOURCES=[], NOGROUND=false;
+async function tavilySearch(query){
+  const key=LS.get("tavily_key",""); if(!key) return null;
+  try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),15000);
+    const r=await fetch("https://api.tavily.com/search",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+      body:JSON.stringify({query:query+" (today is "+nowStr()+")",topic:/\b(news|today|latest|match|score|releas|upcoming|this week|weekend)/i.test(query)?"news":"general",search_depth:"basic",max_results:5,include_answer:true})});
+    if(!r.ok) return null; const j=await r.json();
+    const results=(j.results||[]).slice(0,5).map(x=>({title:x.title,url:x.url,snippet:String(x.content||"").slice(0,400),date:x.published_date||""}));
+    results.forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
+    try{ TRUTH.chunks.push(...results.map(i=>({web:{uri:i.url,title:i.title,publishDate:i.date}}))); }catch(e){}
+    return results.length?{summary:j.answer||"",results,note:"Live results from Tavily. Answer from these with dates."}:null;
+  }catch(e){ return null; } }
+let SOURCES=[], NOGROUND=0;
 async function bingSearch(query,news){
   const u=news||/\b(news|today|latest|headline)/i.test(query)?"https://www.bing.com/news/search?format=rss&setlang=en-IN&cc=IN&q=":"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=";
   const ac=new AbortController();setTimeout(()=>ac.abort(),20000);
@@ -582,13 +594,15 @@ const H={
  async web_search({query}){
    step("🔎 Searching: "+query);
    if(!navigator.onLine) return {error:"Web search needs internet."};
-   if(!CFG.key) return await bingSearch(query);
-   if(!NOGROUND){ try{
-     const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:25000});
+   if(!CFG.key){ const tv=await tavilySearch(query); if(tv) return tv; return await bingSearch(query); }
+   if(!(NOGROUND>Date.now())){ try{
+     const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:25000,models:GROUND_MODELS()});
      const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
      if(partsText(c)){src.forEach(s=>SOURCES.push(s)); try{ TRUTH.chunks.push(...(c?.groundingMetadata?.groundingChunks||[])); }catch(e){} return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};}
-   }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=true; } }
-   return await bingSearch(query);
+   }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=Date.now()+120000; } }
+   { const tv=await tavilySearch(query); if(tv) return tv; }
+   const bs=await bingSearch(query).catch(()=>null);
+   return bs&&!bs.error?bs:{error:"Live search failed right now. Tell the user plainly and offer to try again; do not answer from memory."};
  },
  async read_webpage({url,goal}){
    step("📄 Reading: "+url.replace(/^https?:\/\//,"").slice(0,50));
@@ -872,9 +886,9 @@ async function runCloud(text,img,onText){
   const contents=[...ctx,...HIST.slice(-16).map(h=>({role:h.r==="u"?"user":"model",parts:[{text:h.t}]})),{role:"user",parts:userParts}];
   // Truth verification: a time-sensitive question gets a separate Gemini call with Google Search grounding.
   // (google_search is sent on its own, without function tools, the same way web_search already does it.)
-  if(TRUTH.ts&&!img&&navigator.onLine&&CFG.key&&!NOGROUND){ try{
+  if(TRUTH.ts&&!img&&navigator.onLine&&CFG.key&&!(NOGROUND>Date.now())){ try{
       step("🔎 Checking live sources");
-      const g=await gemini({systemInstruction:{parts:[{text:SYS()+"\nUse Google Search for this answer. State facts with their date. Do not write URLs in the reply; sources are shown separately."}]},contents,tools:[{google_search:{}}],generationConfig:{temperature:0.3},_think:"minimal"},{signal:ABORT.signal,timeout:30000,onText:CFG.stream===false?null:onText});
+      const g=await gemini({systemInstruction:{parts:[{text:SYS()+"\nUse Google Search for this answer. State facts with their date. Do not write URLs in the reply; sources are shown separately."}]},contents,tools:[{google_search:{}}],generationConfig:{temperature:0.3},_think:"minimal"},{signal:ABORT.signal,timeout:30000,models:GROUND_MODELS(),onText:CFG.stream===false?null:onText});
       const gc=g.candidates?.[0]; const gt=partsText(gc);
       if(gt){ TRUTH.chunks.push(...(gc.groundingMetadata?.groundingChunks||[])); $("sub").textContent="Cloud · "+g._model+" · Search"; setAIPill({name:"Gemini"},(g._model||"")+" + Search"); try{ const gp=aiLoad().find(p=>p.type==="gemini")||{id:"gemini"}; aiUsage(gp,true,Date.now()-(PROG.tStart||Date.now()),g.usageMetadata); }catch(e){} return gt; }
     }catch(e){ if(e.name==="AbortError"||ABORT?.signal.aborted) throw e; step("⚠️ Live check failed – answering normally"); } }
@@ -1957,7 +1971,7 @@ async function research(question,{depth=5}={}){ if(RS.busy) return {error:"A res
     const title=String(plan?.title||question).slice(0,120);
     const SRC=[], idx=new Map(), findings=[];
     for(let i=0;i<qs.length;i++){ rsLog(`Searching ${i+1}/${qs.length}: ${qs[i]}`);
-      try{ const j=await gemini({contents:[{role:"user",parts:[{text:`Search the web and answer factually with specifics (numbers, dates, names). Today is ${nowStr()}. Question: ${qs[i]}`}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:40000});
+      try{ const j=await gemini({contents:[{role:"user",parts:[{text:`Search the web and answer factually with specifics (numbers, dates, names). Today is ${nowStr()}. Question: ${qs[i]}`}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:40000,models:GROUND_MODELS()});
         const c=j.candidates?.[0], txt=partsText(c); const ch=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(w=>w&&/^https?:\/\//.test(w.uri||""));
         const nums=[]; for(const w of ch){ let k=idx.get(w.uri); if(!k){ SRC.push({title:w.title||w.uri,url:w.uri}); k=SRC.length; idx.set(w.uri,k); } if(!nums.includes(k)) nums.push(k); }
         if(txt) findings.push({q:qs[i],text:String(txt).slice(0,5000),src:nums}); }
@@ -2103,7 +2117,7 @@ const unb64=s=>{ const bin=atob(s); const u=new Uint8Array(bin.length); for(let 
 
 function liveUI(){ const m=$("mic"); if(!m) return; m.classList.toggle("live",LIVE.on); if(!($("inp").value.trim()||PENDING.length)) m.textContent=LIVE.on?"🔴":"🎙";
   const p=$("livePill"); if(p){ p.textContent=LIVE.on?(LIVE.ready?"● LIVE":"● connecting…"):"○ OFF"; p.classList.toggle("on",LIVE.on); } }
-function liveSys(){ return SYS()+`\n\nLIVE VOICE MODE: you are talking face to face in real time. Reply in short, natural spoken sentences (1-3 sentences unless asked for detail). No markdown, no lists, no URLs read aloud. Reply in the language the user speaks (Hindi, English, Bhojpuri, Assamese or a mix). If the user shares images or PDF pages, look at them carefully and answer about them. Use tools when needed; say a few words while a tool runs.`; }
+function liveSys(){ return SYS()+`\n\nLIVE VOICE MODE: you are talking face to face in real time. Reply in short, natural spoken sentences (1-3 sentences unless asked for detail). No markdown, no lists, no URLs read aloud. Reply in the language the user speaks (Hindi, English, Bhojpuri, Assamese or a mix). If the user shares images or PDF pages, look at them carefully and answer about them. Use tools when needed; say a few words while a tool runs. For any current fact (news, releases, matches, scores, prices, weather) always call web_search first and answer from its results.`; }
 
 async function liveMic(){
   try{ LIVE.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}); }
@@ -2218,7 +2232,7 @@ function liveConnect(mi){
   ws.onopen=()=>{ const setup={model:"models/"+model,
       generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:liveVoiceName()}}}},
       systemInstruction:{parts:[{text:liveSys()}]},
-      tools:[{functionDeclarations:TOOLS}],
+      tools:LS.get("paid_grounding",false)?[{googleSearch:{}},{functionDeclarations:TOOLS}]:[{functionDeclarations:TOOLS}],
       inputAudioTranscription:{}, outputAudioTranscription:{},
       contextWindowCompression:{slidingWindow:{}},
       sessionResumption:LIVE.handle&&LIVE.handleModel===model?{handle:LIVE.handle}:{} };
