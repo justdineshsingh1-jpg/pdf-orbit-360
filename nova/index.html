@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.6.1">
+<meta name="nova-build" content="nova-web-v1.7.1">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -578,6 +578,21 @@ async function tavilySearch(query){
     return results.length?{summary:j.answer||"",results,note:"Live results from Tavily. Answer from these with dates."}:null;
   }catch(e){ return null; } }
 let SOURCES=[], NOGROUND=0;
+async function ddgSearch(query){
+  const q=encodeURIComponent(query).replace(/%20/g,"+");
+  for(const base of ["https://html.duckduckgo.com/html/?q=","https://lite.duckduckgo.com/lite/?q="]){
+    let t=""; try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),15000); const r=await fetch("https://r.jina.ai/"+base+q,{signal:ac.signal}); if(!r.ok) continue; t=await r.text(); }catch(e){ continue; }
+    const map=new Map(); const re=/\[([^\]\n]{3,400})\]\((https:\/\/duckduckgo\.com\/l\/\?uddg=[^)\s]+)\)/g; let m;
+    while((m=re.exec(t))){ let url=m[2]; const u=url.match(/uddg=([^&]+)/); if(!u) continue; url=decodeURIComponent(u[1]); if(!/^https?:\/\//.test(url)||/duckduckgo\.com|bing\.com\/aclick/.test(url)) continue;
+      const txt=m[1].replace(/!\[[^\]]*\]/g,"").replace(/\*\*/g,"").replace(/\s+/g," ").trim(); if(!txt) continue;
+      const e=map.get(url); if(!e) map.set(url,{title:txt,url,snippet:""}); else if(txt!==e.title&&!/^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(txt)&&txt.length>e.snippet.length) e.snippet=txt.slice(0,300); }
+    // lite format: snippet is the plain line after the link
+    if([...map.values()].every(x=>!x.snippet)) for(const x of map.values()){ const i=t.indexOf(encodeURIComponent(x.url).slice(0,40)); if(i>0){ const after=t.slice(t.indexOf(")",i)+1).split("\n").map(s=>s.trim()).filter(Boolean)[0]||""; if(!/^\d+\.\[/.test(after)) x.snippet=after.replace(/\*\*/g,"").slice(0,300); } }
+    const out=[...map.values()].slice(0,8);
+    if(out.length){ out.slice(0,5).forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
+      return {results:out,note:"Web results (DuckDuckGo). Answer from these with dates; if the snippets don't hold the answer (e.g. which movies are showing now), call read_webpage on the best result before answering."}; }
+  }
+  return null; }
 async function bingSearch(query,news){
   const u=news||/\b(news|today|latest|headline)/i.test(query)?"https://www.bing.com/news/search?format=rss&setlang=en-IN&cc=IN&q=":"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=";
   const ac=new AbortController();setTimeout(()=>ac.abort(),20000);
@@ -594,13 +609,14 @@ const H={
  async web_search({query}){
    step("🔎 Searching: "+query);
    if(!navigator.onLine) return {error:"Web search needs internet."};
-   if(!CFG.key){ const tv=await tavilySearch(query); if(tv) return tv; return await bingSearch(query); }
+   if(!CFG.key){ const tv=await tavilySearch(query); if(tv) return tv; const dd=await ddgSearch(query).catch(()=>null); if(dd) return dd; return await bingSearch(query); }
    if(!(NOGROUND>Date.now())){ try{
      const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:25000,models:GROUND_MODELS()});
      const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
      if(partsText(c)){src.forEach(s=>SOURCES.push(s)); try{ TRUTH.chunks.push(...(c?.groundingMetadata?.groundingChunks||[])); }catch(e){} return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};}
    }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=Date.now()+120000; } }
    { const tv=await tavilySearch(query); if(tv) return tv; }
+   { const dd=await ddgSearch(query).catch(()=>null); if(dd) return dd; }
    const bs=await bingSearch(query).catch(()=>null);
    return bs&&!bs.error?bs:{error:"Live search failed right now. Tell the user plainly and offer to try again; do not answer from memory."};
  },
@@ -2232,7 +2248,7 @@ function liveConnect(mi){
   ws.onopen=()=>{ const setup={model:"models/"+model,
       generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:liveVoiceName()}}}},
       systemInstruction:{parts:[{text:liveSys()}]},
-      tools:LS.get("paid_grounding",false)?[{googleSearch:{}},{functionDeclarations:TOOLS}]:[{functionDeclarations:TOOLS}],
+      tools:(LS.get("live_grounding",true)&&!LIVE.noGround)?[{googleSearch:{}},{functionDeclarations:TOOLS}]:[{functionDeclarations:TOOLS}],
       inputAudioTranscription:{}, outputAudioTranscription:{},
       contextWindowCompression:{slidingWindow:{}},
       sessionResumption:LIVE.handle&&LIVE.handleModel===model?{handle:LIVE.handle}:{} };
@@ -2252,6 +2268,7 @@ function liveConnect(mi){
   ws.onclose=ev=>{ if(LIVE.ws!==ws) return; LIVE.ready=false; liveUI(); if(!LIVE.on) return;
     const why=String(ev.reason||""); 
     if(!gotSetup){ // bad model / key / handle
+      if(!LIVE.noGround&&/search|ground|tool/i.test(why)){ LIVE.noGround=true; return liveConnect(mi); }   // this Live model refused built-in Google Search: reconnect with web_search only
       if(/handle|resum/i.test(why)){ LIVE.handle=""; LS.set("live_handle",""); }
       else if(/model|not found|not supported|1008|invalid/i.test(why+ev.code)&&mi<LIVE_MODELS().length-1){ return liveConnect(mi+1); }
       if(/API key|PERMISSION|key not valid/i.test(why)){ toast("Gemini key was refused – check it in ⚙️ Settings"); return liveOff(); }
@@ -3448,6 +3465,11 @@ setInterval(j7checkUpdate,30*60*1000); document.addEventListener("visibilitychan
 setTimeout(()=>{ try{ const hb=document.querySelector("header button[title='Teacher']"); if(hb&&!$("jobBtn")){ const b=document.createElement("button"); b.className="ib"; b.id="jobBtn"; b.title="Jobs & CV"; b.textContent="💼"; b.onclick=jobsSheet; hb.after(b); }
   const ch=$("chips"); if(ch&&!ch.querySelector(".c170")) [["💼 Jobs for me",()=>{ jSearch({}).then(r=>{ if(r.error) toast("⚠️ "+r.error); }); }],["🛒 Best deal",()=>{ const it=prompt("Which product?"); if(it) shopDeals({item:it}); }]].forEach(([t,fn])=>{ const c=document.createElement("button"); c.className="chip c170"; c.textContent=t; c.onclick=fn; ch.appendChild(c); }); }catch(e){} },1200);
 /*NOVA170_END*/
+/*NOVA171 – v1.7.1: live search works again (Live mode uses its free built-in Google Search; key-free DuckDuckGo fallback when Gemini grounding is refused) · arc HUD sits below the header (it used a fixed 64px and covered buttons when the header wraps to two rows). */
+function hudPlace171(){ try{ const hd=document.querySelector("header"); if(!hd||!HUD.cv) return; HUD.cv.style.top=(Math.round(hd.getBoundingClientRect().bottom)+8)+"px"; }catch(e){} }
+hudSync=(f=>function(){ const r=f.apply(this,arguments); hudPlace171(); return r; })(hudSync);
+addEventListener("resize",()=>setTimeout(hudPlace171,60)); setTimeout(hudPlace171,400); setTimeout(hudPlace171,2500);
+/*NOVA171_END*/
 </script>
 </body>
 </html>
