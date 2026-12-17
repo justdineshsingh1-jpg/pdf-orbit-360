@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.6.1">
+<meta name="nova-build" content="nova-web-v1.7.1">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -3448,6 +3448,11 @@ setInterval(j7checkUpdate,30*60*1000); document.addEventListener("visibilitychan
 setTimeout(()=>{ try{ const hb=document.querySelector("header button[title='Teacher']"); if(hb&&!$("jobBtn")){ const b=document.createElement("button"); b.className="ib"; b.id="jobBtn"; b.title="Jobs & CV"; b.textContent="💼"; b.onclick=jobsSheet; hb.after(b); }
   const ch=$("chips"); if(ch&&!ch.querySelector(".c170")) [["💼 Jobs for me",()=>{ jSearch({}).then(r=>{ if(r.error) toast("⚠️ "+r.error); }); }],["🛒 Best deal",()=>{ const it=prompt("Which product?"); if(it) shopDeals({item:it}); }]].forEach(([t,fn])=>{ const c=document.createElement("button"); c.className="chip c170"; c.textContent=t; c.onclick=fn; ch.appendChild(c); }); }catch(e){} },1200);
 /*NOVA170_END*/
+/*NOVA171 – v1.7.1: arc HUD sits below the header (it used a fixed 64px and covered buttons when the header wraps to two rows). */
+function hudPlace171(){ try{ const hd=document.querySelector("header"); if(!hd||!HUD.cv) return; HUD.cv.style.top=(Math.round(hd.getBoundingClientRect().bottom)+8)+"px"; }catch(e){} }
+hudSync=(f=>function(){ const r=f.apply(this,arguments); hudPlace171(); return r; })(hudSync);
+addEventListener("resize",()=>setTimeout(hudPlace171,60)); setTimeout(hudPlace171,400); setTimeout(hudPlace171,2500);
+/*NOVA171_END*/
 </script>
 </body>
 </html>
