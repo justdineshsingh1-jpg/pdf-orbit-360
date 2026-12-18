@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.7.2">
+<meta name="nova-build" content="nova-web-v1.7.3">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -3210,7 +3210,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.7.2";
+const NOVA_WEB_VER="1.7.3";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
@@ -3526,19 +3526,26 @@ const _toast=toast; toast=function(m){ if(PL.on&&/didn.t (hear|catch)|No speech|
 const _lg=listenGemini;
 listenGemini=async function(){ micFree(); return await _lg.apply(this,arguments); };
 const _listen=listen;
-listen=function(){ if(EARS) return _listen();
+listen=function(){ if(EARS) return _listen(); if(PL.on&&PL.idle){ PL.idle=false; PL.misses=0; PL.run=RUNID; liveUI(); }
   if(PL.on||CFG.ears==="gemini"&&gemBad()){ const e=CFG.ears; CFG.ears="system"; try{ return _listen(); }finally{ CFG.ears=e; } }
   return _listen(); };
 
 /* ---------- Phone Live: hands-free talk with the phone's own recogniser + voice, works with any brain ---------- */
 const PL=window.PL={on:false,keeper:null};
-function plOn(silent){ if(PL.on) return true; micFree(); try{ if(LIVE.on) liveOffRaw(); }catch(e){}
+function plOn(silent){ if(PL.on) return true; micFree(true); try{ if(LIVE.on) liveOffRaw(); }catch(e){}
+  PL.misses=0; PL.idle=false; PL.was=false; PL.run=RUNID;
+  try{ const b=bridge(); if(b?.heyJarvisStart&&!b.heyJarvisRunning?.()) setHeyJarvis(true,true); }catch(e){}
   PL.on=true; CONVO=true; CFG.handsfree=true; CFG.autoMic=true; save(); liveUI();
   try{ bridge()?.keepScreenOn?.(true); }catch(e){}
   clearInterval(PL.keeper); PL.keeper=setInterval(()=>{ if(!PL.on) return; CONVO=true;
-    if(!document.hidden&&!BUSY&&!LISTENING&&!SPEAKING&&!EARS&&(STATE==="idle"||STATE==="listen")) listen(); },1500);
+    // count a "miss" each time a listening turn ends with nothing said; after 2 misses wait quietly (no mic flicker)
+    if(PL.was&&!LISTENING){ if(RUNID===PL.run&&!BUSY) PL.misses++; else PL.misses=0; PL.run=RUNID; PL.endAt=Date.now(); }
+    PL.was=LISTENING;
+    if(PL.misses>=2){ if(!PL.idle){ PL.idle=true; liveUI(); } return; }
+    if(!document.hidden&&!BUSY&&!LISTENING&&!SPEAKING&&!EARS&&STATE==="idle"&&Date.now()-(PL.endAt||0)>900) listen(); },500);
   if(!silent) toast("Live on (phone voice) – just talk. Tap the LIVE button to stop.");
   setTimeout(()=>{ if(PL.on&&!LISTENING&&!BUSY) listen(); },300); return true; }
+window.plWake=()=>{ if(PL.on){ PL.idle=false; PL.misses=0; PL.run=RUNID; liveUI(); } };
 function plOff(){ PL.on=false; clearInterval(PL.keeper); CONVO=false; stopListen(); liveUI(); try{ bridge()?.keepScreenOn?.(false); }catch(e){} }
 window.plOn=plOn; window.plOff=plOff;
 const liveOffRaw=liveOff, _liveOn=liveOn;
@@ -3554,10 +3561,10 @@ liveToggle=function(){ unlockAudio();
   if(LIVE.on||PL.on){ USER_OFF=true; CFG.autoMic=false; save(); if(PL.on) plOff(); if(LIVE.on) liveOffRaw(); toast("Mic off"); liveUI(); return; }
   CFG.autoMic=true; save(); return liveOn(); };
 const _liveUI=liveUI;
-liveUI=function(){ _liveUI(); const p=$("livePill"); if(p&&PL.on){ p.textContent="● LIVE · phone"; p.classList.add("on"); }
+liveUI=function(){ _liveUI(); const p=$("livePill"); if(p&&PL.on){ p.textContent=PL.idle?"● LIVE · tap 🎙":"● LIVE · phone"; p.classList.add("on"); }
   const m=$("mic"); if(m&&PL.on&&!($("inp").value.trim()||PENDING.length)) m.textContent="🔴"; };
 // mic button while phone-live: tap = talk now
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&PL.on&&!LISTENING&&!BUSY&&!SPEAKING) setTimeout(()=>listen(),400); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&PL.on){ PL.idle=false; PL.misses=0; PL.run=RUNID; liveUI(); } });
 // auto-connect the mic when Nova opens (unless the user turned it off)
 if(CFG.autoMic===undefined){ CFG.autoMic=true; save(); }
 setTimeout(()=>{ if(CFG.autoMic!==false&&!LIVE.on&&!PL.on){ USER_OFF=false; liveOn(true); } },3500);
@@ -3587,6 +3594,72 @@ try{ document.querySelectorAll('button[title="Change outfit"]').forEach(b=>{ b.o
 
 /* ---------- release ---------- */
 try{ NOVA_WHATS_NEW.unshift("🎙 Mic connects by itself when Nova opens; phone voice takes over Live when the Gemini key fails","🔎 Live search works with any AI (OpenRouter, free AI) – results are fetched first","🎤 One mic at a time – no more clash between Hey Jarvis and Nova","👗 30 outfit colours plus any custom colour (tap 👗)","🔎 Search uses current Gemini models (the old 2.5 ones were retired)"); }catch(e){}
+})();
+
+</script>
+<script>
+/*NOVA173 v1.7.3 – 🔎 Topic search (full information from several web pages), daily 9:30 MIS job routine, new icon, no mic flicker */
+(function(){
+async function readPage(url){ try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),20000);
+  const r=await fetch("https://r.jina.ai/"+url,{signal:ac.signal}); if(!r.ok) return ""; const t=await r.text();
+  return t.replace(/!\[[^\]]*\]\([^)]*\)/g,"").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/\n{3,}/g,"\n\n").slice(0,9000); }catch(e){ return ""; } }
+async function topicSearch(q,{onStep}={}){
+  q=String(q||"").trim(); if(!q) return {error:"What topic?"}; if(!navigator.onLine) return {error:"Search needs internet."};
+  const say=t=>{ try{ onStep?.(t); }catch(e){} try{ step(t); }catch(e){} };
+  say("🔎 Searching the web: "+q);
+  const r=await H.web_search({query:q}).catch(()=>null);
+  let items=(r&&(r.results||r.sources))||[]; const summary=r?.summary||"";
+  if(items.length<3){ const extra=await H.web_search({query:q+" explained details"}).catch(()=>null); items=[...items,...((extra&&(extra.results||extra.sources))||[])]; }
+  const seen=new Set(); items=items.filter(i=>i&&i.url&&/^https?:/.test(i.url)&&!seen.has(i.url)&&seen.add(i.url)&&!/youtube\.com|facebook\.com|instagram\.com|x\.com|twitter\.com/.test(i.url)).slice(0,6);
+  if(!items.length&&!summary) return {error:"Search found nothing right now – try again or reword the topic."};
+  say("📄 Reading "+Math.min(4,items.length)+" pages");
+  const pages=await Promise.all(items.slice(0,4).map(async(i,n)=>({n:n+1,title:i.title,url:i.url,text:await readPage(i.url)||i.snippet||""})));
+  const src=pages.filter(p=>p.text.trim());
+  try{ TRUTH.chunks.push(...src.map(p=>({web:{uri:p.url,title:p.title}}))); }catch(e){}
+  say("✍️ Writing the full picture");
+  const prompt=`Today is ${nowStr()}. Write a complete, accurate briefing on: "${q}".
+Use ONLY the sources below. Structure it with markdown headings:
+## Overview (2-3 sentences)
+## Key facts (bullets with numbers, names and dates)
+## Details (the full explanation, several short paragraphs)
+## Latest updates (dated, newest first; skip if none)
+## Pros and cons / what it means for you (only if it fits)
+Cite sources inline as [1], [2]. If sources disagree, say so. If something isn't in the sources, don't invent it. Reply in the language of the topic text (Hindi if it is Hindi).
+${summary?"\nSEARCH SUMMARY:\n"+summary.slice(0,3000)+"\n":""}
+${src.map(p=>`\n[${p.n}] ${p.title} – ${p.url}\n${p.text.slice(0,7000)}`).join("\n")}`;
+  let text="";
+  try{ const j=await aiCall({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.3}},{timeout:90000}); text=partsText(j.candidates?.[0]).trim(); }catch(e){}
+  if(!text){ text=(summary?summary+"\n\n":"")+src.map(p=>`**[${p.n}] ${p.title}**\n${(p.text.split("\n").filter(l=>l.trim().length>60).slice(0,3).join(" ")).slice(0,500)}`).join("\n\n"); }
+  return {topic:q,report:text,sources:src.map(p=>({n:p.n,title:p.title,url:p.url}))}; }
+window.topicSearch=topicSearch;
+async function topicSearchUI(q){ closeSheet?.(); q=String(q||"").trim(); if(!q) return;
+  addMsg("u","🔎 "+q); document.body.classList.add("chatting");
+  const box=addMsg("j",""); const st=document.createElement("div"); st.className="steps"; box.appendChild(st); const ans=document.createElement("div"); box.appendChild(ans);
+  setState("think");
+  const r=await topicSearch(q,{onStep:t=>{ const d=document.createElement("div"); d.className="st"; d.textContent=t; st.appendChild(d); scroll(); }});
+  st.remove(); setState("idle");
+  if(r.error){ ans.innerHTML=md("⚠️ "+r.error); return; }
+  ans.innerHTML=md(r.report);
+  if(r.sources.length){ const d=document.createElement("div"); d.className="src"; d.innerHTML=r.sources.map(s=>`<a href="${esc(s.url)}" target="_blank" rel="noopener">[${s.n}] ${esc(s.title||s.url)}</a>`).join(""); box.appendChild(d); }
+  HIST.push({r:"u",t:"Search: "+q},{r:"j",t:r.report.slice(0,4000)}); save(); scroll();
+  if(CFG.speak){ const first=r.report.replace(/^#+.*$/gm,"").replace(/\[\d+\]/g,"").trim().split(/(?<=[.!?।])\s+/).slice(0,2).join(" "); if(first) speak(first,()=>setState("idle")); } }
+window.topicSearchUI=topicSearchUI;
+function searchSheet(){ sheetOpen161(`<h3>🔎 SEARCH A TOPIC</h3>
+  <div class="fld"><label>Topic – Nova reads several web pages and writes the full picture with sources</label><input id="tsQ" placeholder="e.g. Sensex today, Power BI vs Tableau, Assam budget 2027" onkeydown="if(event.key==='Enter')topicSearchUI(this.value)"></div>
+  <div class="row"><button class="btn pri" onclick="topicSearchUI($('tsQ').value)">Search</button><button class="btn" onclick="closeSheet()">Close</button></div>
+  <small style="color:var(--mu)">Or just say “search everything about …” / “… ke baare mein poori jaankari do”.</small>`); setTimeout(()=>$("tsQ")?.focus(),100); }
+window.searchSheet=searchSheet; SHEETS161.search=searchSheet;
+TOOLS.push(T("topic_search","Full-information search on a topic: searches the web, reads 3-4 pages and returns a complete structured briefing with numbered sources. Use when the user asks to search a topic in detail, tell everything/full information about something, 'poori jaankari', or explain a current topic thoroughly. For a quick fact use web_search instead.",{topic:S("the topic or question")},["topic"]));
+H.topic_search=async({topic})=>{ const r=await topicSearch(topic); if(r.sources) r.sources.forEach(s=>SOURCES.push({title:s.title,uri:s.url})); return r; };
+// header 🔎 button
+setTimeout(()=>{ try{ if(!$("tsBtn")){ const ref=$("jobBtn")||document.querySelector("header button[title='Teacher']"); if(ref){ const b=document.createElement("button"); b.className="ib"; b.id="tsBtn"; b.title="Search a topic"; b.textContent="🔎"; b.onclick=searchSheet; ref.after(b); } } }catch(e){} },2600);
+
+/* daily 9:30 MIS job routine (added once; edit or delete it in ⏰ Routines) */
+(async()=>{ try{ if(LS.get("jobs930_seeded",0)) return; await SCHED_READY; if(SCHED.some(e=>e.id==="jobs930")){ LS.set("jobs930_seeded",1); return; }
+  await schedUpsert({id:"jobs930",title:"Morning MIS jobs",kind:"daily",time:"09:30",prompt:"Use the jobs tool (action search) to find new MIS jobs that match my CV – MIS Executive, Senior MIS, MIS Analyst, Data / BI / Power BI / reporting analyst roles. Guwahati first, then Assam and the North-East, then remote. Show the best matches with match %, company, location, salary if listed and the apply link. Skip jobs already shown before."});
+  LS.set("jobs930_seeded",1); }catch(e){} })();
+
+try{ NOVA_WHATS_NEW.unshift("🔎 Search a topic: tap 🔎 – Nova reads several pages and gives the full picture with sources","💼 New routine: MIS jobs for you every morning at 9:30 (⏰ Routines)","🎙 No more mic flicker: after two silent turns Nova waits for 'Hey Nova' or a tap on 🎙","✨ New Nova icon"); }catch(e){}
 })();
 
 </script>
