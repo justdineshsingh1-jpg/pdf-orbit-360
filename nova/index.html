@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.7.3">
+<meta name="nova-build" content="nova-web-v1.7.4">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -3210,7 +3210,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.7.3";
+const NOVA_WEB_VER="1.7.4";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
@@ -3534,7 +3534,8 @@ listen=function(){ if(EARS) return _listen(); if(PL.on&&PL.idle){ PL.idle=false;
 const PL=window.PL={on:false,keeper:null};
 function plOn(silent){ if(PL.on) return true; micFree(true); try{ if(LIVE.on) liveOffRaw(); }catch(e){}
   PL.misses=0; PL.idle=false; PL.was=false; PL.run=RUNID;
-  try{ const b=bridge(); if(b?.heyJarvisStart&&!b.heyJarvisRunning?.()) setHeyJarvis(true,true); }catch(e){}
+  if(window.seAvailable&&seAvailable()){ PL.on=true; CONVO=true; CFG.autoMic=true; save(); liveUI(); try{ bridge()?.keepScreenOn?.(true); }catch(e){}
+    seStart().then(ok=>{ if(!ok){ PL.on=false; liveUI(); } else if(!silent) toast("Live on – just talk. Tap the LIVE button to stop."); }); return true; }
   PL.on=true; CONVO=true; CFG.handsfree=true; CFG.autoMic=true; save(); liveUI();
   try{ bridge()?.keepScreenOn?.(true); }catch(e){}
   clearInterval(PL.keeper); PL.keeper=setInterval(()=>{ if(!PL.on) return; CONVO=true;
@@ -3546,7 +3547,7 @@ function plOn(silent){ if(PL.on) return true; micFree(true); try{ if(LIVE.on) li
   if(!silent) toast("Live on (phone voice) – just talk. Tap the LIVE button to stop.");
   setTimeout(()=>{ if(PL.on&&!LISTENING&&!BUSY) listen(); },300); return true; }
 window.plWake=()=>{ if(PL.on){ PL.idle=false; PL.misses=0; PL.run=RUNID; liveUI(); } };
-function plOff(){ PL.on=false; clearInterval(PL.keeper); CONVO=false; stopListen(); liveUI(); try{ bridge()?.keepScreenOn?.(false); }catch(e){} }
+function plOff(){ PL.on=false; clearInterval(PL.keeper); try{ window.seStop?.(); }catch(e){} CONVO=false; stopListen(); liveUI(); try{ bridge()?.keepScreenOn?.(false); }catch(e){} }
 window.plOn=plOn; window.plOff=plOff;
 const liveOffRaw=liveOff, _liveOn=liveOn;
 let USER_OFF=false;
@@ -3561,7 +3562,7 @@ liveToggle=function(){ unlockAudio();
   if(LIVE.on||PL.on){ USER_OFF=true; CFG.autoMic=false; save(); if(PL.on) plOff(); if(LIVE.on) liveOffRaw(); toast("Mic off"); liveUI(); return; }
   CFG.autoMic=true; save(); return liveOn(); };
 const _liveUI=liveUI;
-liveUI=function(){ _liveUI(); const p=$("livePill"); if(p&&PL.on){ p.textContent=PL.idle?"● LIVE · tap 🎙":"● LIVE · phone"; p.classList.add("on"); }
+liveUI=function(){ _liveUI(); const p=$("livePill"); if(p&&PL.on){ p.textContent=window.SE?.on?"● LIVE":PL.idle?"● LIVE · tap 🎙":"● LIVE · phone"; p.classList.add("on"); }
   const m=$("mic"); if(m&&PL.on&&!($("inp").value.trim()||PENDING.length)) m.textContent="🔴"; };
 // mic button while phone-live: tap = talk now
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&PL.on){ PL.idle=false; PL.misses=0; PL.run=RUNID; liveUI(); } });
@@ -3660,6 +3661,70 @@ setTimeout(()=>{ try{ if(!$("tsBtn")){ const ref=$("jobBtn")||document.querySele
   LS.set("jobs930_seeded",1); }catch(e){} })();
 
 try{ NOVA_WHATS_NEW.unshift("🔎 Search a topic: tap 🔎 – Nova reads several pages and gives the full picture with sources","💼 New routine: MIS jobs for you every morning at 9:30 (⏰ Routines)","🎙 No more mic flicker: after two silent turns Nova waits for 'Hey Nova' or a tap on 🎙","✨ New Nova icon"); }catch(e){}
+})();
+
+</script>
+<script>
+/*NOVA174 v1.7.4 – silent hands-free ears (one mic, no Google beeps), auto OTA updates + ⬆️ button */
+(function(){
+const gemOK=()=>!!CFG.key&&!(Date.now()<(window.GEM_BAD_UNTIL||0));
+function orProv(){ try{ return aiLoad().find(p=>p.enabled!==false&&p.apiKey&&/openrouter\.ai/.test(p.baseUrl||"")); }catch(e){ return null; } }
+function seAvailable(){ return !!navigator.mediaDevices?.getUserMedia&&(gemOK()||!!orProv()); }
+window.seAvailable=seAvailable;
+const TPROMPT="Transcribe this voice note exactly as spoken. It may be English, Hindi, Bhojpuri, Maithili, Assamese, Bengali or another Indian language, or a mix; keep the original language and its native script (Devanagari for Hindi/Bhojpuri/Maithili). Output ONLY the words. If there is no speech, output [silence].";
+async function transcribe(b64){
+  if(gemOK()){ try{ const j=await gemini({contents:[{role:"user",parts:[{text:TPROMPT},{inline_data:{mime_type:"audio/wav",data:b64}}]}],_think:"minimal"},{timeout:20000}); const t=partsText(j.candidates?.[0]).trim(); if(t) return t; }catch(e){} }
+  const p=orProv(); if(p){ for(const m of [LS.get("or_ears","google/gemini-3.1-flash-lite"),"google/gemini-3.5-flash-lite","google/gemini-3.8-flash"]){
+    try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),25000);
+      const r=await fetch(aiBase(p)+"/chat/completions",{method:"POST",signal:ac.signal,headers:aiHeaders(p),body:JSON.stringify({model:m,temperature:0,messages:[{role:"user",content:[{type:"text",text:TPROMPT},{type:"input_audio",input_audio:{data:b64,format:"wav"}}]}]})});
+      if(!r.ok) continue; const j=await r.json(); const t=String(j.choices?.[0]?.message?.content||"").trim(); if(t){ LS.set("or_ears",m); return t; } }catch(e){} } }
+  return ""; }
+/* one always-open mic stream, voice detection on the phone, speech sent for transcription only when you talk */
+const SE=window.SE={on:false};
+async function seStart(){ if(SE.on) return true;
+  try{ micFree(); }catch(e){} try{ const b=bridge(); if(b?.heyJarvisRunning?.()) b.heyJarvisStop(); }catch(e){}
+  try{ SE.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}); }catch(e){ toast("Microphone blocked – allow it for Nova"); return false; }
+  SE.ctx=new (window.AudioContext||window.webkitAudioContext)(); try{ await SE.ctx.resume(); }catch(e){}
+  const src=SE.ctx.createMediaStreamSource(SE.stream), rate=SE.ctx.sampleRate; SE.proc=SE.ctx.createScriptProcessor(4096,1,1);
+  let nf=0.008, hot=0, voiced=false, lastV=0, t0=0, chunks=[], pre=[], quietUntil=0;
+  SE.proc.onaudioprocess=ev=>{ const d=new Float32Array(ev.inputBuffer.getChannelData(0)); let s=0; for(let i=0;i<d.length;i+=4) s+=d[i]*d[i]; const rms=Math.sqrt(s/(d.length/4)), now=Date.now(); MICLV=Math.min(1,rms*12);
+    if(BUSY||SPEAKING||SE.sending||STATE==="think"||STATE==="speak"){ quietUntil=now+700; voiced=false; hot=0; chunks=[]; pre=[]; return; }
+    if(now<quietUntil){ nf=nf*0.9+Math.min(rms,0.05)*0.1; return; }
+    if(!voiced){ nf=nf*0.97+Math.min(rms,0.06)*0.03; pre.push(d); if(pre.length>3) pre.shift(); }
+    const th=Math.min(0.07,Math.max(0.02,nf*3)); hot=rms>th?hot+1:0;
+    if(!voiced&&hot>=2){ voiced=true; t0=now; lastV=now; chunks=pre.slice(); pre=[]; if(STATE==="idle") setState("listen"); }
+    if(voiced){ chunks.push(d); if(rms>th) lastV=now;
+      if(now-lastV>1200||now-t0>25000){ const c=chunks; voiced=false; hot=0; chunks=[]; if(now-t0>600) seSend(c,rate); else if(STATE==="listen") setState("idle"); } } };
+  const mute=SE.ctx.createGain(); mute.gain.value=0; src.connect(SE.proc); SE.proc.connect(mute); mute.connect(SE.ctx.destination);
+  SE.on=true; return true; }
+async function seSend(chunks,rate){ SE.sending=true; setState("think"); $("state").textContent="Understanding…";
+  try{ const b64=await blobB64(encodeWav(chunks,rate,16000)); let t=(await transcribe(b64)).replace(/^["“]|["”]$/g,"").trim();
+    SE.sending=false; if(!t||/\[silence\]/i.test(t)){ setState("idle"); return; } run(t); }
+  catch(e){ SE.sending=false; setState("idle"); } }
+function seStop(){ SE.on=false; try{ SE.proc&&(SE.proc.onaudioprocess=null); SE.proc?.disconnect(); }catch(e){} try{ SE.stream?.getTracks().forEach(t=>t.stop()); }catch(e){} try{ SE.ctx?.close(); }catch(e){} SE.stream=SE.ctx=SE.proc=null; try{ window.TvBridge?.audioReset?.(); }catch(e){} }
+window.seStart=seStart; window.seStop=seStop;
+// background: let go of the mic when Nova is hidden, take it back when it returns
+document.addEventListener("visibilitychange",()=>{ if(!PL?.on) return; if(document.hidden){ if(SE.on&&!LS.get("se_bg",false)) seStop(); } else if(!SE.on&&seAvailable()) seStart(); });
+// while phone-live runs, nothing else may start a second mic (Hey Jarvis loops Google's recogniser = beeps)
+const _shj=setHeyJarvis; setHeyJarvis=function(on,auto){ if(on&&auto&&PL?.on) return {ok:false}; return _shj.apply(this,arguments); };
+const _ls=listen; listen=function(){ if(PL?.on&&SE.on){ if(SPEAKING){ try{ stopSpeak(); }catch(e){} } if(STATE==="idle") setState("listen"); return; } return _ls.apply(this,arguments); };
+
+/* ---------- OTA: updates install by themselves; ⬆️ button checks now ---------- */
+async function otaApply(ver){ const k="ota_try_"+ver, n=LS.get(k,0); if(n>=2) return false; LS.set(k,n+1);
+  toast("⬆️ Updating Nova to "+ver+"…");
+  try{ const rg=await navigator.serviceWorker?.getRegistration(); await rg?.update(); const ks=await caches.keys(); await Promise.all(ks.filter(x=>x.startsWith("nova-")&&x!=="nova-libs").map(x=>caches.delete(x))); }catch(e){}
+  setTimeout(()=>location.replace(location.pathname+"?v="+encodeURIComponent(ver)),600); return true; }
+async function otaCheck(manual){ if(!navigator.onLine){ if(manual) toast("No internet"); return; }
+  try{ const r=await fetch("latest.json?t="+Date.now(),{cache:"no-store"}); const L=await r.json();
+    if(L.web&&j7ver(L.web,NOVA_WEB_VER)>0){ if(manual||(!BUSY&&!SPEAKING&&!LISTENING&&!SE.sending)) return otaApply(L.web); setTimeout(()=>otaCheck(false),60000); return; }
+    if(manual) toast("✅ Nova "+NOVA_WEB_VER+" is up to date"); }catch(e){ if(manual) toast("Couldn't check for updates"); } }
+window.otaCheck=otaCheck;
+j7checkUpdate=()=>otaCheck(false);
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(()=>otaCheck(false),1500); });
+setInterval(()=>otaCheck(false),15*60*1000);
+setTimeout(()=>{ try{ if(!$("otaBtn")){ const ref=$("tsBtn")||$("jobBtn")||document.querySelector("header button[title='Teacher']"); if(ref){ const b=document.createElement("button"); b.className="ib"; b.id="otaBtn"; b.title="Update Nova (v"+NOVA_WEB_VER+")"; b.textContent="⬆️"; b.onclick=()=>otaCheck(true); ref.after(b); } } }catch(e){} },2800);
+
+try{ NOVA_WHATS_NEW.unshift("🎙 Hands-free uses one silent mic – no more beeps and no second mic (needs a working Gemini key or your OpenRouter key)","⬆️ Updates now install by themselves; tap ⬆️ to check any time"); }catch(e){}
 })();
 
 </script>
