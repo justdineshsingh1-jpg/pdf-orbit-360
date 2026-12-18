@@ -165,7 +165,9 @@ const bridge=()=>window.AndroidBridge||null;
 async function nextFace(){ const F=window.FACE; if(!F?.FACES||!F.ready){ toast("Face is still loading…"); return; } const ids=Object.keys(F.FACES); let i=ids.indexOf(CFG.face); if(i<0) i=0;
   for(let k=1;k<=ids.length;k++){ const id=ids[(i+k)%ids.length]; toast("Loading "+F.FACES[id]+"…"); if(await F.setFace(id)){ CFG.face=id; save(); onFaceChanged(); toast(F.FACES[id]); const s=document.getElementById("sFace"); if(s) s.value=id; return; } } }
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display="none",2600);}
-const GROUND_MODELS=()=>LS.get("ground_models",["gemini-2.5-flash-lite","gemini-2.5-flash"]);
+const GROUND_DEF=["gemini-3.5-flash-lite","gemini-3.8-flash","gemini-3.1-flash-lite","gemini-flash-lite-latest"];
+const GROUND_MODELS=()=>{ const own=(LS.get("ground_models",[])||[]).filter(m=>!/2\.0|2\.5/.test(m)); const fromCfg=String(CFG.models||"").split(",").map(x=>x.trim()).filter(m=>/^gemini/.test(m)&&!/live|tts|audio|image/.test(m)&&!/2\.0|2\.5/.test(m));
+  return [...own,...GROUND_DEF,...fromCfg].filter((v,i,a)=>v&&a.indexOf(v)===i).slice(0,5); };
 const nowStr=()=>new Date().toLocaleString("en-IN",{weekday:"long",year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -578,8 +580,15 @@ async function tavilySearch(query){
     return results.length?{summary:j.answer||"",results,note:"Live results from Tavily. Answer from these with dates."}:null;
   }catch(e){ return null; } }
 let SOURCES=[], NOGROUND=0;
+async function ddgSearch(query){
+  const ac=new AbortController();setTimeout(()=>ac.abort(),20000);
+  const r=await fetch("https://r.jina.ai/https://html.duckduckgo.com/html/?kl=in-en&q="+encodeURIComponent(query),{signal:ac.signal}); if(!r.ok) return {error:"busy"};
+  const t=await r.text(); const items=[...t.matchAll(/##\s*\[([^\]]+)\]\(([^)]+)\)\s*\n+([\s\S]*?)(?=\n##|$)/g)].slice(0,8).map(m=>{ let url=m[2]; const mm=url.match(/[?&]uddg=([^&]+)/); if(mm) url=decodeURIComponent(mm[1]);
+    return {title:m[1],url,snippet:m[3].replace(/!\[[^\]]*\]\([^)]*\)/g,"").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/\*\*/g,"").replace(/\s+/g," ").trim().slice(0,300)}; }).filter(i=>/^https?:/.test(i.url)&&!/duckduckgo\.com/.test(i.url));
+  items.slice(0,5).forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
+  return items.length?{results:items,note:"Snippets from DuckDuckGo."}:{error:"No results"}; }
 async function bingSearch(query,news){
-  const u=news||/\b(news|today|latest|headline)/i.test(query)?"https://www.bing.com/news/search?format=rss&setlang=en-IN&cc=IN&q=":"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=";
+  const u=news===false?"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=":news||/\b(news|today|latest|headline)/i.test(query)?"https://www.bing.com/news/search?format=rss&setlang=en-IN&cc=IN&q=":"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=";
   const ac=new AbortController();setTimeout(()=>ac.abort(),20000);
   const r=await fetch("https://r.jina.ai/"+u+encodeURIComponent(query),{signal:ac.signal});
   const t=await r.text(); if(!r.ok) return {error:"Search service busy ("+r.status+"). Answer from knowledge and say it may be outdated."};
@@ -599,9 +608,11 @@ const H={
      const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:25000,models:GROUND_MODELS()});
      const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
      if(partsText(c)){src.forEach(s=>SOURCES.push(s)); try{ TRUTH.chunks.push(...(c?.groundingMetadata?.groundingChunks||[])); }catch(e){} return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};}
-   }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=Date.now()+120000; } }
+   }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=Date.now()+45000; try{ LS.set("last_search_err",String(e.message||e).slice(0,300)); }catch(_){} } }
    { const tv=await tavilySearch(query); if(tv) return tv; }
-   const bs=await bingSearch(query).catch(()=>null);
+   let bs=await bingSearch(query).catch(()=>null);
+   if(!bs||bs.error) bs=await bingSearch(query,false).catch(()=>null);
+   if(!bs||bs.error) bs=await ddgSearch(query).catch(()=>null);
    return bs&&!bs.error?bs:{error:"Live search failed right now. Tell the user plainly and offer to try again; do not answer from memory."};
  },
  async read_webpage({url,goal}){
@@ -2117,7 +2128,7 @@ const unb64=s=>{ const bin=atob(s); const u=new Uint8Array(bin.length); for(let 
 
 function liveUI(){ const m=$("mic"); if(!m) return; m.classList.toggle("live",LIVE.on); if(!($("inp").value.trim()||PENDING.length)) m.textContent=LIVE.on?"🔴":"🎙";
   const p=$("livePill"); if(p){ p.textContent=LIVE.on?(LIVE.ready?"● LIVE":"● connecting…"):"○ OFF"; p.classList.toggle("on",LIVE.on); } }
-function liveSys(){ return SYS()+`\n\nLIVE VOICE MODE: you are talking face to face in real time. Reply in short, natural spoken sentences (1-3 sentences unless asked for detail). No markdown, no lists, no URLs read aloud. Reply in the language the user speaks (Hindi, English, Bhojpuri, Assamese or a mix). If the user shares images or PDF pages, look at them carefully and answer about them. Use tools when needed; say a few words while a tool runs. For any current fact (news, releases, matches, scores, prices, weather) always call web_search first and answer from its results.`; }
+function liveSys(){ return SYS()+`\n\nLIVE VOICE MODE: you are talking face to face in real time. Reply in short, natural spoken sentences (1-3 sentences unless asked for detail). No markdown, no lists, no URLs read aloud. Reply in the language the user speaks (Hindi, English, Bhojpuri, Assamese or a mix). If the user shares images or PDF pages, look at them carefully and answer about them. Use tools when needed; say a few words while a tool runs. For any current fact (news, share market, releases, matches, scores, prices, weather) you MUST search first (Google Search or the web_search tool) and answer from the results with numbers and dates. Never say you cannot find a source unless a search actually returned nothing; then say the search failed and offer to retry.`; }
 
 async function liveMic(){
   try{ LIVE.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}); }
@@ -2232,7 +2243,7 @@ function liveConnect(mi){
   ws.onopen=()=>{ const setup={model:"models/"+model,
       generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:liveVoiceName()}}}},
       systemInstruction:{parts:[{text:liveSys()}]},
-      tools:LS.get("paid_grounding",false)?[{googleSearch:{}},{functionDeclarations:TOOLS}]:[{functionDeclarations:TOOLS}],
+      tools:(LS.get("live_gsearch",true)||LS.get("paid_grounding",false))?[{googleSearch:{}},{functionDeclarations:TOOLS}]:[{functionDeclarations:TOOLS}],
       inputAudioTranscription:{}, outputAudioTranscription:{},
       contextWindowCompression:{slidingWindow:{}},
       sessionResumption:LIVE.handle&&LIVE.handleModel===model?{handle:LIVE.handle}:{} };
@@ -2253,6 +2264,7 @@ function liveConnect(mi){
     const why=String(ev.reason||""); 
     if(!gotSetup){ // bad model / key / handle
       if(/handle|resum/i.test(why)){ LIVE.handle=""; LS.set("live_handle",""); }
+      else if(/search|ground|tool/i.test(why)&&LS.get("live_gsearch",true)){ LS.set("live_gsearch",false); return liveConnect(mi); }
       else if(/model|not found|not supported|1008|invalid/i.test(why+ev.code)&&mi<LIVE_MODELS().length-1){ return liveConnect(mi+1); }
       if(/API key|PERMISSION|key not valid/i.test(why)){ toast("Gemini key was refused – check it in ⚙️ Settings"); return liveOff(); }
       if(/quota|RESOURCE_EXHAUSTED|rate/i.test(why)){ toast("Gemini Live free limit reached – try again later"); return liveOff(); }
@@ -3191,8 +3203,8 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.7.0";
-const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
+const NOVA_WEB_VER="1.7.2";
+const NOVA_WHATS_NEW=["🔎 Live search fixed: uses current Gemini models (old 2.5 ones were retired), Live voice mode now searches Google directly, extra backup search engines","💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
 .j170 .row{flex-wrap:wrap}.j170 .btn{padding:6px 10px;font-size:13px}.j170 .mt{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#064e3b;color:#a7f3d0;margin-left:6px}
@@ -3448,6 +3460,123 @@ setInterval(j7checkUpdate,30*60*1000); document.addEventListener("visibilitychan
 setTimeout(()=>{ try{ const hb=document.querySelector("header button[title='Teacher']"); if(hb&&!$("jobBtn")){ const b=document.createElement("button"); b.className="ib"; b.id="jobBtn"; b.title="Jobs & CV"; b.textContent="💼"; b.onclick=jobsSheet; hb.after(b); }
   const ch=$("chips"); if(ch&&!ch.querySelector(".c170")) [["💼 Jobs for me",()=>{ jSearch({}).then(r=>{ if(r.error) toast("⚠️ "+r.error); }); }],["🛒 Best deal",()=>{ const it=prompt("Which product?"); if(it) shopDeals({item:it}); }]].forEach(([t,fn])=>{ const c=document.createElement("button"); c.className="chip c170"; c.textContent=t; c.onclick=fn; ch.appendChild(c); }); }catch(e){} },1200);
 /*NOVA170_END*/
+</script>
+<script>
+/*NOVA172 v1.7.2 – phone-voice Live fallback, single mic owner, auto mic, search without Gemini, outfit colours */
+(function(){
+const NOVA_WEB_VER2="1.7.2";
+/* ---------- Gemini health: remember when the key is refused or out of quota ---------- */
+window.GEM_BAD_UNTIL=0;
+const gemBad=()=>!CFG.key||Date.now()<GEM_BAD_UNTIL;
+const _gem=gemini;
+gemini=async function(body,opts){ try{ return await _gem(body,opts); }catch(e){ const m=String(e.message||e);
+  if(m==="BAD_KEY"||m==="NO_KEY"||/429|quota|RESOURCE_EXHAUSTED|403/i.test(m)){ GEM_BAD_UNTIL=Date.now()+15*60e3; try{ TTS_BAD=true; setTimeout(()=>{ TTS_BAD=false; },15*60e3); }catch(_){} }
+  throw e; } };
+
+/* ---------- free keyless brain as a last resort, so Nova still talks when no key works ---------- */
+const FREE_AI={id:"free_ai",preset:"",type:"openai-compatible",name:"Free AI",baseUrl:"https://text.pollinations.ai/openai",apiKey:"",model:"openai",enabled:true,tools:false,builtin:true};
+const _one=aiCallOne;
+aiCallOne=async function(p,body,opts={}){ if(p.id!=="free_ai") return _one(p,body,opts);
+  const q=aiToOpenAI(body,{model:"openai",tools:false}); delete q.stream; delete q.stream_options; delete q.tools; delete q.tool_choice;
+  const ac=new AbortController(); const t=setTimeout(()=>ac.abort(),Math.min(opts.timeout||45000,60000)); const on=()=>ac.abort(); opts.signal?.addEventListener?.("abort",on);
+  try{ const r=await fetch(p.baseUrl,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify(q)});
+    const tx=await r.text(); if(!r.ok){ throw new Error(r.status===402||/FREE_LIMIT/.test(tx)?"Free AI allows 1 reply every 45 s – add a free OpenRouter or Groq key in 🔌 AI for fast replies":("Free AI "+r.status)); }
+    const j=JSON.parse(tx); const text=j.choices?.[0]?.message?.content||""; if(!text) throw new Error("empty reply");
+    try{ opts.onText?.(text); }catch(e){}
+    return {candidates:[{content:{role:"model",parts:[{text}]},finishReason:"STOP"}],_model:"free"}; }
+  finally{ clearTimeout(t); opts.signal?.removeEventListener?.("abort",on); } };
+const _chain=aiChain;
+aiChain=function(){ let c=_chain(); if(gemBad()) c=c.filter(p=>p.type!=="gemini"); if(LS.get("free_ai",true)&&!c.some(p=>p.id==="free_ai")) c=[...c,FREE_AI]; return c; };
+
+/* ---------- live web results for any brain: if Gemini's own Google Search can't run, fetch results first ---------- */
+let PREF_RUN=-1;
+const _aiCall=aiCall;
+aiCall=async function(body,opts={}){
+  try{ const first=aiChain()[0];
+    if(TRUTH.ts&&PREF_RUN!==RUNID&&navigator.onLine&&(gemBad()||(first&&first.type!=="gemini"))&&Array.isArray(body.contents)&&LAST_USER){
+      PREF_RUN=RUNID; step("🔎 Live search: "+String(LAST_USER).slice(0,50));
+      const r=await H.web_search({query:LAST_USER}).catch(()=>null);
+      const items=(r&&(r.results||r.sources))||[];
+      if(items.length) try{ TRUTH.chunks.push(...items.map(i=>({web:{uri:i.url,title:i.title,publishDate:i.date||""}}))); }catch(e){}
+      if(r&&!r.error){ const txt="LIVE WEB RESULTS for the user's question (fetched just now, "+nowStr()+"). Answer from these with the numbers and dates they give; do not say you cannot find a source:\n"+JSON.stringify(r).slice(0,6000);
+        const cs=body.contents.slice(); const li=cs.map(c=>c.role).lastIndexOf("user");
+        if(li>=0){ cs[li]={role:"user",parts:[...(cs[li].parts||[]),{text:txt}]}; body={...body,contents:cs}; } } }
+  }catch(e){}
+  return await _aiCall(body,opts); };
+
+/* ---------- one mic owner ---------- */
+let HJ_WAS=false;
+function micFree(keepHJ){ try{ EARS?.cancel(); }catch(e){} try{ REC?.abort(); }catch(e){} REC=null;
+  const b=bridge(); if(!keepHJ){ try{ if(b?.heyJarvisRunning?.()){ b.heyJarvisStop(); HJ_WAS=true; } }catch(e){} }
+  try{ b?.stopListening?.(); }catch(e){} try{ window.TvBridge?.audioReset?.(); }catch(e){} }
+window.micFree=micFree;
+const _toast=toast; toast=function(m){ if(PL.on&&/didn.t (hear|catch)|No speech|Mic busy/i.test(String(m))) return; return _toast.apply(this,arguments); };
+const _lg=listenGemini;
+listenGemini=async function(){ micFree(); return await _lg.apply(this,arguments); };
+const _listen=listen;
+listen=function(){ if(EARS) return _listen();
+  if(PL.on||CFG.ears==="gemini"&&gemBad()){ const e=CFG.ears; CFG.ears="system"; try{ return _listen(); }finally{ CFG.ears=e; } }
+  return _listen(); };
+
+/* ---------- Phone Live: hands-free talk with the phone's own recogniser + voice, works with any brain ---------- */
+const PL=window.PL={on:false,keeper:null};
+function plOn(silent){ if(PL.on) return true; micFree(); try{ if(LIVE.on) liveOffRaw(); }catch(e){}
+  PL.on=true; CONVO=true; CFG.handsfree=true; CFG.autoMic=true; save(); liveUI();
+  try{ bridge()?.keepScreenOn?.(true); }catch(e){}
+  clearInterval(PL.keeper); PL.keeper=setInterval(()=>{ if(!PL.on) return; CONVO=true;
+    if(!document.hidden&&!BUSY&&!LISTENING&&!SPEAKING&&!EARS&&(STATE==="idle"||STATE==="listen")) listen(); },1500);
+  if(!silent) toast("Live on (phone voice) – just talk. Tap the LIVE button to stop.");
+  setTimeout(()=>{ if(PL.on&&!LISTENING&&!BUSY) listen(); },300); return true; }
+function plOff(){ PL.on=false; clearInterval(PL.keeper); CONVO=false; stopListen(); liveUI(); try{ bridge()?.keepScreenOn?.(false); }catch(e){} }
+window.plOn=plOn; window.plOff=plOff;
+const liveOffRaw=liveOff, _liveOn=liveOn;
+let USER_OFF=false;
+liveOn=async function(silent){ micFree(); USER_OFF=false;
+  if(gemBad()||!navigator.mediaDevices?.getUserMedia) return plOn(silent);
+  const ok=await _liveOn(silent); if(!ok) return plOn(true);
+  // watchdog: Gemini Live must be ready within 12 s, or Nova switches to the phone voice
+  setTimeout(()=>{ if(!USER_OFF&&!PL.on&&(!LIVE.on||!LIVE.ready)){ try{ liveOffRaw(); }catch(e){} GEM_BAD_UNTIL=Math.max(GEM_BAD_UNTIL,Date.now()+5*60e3); plOn(); toast("Gemini Live isn't answering – switched to phone voice"); } },12000);
+  return true; };
+liveOff=function(){ const r=liveOffRaw(); if(!USER_OFF&&CFG.autoMic!==false&&!PL.on){ setTimeout(()=>{ if(!USER_OFF&&!LIVE.on&&!PL.on) plOn(true); },600); } return r; };
+liveToggle=function(){ unlockAudio();
+  if(LIVE.on||PL.on){ USER_OFF=true; CFG.autoMic=false; save(); if(PL.on) plOff(); if(LIVE.on) liveOffRaw(); toast("Mic off"); liveUI(); return; }
+  CFG.autoMic=true; save(); return liveOn(); };
+const _liveUI=liveUI;
+liveUI=function(){ _liveUI(); const p=$("livePill"); if(p&&PL.on){ p.textContent="● LIVE · phone"; p.classList.add("on"); }
+  const m=$("mic"); if(m&&PL.on&&!($("inp").value.trim()||PENDING.length)) m.textContent="🔴"; };
+// mic button while phone-live: tap = talk now
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&PL.on&&!LISTENING&&!BUSY&&!SPEAKING) setTimeout(()=>listen(),400); });
+// auto-connect the mic when Nova opens (unless the user turned it off)
+if(CFG.autoMic===undefined){ CFG.autoMic=true; save(); }
+setTimeout(()=>{ if(CFG.autoMic!==false&&!LIVE.on&&!PL.on){ USER_OFF=false; liveOn(true); } },3500);
+
+/* ---------- outfit colours ---------- */
+const COLS={red:[170,20,28],green:[22,130,60],blue:[28,70,190],black:[20,20,26],orange:[230,110,20],yellow:[235,195,40],white:[238,236,232],pink:[236,140,175],purple:[110,40,160],maroon:[96,16,36],navy:[18,30,80],sky:[110,175,235],teal:[18,128,124],cyan:[20,190,210],lime:[140,200,40],olive:[100,110,40],brown:[110,70,40],beige:[215,195,160],grey:[120,120,128],silver:[190,192,198],gold:[196,150,58],peach:[245,170,130],coral:[240,100,90],magenta:[200,30,140],wine:[110,20,50],mint:[150,220,190],lavender:[170,140,220],rust:[170,70,30],cream:[245,235,210],charcoal:[50,52,58]};
+const HI={laal:"red",lal:"red",hara:"green",hari:"green",neela:"blue",nila:"blue",kala:"black",kaala:"black",kali:"black",narangi:"orange",santri:"orange",peela:"yellow",pila:"yellow",safed:"white",gulabi:"pink",baingani:"purple",jamuni:"purple",asmani:"sky",bhura:"brown",sunehra:"gold",chandi:"silver",gray:"grey"};
+function ensureCol(k){ const F=window.FACE; if(!F?.OUTFITS) return null; k=String(k||"").toLowerCase().trim().replace(/\s+(colou?r|rang|dress|outfit)$/,""); k=HI[k]||k;
+  if(F.OUTFITS[k]) return k;
+  const hex=k.match(/^#?([0-9a-f]{6})$/i); if(hex){ const n=parseInt(hex[1],16), key="c"+hex[1].toLowerCase(); F.OUTFITS[key]={n:"Custom #"+hex[1],c:[n>>16&255,n>>8&255,n&255],t:[230,196,90]}; return key; }
+  if(COLS[k]){ const c=COLS[k]; const L=(c[0]+c[1]+c[2])/3; F.OUTFITS[k]={n:k[0].toUpperCase()+k.slice(1),c,t:L>170?[120,90,40]:[230,196,90]}; return k; }
+  return null; }
+window.ensureCol=ensureCol;
+const _so=H.set_outfit;
+H.set_outfit=async function(a){ const k=ensureCol(a?.outfit); if(k){ const ok=await window.FACE.setOutfit(k); return ok?{ok:true,outfit:window.FACE.OUTFITS[k].n}:{error:"This face has no changeable outfit – choose Nova (realistic) or Devi in face settings"}; } return _so(a); };
+try{ const t=TOOLS.find(x=>x.name==="set_outfit"); if(t){ t.description="Change the avatar's outfit/dress colour when the user asks (e.g. 'wear red', 'orange dress', 'kala pehno', 'saree pehno'). Any colour name works ("+Object.keys(COLS).join(", ")+"), a hex code like #ff8800, the styles goddess, redsaree, royal, black, white, pink, gold, maroon, green, purple, or next."; t.parameters.properties.outfit=S("colour name, hex code, style name, or next"); } }catch(e){}
+function outfitSheet(){ const sw=Object.entries(COLS).map(([k,c])=>`<button title="${k}" onclick="pickCol('${k}')" style="width:44px;height:44px;border-radius:50%;margin:4px;border:2px solid #fff3;background:rgb(${c.join(",")})"></button>`).join("");
+  const st=Object.entries(window.FACE?.OUTFITS||{}).filter(([k])=>!COLS[k]&&!/^c[0-9a-f]{6}$/.test(k)).map(([k,o])=>`<button class="btn" style="margin:3px" onclick="pickCol('${k}')">${esc(o.n)}</button>`).join("");
+  sheetOpen161(`<h3>👗 OUTFIT COLOUR</h3><div style="display:flex;flex-wrap:wrap;justify-content:center">${sw}</div>
+   <div class="fld"><label>Any colour</label><input type="color" id="ocC" value="#ff6a00" style="width:100%;height:44px" onchange="pickCol(this.value)"></div>
+   <div class="fld"><label>Styles</label><div style="display:flex;flex-wrap:wrap">${st}</div></div>
+   <small id="ocR" style="color:var(--mu)">Tip: just say “wear orange” or “laal dress pehno”.</small>
+   <div class="row"><button class="btn" onclick="closeSheet()">Close</button></div>`); }
+window.pickCol=async k=>{ const r=await H.set_outfit({outfit:k}); const e=$("ocR"); if(e) e.textContent=r.ok?("👗 "+r.outfit):(r.error||""); };
+window.outfitSheet=outfitSheet; SHEETS161.outfit=outfitSheet;
+try{ document.querySelectorAll('button[title="Change outfit"]').forEach(b=>{ b.onclick=null; b.removeAttribute("onclick"); b.addEventListener("click",()=>outfitSheet()); }); }catch(e){}
+
+/* ---------- release ---------- */
+try{ NOVA_WHATS_NEW.unshift("🎙 Mic connects by itself when Nova opens; phone voice takes over Live when the Gemini key fails","🔎 Live search works with any AI (OpenRouter, free AI) – results are fetched first","🎤 One mic at a time – no more clash between Hey Jarvis and Nova","👗 30 outfit colours plus any custom colour (tap 👗)"); }catch(e){}
+})();
+
 </script>
 </body>
 </html>
