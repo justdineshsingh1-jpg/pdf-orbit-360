@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.7.5">
+<meta name="nova-build" content="nova-web-v1.7.6">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -127,7 +127,7 @@ a.scard b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsi
 /* ================= storage ================= */
 const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{const v=localStorage.getItem("nv_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>localStorage.setItem("nv_"+k,JSON.stringify(v))};
-const DEF={mode:"nova",replyLang:"auto",voiceOverride:"",key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:true,autoSend:true,mailRelay:"",mailToken:"",models:"gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-latest, gemini-3.8-flash",tts:"gemini",ttsVoice:"Charon",ears:"gemini",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
+const DEF={mode:"nova",replyLang:"auto",voiceOverride:"",key:"",name:"",title:"Sir",lang:"en-IN",voice:"",rate:1,pitch:1,speak:true,handsfree:true,autoSend:true,mailRelay:"",mailToken:"",models:"gemini-4-hydrogen, gemini-3.1-flash-lite, gemini-3.5-flash-lite, gemini-3.8-flash",tts:"gemini",ttsVoice:"Charon",ears:"gemini",briefing:"08:00",city:"",engine:"auto",localModel:"e2b"};
 let CFG=Object.assign({},DEF,LS.get("cfg",{}));
 if(/2\.5-flash|gemini-flash-latest,/.test(CFG.models)&&!LS.get("models_tested",0)) CFG.models=DEF.models; // v3 migration
 const MODES={
@@ -165,7 +165,7 @@ const bridge=()=>window.AndroidBridge||null;
 async function nextFace(){ const F=window.FACE; if(!F?.FACES||!F.ready){ toast("Face is still loading…"); return; } const ids=Object.keys(F.FACES); let i=ids.indexOf(CFG.face); if(i<0) i=0;
   for(let k=1;k<=ids.length;k++){ const id=ids[(i+k)%ids.length]; toast("Loading "+F.FACES[id]+"…"); if(await F.setFace(id)){ CFG.face=id; save(); onFaceChanged(); toast(F.FACES[id]); const s=document.getElementById("sFace"); if(s) s.value=id; return; } } }
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display="none",2600);}
-const GROUND_DEF=["gemini-3.5-flash-lite","gemini-3.8-flash","gemini-3.1-flash-lite","gemini-flash-lite-latest"];   // 2.5 models were retired/restricted on 1 Dec 2026
+const GROUND_DEF=["gemini-4-hydrogen","gemini-3.5-flash-lite","gemini-3.8-flash","gemini-3.1-flash-lite","gemini-flash-lite-latest"];   // 2.5 models were retired/restricted on 1 Dec 2026
 const GROUND_MODELS=()=>{ const own=(LS.get("ground_models",[])||[]).filter(m=>!/2\.0|2\.5/.test(m)); const fromCfg=String(CFG.models||"").split(",").map(x=>x.trim()).filter(m=>/^gemini/.test(m)&&!/live|tts|audio|image|2\.0|2\.5/.test(m));
   return [...own,...GROUND_DEF,...fromCfg].filter((v,i,a)=>v&&a.indexOf(v)===i).slice(0,5); };
 const nowStr=()=>new Date().toLocaleString("en-IN",{weekday:"long",year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"});
@@ -186,7 +186,7 @@ async function gemini(body,{signal,timeout=40000,hedge=2500,onText,key,models:mL
     const ac=new AbortController(); ctrls.push(ac); running++;
     try{
       for(let attempt=0;attempt<2;attempt++){
-        const think=/gemini-3/.test(m)&&!body.generationConfig?.thinkingConfig&&!NOTHINK[m];
+        const think=/gemini-[34]/.test(m)&&!body.generationConfig?.thinkingConfig&&!NOTHINK[m];
         const send={...body,...(think?{generationConfig:{...(body.generationConfig||{}),thinkingConfig:{thinkingLevel:body._think||"minimal"}}}:{})}; delete send._think;
         let r,t;
         try{ r=await fetch(API+m+(onText?":streamGenerateContent?alt=sse":":generateContent"),{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":KEY},body:JSON.stringify(send)});
@@ -248,7 +248,7 @@ const AI_PRESETS={
   gemini:{type:"gemini",name:"Gemini",baseUrl:"https://generativelanguage.googleapis.com/v1beta",model:""},
   openai:{type:"openai-compatible",name:"OpenAI",baseUrl:"https://api.openai.com/v1",model:"gpt-4o-mini",usage:1},
   openrouter:{type:"openai-compatible",name:"OpenRouter",baseUrl:"https://openrouter.ai/api/v1",model:"meta-llama/llama-3.3-70b-instruct",usage:1},
-  groq:{type:"openai-compatible",name:"Groq",baseUrl:"https://api.groq.com/openai/v1",model:"llama-3.3-70b-versatile",usage:1},
+  groq:{type:"openai-compatible",name:"Groq",baseUrl:"https://api.groq.com/openai/v1",model:"openai/gpt-oss-20b",usage:1},
   together:{type:"openai-compatible",name:"Together",baseUrl:"https://api.together.xyz/v1",model:"meta-llama/Llama-3.3-70B-Instruct-Turbo",usage:0},
   anthropic:{type:"anthropic",name:"Anthropic",baseUrl:"https://api.anthropic.com/v1/messages",model:"claude-sonnet-4-5"},
   custom:{type:"openai-compatible",name:"Custom (OpenAI-compatible)",baseUrl:"https://",model:"",usage:0}
@@ -788,11 +788,12 @@ async function run(text,{silent=false}={}){
   const onText=t=>{ ans.innerHTML=md(t)+'<span class="cur">▍</span>'; scroll(); };
   let SS=null; const onTextL=t=>{ onText(t); if(!CFG.speak||ABORT?.signal.aborted||myRun!==RUNID) return;   // offline: speak each sentence as soon as it is written
     if(!SS){ SS=sayStream(myRun); if(SS&&TS) SS.say(navigator.onLine?NOVERIFY_PREFIX:OFFLINE_PREFIX,false); } SS?.push(t); };
+  const onTextC=t=>{ onText(t); if(!CFG.speak||CFG.fastVoice===false||ABORT?.signal.aborted||myRun!==RUNID) return; if(!SS) SS=sayStream(myRun); SS?.push(t); };
   try{
     const tS=Date.now();
     if(engine==="local"){ final=await runLocal(text,img,onTextL); offAns=true; }
     else{
-      try{ final=await runCloud(text,img,onText); }
+      try{ final=await runCloud(text,img,onTextC); }
       catch(e){
         if(e.name==="AbortError"||ABORT?.signal.aborted) throw e;
         if(CFG.engine==="auto"&&localOK&&e.name==="ModelsFailed"){ step("☁️ Cloud failed – switching to on-device model"); final=await runLocal(text,img,onTextL); offAns=true; }
@@ -1378,7 +1379,7 @@ function pickVoice(){const v=voices();const fem=FEMALE_V.includes(voiceName());i
   const g=v.filter(x=>x.lang.replace("_","-").startsWith(L.slice(0,2)));const fv=g.find(x=>(/female|woman|heera|swara|kalpana|veena|zira|samantha|google.*hindi/i.test(x.name))===fem);
   return v.find(x=>x.name===CFG.voice)||fv||g[0]||v.find(x=>/en-GB/i.test(x.lang)&&/male|daniel|george|arthur/i.test(x.name))||v.find(x=>x.lang===CFG.lang)||v.find(x=>/en-GB/.test(x.lang))||v[0];}
 function clean(t){return t.replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/https?:\/\/\S+/g,"").replace(/[*#`_>|]/g,"").replace(/^[-•]\s*/gm,"").replace(/\s+/g," ").trim();}
-const TTS_MODELS=["gemini-3.8-flash-lite-tts","gemini-3.1-flash-tts-preview","gemini-2.5-flash-preview-tts"];
+const TTS_MODELS=["gemini-3.8-flash-lite-tts","gemini-3.8-flash-tts","gemini-3.1-flash-tts-preview"];
 let AUDIO=null, TTS_BAD=false;
 function pcmToWav(b64,rate=24000){const pcm=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const buf=new ArrayBuffer(44+pcm.length),v=new DataView(buf);
   const w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));w(0,"RIFF");v.setUint32(4,36+pcm.length,true);w(8,"WAVE");w(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
@@ -1694,7 +1695,7 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
 async function testKey(){const k=$("sKey").value.trim();const o=$("keyRes");if(!k){o.textContent="Paste a key first.";return;}
   o.textContent="Checking with Google…";
   try{const names=await listModels(k);
-    const want=["gemini-3.1-flash-lite","gemini-3.5-flash-lite","gemini-flash-lite-latest","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3.5-flash","gemini-flash-latest","gemini-2.5-flash-lite"];
+    const want=["gemini-4-hydrogen","gemini-3.1-flash-lite","gemini-3.5-flash-lite","gemini-flash-lite-latest","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3.5-flash","gemini-flash-latest","gemini-2.5-flash-lite"];
     const cand=[...want.filter(n=>names.includes(n)),...pickLadder(names).filter(n=>!want.includes(n))].slice(0,8);
     const res=[];
     await Promise.all(cand.map(async m=>{const t0=Date.now();
@@ -2129,7 +2130,7 @@ try{ setTimeout(()=>{ hudSync(); const ch=$("chips"); if(ch&&!ch.querySelector("
 /* ================= Nova Live: Gemini Live real-time voice (one switch: ON = always listening, OFF = mic off) ================= */
 const LIVE={on:false,ws:null,ctx:null,stream:null,proc:null,handle:LS.get("live_handle",""),model:"",tries:0,
   uBub:null,nBub:null,uTxt:"",nTxt:"",spk:false,tSent:0,retry:null,ready:false,pctx:null,pT:0,srcs:[],lastAudio:0};
-const LIVE_MODELS=()=>[CFG.liveModel||"gemini-4-live","gemini-3.8-live","gemini-live-2.5-flash-native-audio"].filter((v,i,a)=>v&&a.indexOf(v)===i);
+const LIVE_MODELS=()=>[CFG.liveModel||"gemini-live-1","gemini-live-1","gemini-4-live","gemini-3.8-live","gemini-2.5-flash-native-audio-preview-12-2025"].filter((v,i,a)=>v&&a.indexOf(v)===i);
 const b64=buf=>{ let s=""; const u=new Uint8Array(buf); for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
 const unb64=s=>{ const bin=atob(s); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u.buffer; };
 
@@ -2274,6 +2275,7 @@ function liveConnect(mi){
       if(/handle|resum/i.test(why)){ LIVE.handle=""; LS.set("live_handle",""); }
       else if(/model|not found|not supported|1008|invalid/i.test(why+ev.code)&&mi<LIVE_MODELS().length-1){ return liveConnect(mi+1); }
       if(/API key|PERMISSION|key not valid/i.test(why)){ toast("Gemini key was refused – check it in ⚙️ Settings"); return liveOff(); }
+      if(/quota|RESOURCE_EXHAUSTED|rate/i.test(why)&&mi<LIVE_MODELS().length-1){ return liveConnect(mi+1); }
       if(/quota|RESOURCE_EXHAUSTED|rate/i.test(why)){ toast("Gemini Live free limit reached – try again later"); return liveOff(); }
     }
     LIVE.tries++; const d=Math.min(500*LIVE.tries,8000); if(LIVE.tries>8){ toast("Live disconnected: "+(why||ev.code)); return liveOff(); }
@@ -3210,7 +3212,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.7.5";
+const NOVA_WEB_VER="1.7.6";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
@@ -3669,11 +3671,11 @@ try{ NOVA_WHATS_NEW.unshift("🔎 Search a topic: tap 🔎 – Nova reads severa
 (function(){
 const gemOK=()=>!!CFG.key&&!(Date.now()<(window.GEM_BAD_UNTIL||0));
 function orProv(){ try{ return aiLoad().find(p=>p.enabled!==false&&p.apiKey&&/openrouter\.ai/.test(p.baseUrl||"")); }catch(e){ return null; } }
-function seAvailable(){ return !!navigator.mediaDevices?.getUserMedia&&(gemOK()||!!orProv()); }
+function seAvailable(){ return !!navigator.mediaDevices?.getUserMedia&&(gemOK()||!!orProv()||!!window.SE_EXTRA?.()); }
 window.seAvailable=seAvailable;
 const TPROMPT="Transcribe this voice note exactly as spoken. It may be English, Hindi, Bhojpuri, Maithili, Assamese, Bengali or another Indian language, or a mix; keep the original language and its native script (Devanagari for Hindi/Bhojpuri/Maithili). Output ONLY the words. If there is no speech, output [silence].";
 async function transcribe(b64){
-  if(gemOK()){ try{ const j=await gemini({contents:[{role:"user",parts:[{text:TPROMPT},{inline_data:{mime_type:"audio/wav",data:b64}}]}],_think:"minimal"},{timeout:20000}); const t=partsText(j.candidates?.[0]).trim(); if(t) return t; }catch(e){} }
+  if(gemOK()){ try{ const j=await gemini({contents:[{role:"user",parts:[{text:TPROMPT},{inline_data:{mime_type:"audio/wav",data:b64}}]}],_think:"minimal"},{timeout:12000,hedge:1500,models:["gemini-3.1-flash-lite","gemini-3.5-flash-lite","gemini-4-hydrogen"]}); const t=partsText(j.candidates?.[0]).trim(); if(t) return t; }catch(e){} }
   const p=orProv(); if(p){ for(const m of [LS.get("or_ears","google/gemini-3.1-flash-lite"),"google/gemini-3.5-flash-lite","google/gemini-3.8-flash"]){
     try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),25000);
       const r=await fetch(aiBase(p)+"/chat/completions",{method:"POST",signal:ac.signal,headers:aiHeaders(p),body:JSON.stringify({model:m,temperature:0,messages:[{role:"user",content:[{type:"text",text:TPROMPT},{type:"input_audio",input_audio:{data:b64,format:"wav"}}]}]})});
@@ -3694,11 +3696,11 @@ async function seStart(){ if(SE.on) return true;
     const th=Math.min(0.07,Math.max(0.02,nf*3)); hot=rms>th?hot+1:0;
     if(!voiced&&hot>=2){ voiced=true; t0=now; lastV=now; chunks=pre.slice(); pre=[]; if(STATE==="idle") setState("listen"); }
     if(voiced){ chunks.push(d); if(rms>th) lastV=now;
-      if(now-lastV>1200||now-t0>25000){ const c=chunks; voiced=false; hot=0; chunks=[]; if(now-t0>600) seSend(c,rate); else if(STATE==="listen") setState("idle"); } } };
+      if(now-lastV>(window.SE_END||1200)||now-t0>25000){ const c=chunks; voiced=false; hot=0; chunks=[]; if(now-t0>600) seSend(c,rate); else if(STATE==="listen") setState("idle"); } } };
   const mute=SE.ctx.createGain(); mute.gain.value=0; src.connect(SE.proc); SE.proc.connect(mute); mute.connect(SE.ctx.destination);
   SE.on=true; return true; }
 async function seSend(chunks,rate){ SE.sending=true; setState("think"); $("state").textContent="Understanding…";
-  try{ const b64=await blobB64(encodeWav(chunks,rate,16000)); let t=(await transcribe(b64)).replace(/^["“]|["”]$/g,"").trim();
+  try{ const b64=await blobB64(encodeWav(chunks,rate,16000)); let t=(await (window.SE_STT?window.SE_STT(b64,chunks,rate,transcribe):transcribe(b64))).replace(/^["“]|["”]$/g,"").trim();
     SE.sending=false; if(!t||/\[silence\]/i.test(t)){ setState("idle"); return; } run(t); }
   catch(e){ SE.sending=false; setState("idle"); } }
 function seStop(){ SE.on=false; try{ SE.proc&&(SE.proc.onaudioprocess=null); SE.proc?.disconnect(); }catch(e){} try{ SE.stream?.getTracks().forEach(t=>t.stop()); }catch(e){} try{ SE.ctx?.close(); }catch(e){} SE.stream=SE.ctx=SE.proc=null; try{ window.TvBridge?.audioReset?.(); }catch(e){} }
@@ -3983,6 +3985,169 @@ table.m5t{border-collapse:collapse;margin:6px 0;font-size:13px;display:block;ove
 details.m5d summary{cursor:pointer}details.m5d pre{border-radius:8px;margin-top:4px}`; document.head.appendChild(st);
 
 try{ NOVA_WHATS_NEW.unshift("🧭 Agent: Nova now picks a Research, Coding, Writing or Data specialist for each request (tap 🧭 Agent to choose)","💭 Deep think: multi-step questions get a plan, checked steps and 'How I worked it out'","🧠 Memory manager: search, edit, delete or pause what Nova remembers (tap 🧠)","🛡 Safety: hidden instructions in web pages are ignored, and Nova asks before acting on them","🧪 Code sandbox: Nova can run JavaScript to check maths and data; code in answers has Copy and ▶ Run","🎨 Images: say 'draw a …' or tap 🎨 Image (free, one picture per 45 s)"); }catch(e){}
+})();
+</script>
+<script>
+/*NOVA176 v1.7.6 – ⚡ fast voice: replies are spoken while they are still being written, neural voices stream sentence by sentence, open-source on-device voice (Kokoro) and ears (Whisper), free Groq Whisper ears, newest Gemini models (Gemini Live 1 / Gemini 4) */
+(function(){
+/* ---------- 0. one-time migrations ---------- */
+if(!LS.get("v176",0)){
+  try{ if(!CFG.liveModel||["gemini-4-live","gemini-3.8-live","gemini-live-2.5-flash-native-audio"].includes(CFG.liveModel)) CFG.liveModel="gemini-live-1"; }catch(e){}
+  try{ const ms=String(CFG.models||"").split(",").map(x=>x.trim()).filter(m=>m&&!/2\.5-/.test(m)&&m!=="gemini-4-hydrogen"); CFG.models=["gemini-4-hydrogen",...ms].join(", "); }catch(e){}
+  try{ const P=aiLoad(); let ch=false; P.forEach(p=>{ if(/api\.groq\.com/.test(p.baseUrl||"")&&/llama-3\.[13]/.test(p.model||"")){ p.model="openai/gpt-oss-20b"; ch=true; } }); if(ch) aiSave(P); }catch(e){}
+  if(CFG.fastVoice===undefined) CFG.fastVoice=true;
+  LS.set("v176",1); try{ save(); }catch(e){} }
+
+/* ---------- 1. settings ---------- */
+const V=()=>Object.assign({end:700,ears:"auto",whisper:"onnx-community/whisper-base"},LS.get("fv",{}));
+function applyV(){ window.SE_END=+V().end||700; }
+function setV(o){ LS.set("fv",Object.assign(V(),o)); applyV(); }
+applyV();
+const gpu=()=>!!navigator.gpu;
+const TF=window.TF176={lib:null,asr:null,aload:null,kok:null,kload:null};
+
+/* ---------- 2. free Groq Whisper ears (about a third of a second) ---------- */
+function groqKey(){ try{ const p=aiLoad().find(p=>p.apiKey&&/api\.groq\.com/.test(p.baseUrl||"")); if(p) return p.apiKey; }catch(e){} return LS.get("groq_key",""); }
+function groqSave(k){ k=String(k||"").trim(); LS.set("groq_key",k); if(!k) return;
+  try{ const P=aiLoad(); let p=P.find(p=>/api\.groq\.com/.test(p.baseUrl||"")); if(!p){ p=aiNew("groq"); P.push(p); } p.apiKey=k; if(!p.model||/llama-3\.[13]/.test(p.model)) p.model="openai/gpt-oss-20b"; p.enabled=true; aiSave(P); }catch(e){} }
+const HALLU=/^(?:thank you\.?|thanks\.?|thanks for watching!?|thank you for watching!?|you|bye\.?|\.+|\[.*\]|\(.*\))$/i;
+async function groqSTT(wav){ const k=groqKey(); if(!k||!navigator.onLine||Date.now()<(groqSTT.bad||0)) return null;
+  const fd=new FormData(); fd.append("file",wav,"speech.wav"); fd.append("model","whisper-large-v3-turbo"); fd.append("response_format","json"); fd.append("temperature","0");
+  const iso={en:"en",hi:"hi",as:"as",bn:"bn"}[CFG.replyLang]; if(iso) fd.append("language",iso);
+  const ac=new AbortController(), to=setTimeout(()=>ac.abort(),7000);
+  try{ const r=await fetch("https://api.groq.com/openai/v1/audio/transcriptions",{method:"POST",headers:{Authorization:"Bearer "+k},body:fd,signal:ac.signal});
+    if(r.status===429){ groqSTT.bad=Date.now()+60000; return null; }
+    if(r.status===401||r.status===403){ groqSTT.bad=Date.now()+3600e3; toast("Groq key was refused – check it in ⚡ Voice"); return null; }
+    if(!r.ok) return null; const j=await r.json(); const t=String(j.text||"").trim(); return HALLU.test(t)?"":t; }
+  catch(e){ return null; } finally{ clearTimeout(to); } }
+
+/* ---------- 3. open-source on-device ears: Whisper (transformers.js, runs on the phone, no key) ---------- */
+async function tfLib(){ if(!TF.lib){ TF.lib=await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm"); try{ TF.lib.env.allowLocalModels=false; }catch(e){} } return TF.lib; }
+async function asrLoad(onP){ if(TF.asr) return TF.asr; if(TF.aload) return TF.aload;
+  TF.aload=(async()=>{ const {pipeline}=await tfLib(); const id=V().whisper;
+    try{ if(!gpu()) throw 0; TF.asr=await pipeline("automatic-speech-recognition",id,{device:"webgpu",dtype:{encoder_model:"fp32",decoder_model_merged:"q4"},progress_callback:onP}); }
+    catch(e){ TF.asr=await pipeline("automatic-speech-recognition",id,{device:"wasm",dtype:"q8",progress_callback:onP}); }
+    LS.set("fv_asr_ok",1); return TF.asr; })();
+  try{ return await TF.aload; }catch(e){ TF.aload=null; throw e; } }
+function to16k(chunks,rate){ const len=chunks.reduce((a,c)=>a+c.length,0), all=new Float32Array(len); let o=0; chunks.forEach(c=>{ all.set(c,o); o+=c.length; });
+  if(rate===16000) return all; const r=rate/16000, n=Math.floor(len/r), out=new Float32Array(n); for(let i=0;i<n;i++) out[i]=all[Math.floor(i*r)]; return out; }
+async function localSTT(chunks,rate){ if(!TF.asr&&!LS.get("fv_asr_ok",0)) return null;
+  try{ const asr=await asrLoad(); const o=await asr(to16k(chunks,rate),/whisper/.test(V().whisper)?{task:"transcribe",chunk_length_s:30}:{}); const t=String(o?.text||"").trim(); return HALLU.test(t)?"":t; }catch(e){ return null; } }
+
+/* which ears: Groq (free key) → Gemini / OpenRouter → on-device Whisper. "local" puts Whisper first. */
+window.SE_EXTRA=()=>!!groqKey()||!!LS.get("fv_asr_ok",0);
+window.SE_STT=async(b64,chunks,rate,fallback)=>{ const mode=V().ears; let t;
+  if(mode==="local"||!navigator.onLine){ t=await localSTT(chunks,rate); if(t!=null&&(t||mode==="local")) return t; }
+  if(groqKey()){ t=await groqSTT(encodeWav(chunks,rate,16000)); if(t!=null) return t; }
+  try{ t=await fallback(b64); if(t) return t; }catch(e){}
+  if(mode!=="local"){ t=await localSTT(chunks,rate); if(t) return t; }
+  return ""; };
+
+/* ---------- 4. open-source on-device voice: Kokoro-82M (English) ---------- */
+async function kokLoad(onP){ if(TF.kok) return TF.kok; if(TF.kload) return TF.kload;
+  TF.kload=(async()=>{ const {KokoroTTS}=await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js"); const id="onnx-community/Kokoro-82M-v1.0-ONNX";
+    let m; try{ if(!gpu()) throw 0; m=await KokoroTTS.from_pretrained(id,{dtype:"fp32",device:"webgpu",progress_callback:onP}); }
+    catch(e){ m=await KokoroTTS.from_pretrained(id,{dtype:"q8",device:"wasm",progress_callback:onP}); }
+    TF.kok=m; LS.set("fv_kok_ok",1); return m; })();
+  try{ return await TF.kload; }catch(e){ TF.kload=null; throw e; } }
+const KVOICES=[["af_heart","Heart (female, US)"],["af_bella","Bella (female, US)"],["bf_emma","Emma (female, UK)"],["am_michael","Michael (male, US)"],["bm_george","George (male, UK butler)"],["bm_fable","Fable (male, UK)"]];
+const kVoice=()=>LS.get("fv_kvoice","")||(faceG()==="f"?"af_heart":"bm_george");
+async function kokoroTTS(t){ try{ if(/[^\x00-\u024F\u2000-\u206F\u20B9]/.test(t)) return null;   // Kokoro speaks English only: other scripts use the phone voice
+    const m=TF.kok||(LS.get("fv_kok_ok",0)?await kokLoad():null); if(!m) return null;
+    const a=await m.generate(t,{voice:kVoice(),speed:+CFG.rate||1}); return a.toBlob(); }catch(e){ return null; } }
+window.kokoroTTS=kokoroTTS;
+
+/* ---------- 5. neural voices streamed sentence by sentence (next sentence is made while this one plays) ---------- */
+function engSynth(){ const t=CFG.tts;
+  if(t==="kokoro") return x=>kokoroTTS(x);
+  if(t==="gemini"&&CFG.key&&navigator.onLine&&!TTS_BAD) return x=>gemCached(x,curMood(x));
+  if(t==="azure"&&CFG.azKey&&navigator.onLine) return x=>azureTTS(x);
+  return null; }
+function playPhone(t,cb){ const g=SPK, L=sayLang(t), b=bridge(); try{ window.FACE?.ready&&FACE.lipsText(t); }catch(e){}
+  if(b?.ttsSpeak){ TTS_GEN=SPK; TTS_DONE=()=>{ if(g===SPK) cb(); }; let ok=false; try{ ok=b.ttsSpeak(t,L,+CFG.rate||1,+CFG.pitch||1); }catch(e){} if(!ok){ TTS_DONE=null; cb(); } return; }
+  if(window.speechSynthesis){ const u=new SpeechSynthesisUtterance(t); const v=typeof pickVoice==="function"?pickVoice():null; if(v){ u.voice=v; u.lang=v.lang; } else u.lang=L; u.rate=+CFG.rate||1; u.pitch=+CFG.pitch||1; u.onend=u.onerror=()=>{ if(g===SPK) cb(); }; speechSynthesis.speak(u); return; }
+  cb(); }
+function playBlob(b,t,cb){ AUDIO=AUDIO||new Audio(); const g=SPK, url=URL.createObjectURL(b); let fired=false;
+  const end=ok=>{ if(fired) return; fired=true; try{ URL.revokeObjectURL(url); }catch(e){} if(g!==SPK) return; ok?cb():playPhone(t,cb); };
+  AUDIO.onended=()=>end(true); AUDIO.onerror=()=>end(false); AUDIO.src=url; try{ window.FACE?.ready&&FACE.lipsText(t); }catch(e){} AUDIO.play().catch(()=>end(false)); }
+function vxStream(runId,synth){
+  const S={runId,gen:-1,seen:0,buf:"",items:[],playing:false,synthing:false,started:false,ended:false,done:null,t0:Date.now(),tFirst:0,said:[]};
+  S.alive=()=>S.gen===SPK&&S.runId===RUNID&&!(typeof LIVE!=="undefined"&&LIVE.on)&&!(typeof TEACH!=="undefined"&&TEACH.lessonRun===S.runId);
+  const fin=()=>{ if(!S.alive()) return; SPEAKING=false; try{ window.FACE?.stop(); }catch(e){} setState("idle"); const d=S.done; S.done=null; d?.(); };
+  const start=it=>{ it.started=true; S.synthing=true; it.p=Promise.resolve().then(()=>S.alive()?synth(it.t):null).catch(()=>null); it.p.then(()=>{ S.synthing=false; pump(); }); return it.p; };
+  const pump=()=>{ if(S.synthing||!S.alive()) return; const it=S.items.find(x=>!x.started); if(it) start(it); };
+  const next=()=>{ if(!S.alive()) return; const it=S.items.shift(); if(!it){ S.playing=false; if(S.ended) fin(); return; } S.playing=true;
+    (it.p||start(it)).then(b=>{ if(!S.alive()) return; SPEAKING=true; setState("speak"); b?playBlob(b,it.t,next):playPhone(it.t,next); }); };
+  S.say=(raw,last)=>{ const t=clean(faceText(typeof speechSan==="function"?speechSan(raw):raw).text);
+    if(t){ S.said.push(t); try{ typeof hudCaption==="function"&&hudCaption(t,S.said.length>1); }catch(e){} }
+    if(!S.started){ if(!t){ if(last) S.ended=true; return; } S.started=true; hushAll(); voiceClaim(); S.gen=SPK; SPEAKING=true; setState("speak"); TTS_GEN=SPK; TTS_DONE=null; S.tFirst=Date.now(); try{ window.FACE?.mood(curMood(t)); }catch(e){} }
+    if(!S.alive()) return;
+    if(t){ const lastIt=S.items[S.items.length-1];   // join short sentences that are still waiting, so fewer voice requests are made
+      if(lastIt&&!lastIt.started&&lastIt.t.length+t.length<240) lastIt.t+=" "+t; else S.items.push({t,p:null,started:false}); pump(); }
+    if(last) S.ended=true;
+    if(!S.playing) next(); };
+  S.push=full=>{ if(S.ended) return; full=String(full||""); if(full.length<S.seen) S.seen=0; const add=full.slice(S.seen); S.seen=full.length; S.buf+=add;
+    if(/^\s*CALL/.test(S.buf)) return; const [ss,rest]=sayCut(S.buf,false); S.buf=rest; for(const x of ss) S.say(x,false);
+    if(!S.started&&S.buf.length>70){ const k=S.buf.slice(0,140).search(/[,;:—–]\s[^,;:—–]*$/); if(k>20){ S.say(S.buf.slice(0,k+1),false); S.buf=S.buf.slice(k+1); } } };
+  S.end=done=>{ if(S.ended) return; S.done=done; const rest=S.buf.replace(/^CALL.*$/gm,"").trim(); S.buf="";
+    if(!S.started&&!rest){ S.ended=true; return false; }
+    const [ss]=sayCut(rest,true); if(!ss.length) S.say("",true); else ss.forEach((x,i)=>S.say(x,i===ss.length-1)); S.ended=true; return true; };
+  S.firstMs=()=>S.tFirst?S.tFirst-S.t0:-1;
+  return S; }
+const _ss=sayStream;
+sayStream=function(runId){ if(!CFG.speak||(typeof LIVE!=="undefined"&&LIVE.on)) return null;
+  if(CFG.tts==="eleven") return null;   // ElevenLabs still speaks the whole reply at the end
+  const syn=(CFG.tts&&CFG.tts!=="phone")?engSynth():null;
+  return syn?vxStream(runId,syn):_ss(runId); };
+// plain speak() with the Kokoro voice (short answers, commands)
+const _sp=speak;
+speak=function(t,done,o){ if(CFG.tts==="kokoro"&&!o&&CFG.speak&&!(typeof LIVE!=="undefined"&&LIVE.on)&&(TF.kok||LS.get("fv_kok_ok",0))){ const S=vxStream(RUNID,kokoroTTS); S.push(String(t||"")); if(S.end(done)!==false) return; }
+  return _sp.apply(this,arguments); };
+
+/* ---------- 6. ⚡ Voice sheet ---------- */
+function pct(p){ return p&&p.status==="progress"&&p.total?Math.round(p.loaded/p.total*100):null; }
+async function fvDl(kind){ const o=$("fvDl_"+kind); const set=x=>{ if(o) o.textContent=x; };
+  try{ set("Starting download…"); const cb=p=>{ const n=pct(p); if(n!=null) set("Downloading "+(p.file||"").split("/").pop()+" · "+n+"%"); };
+    if(kind==="kok"){ await kokLoad(cb); set("✅ Ready – Kokoro voice works offline now"); }
+    else { await asrLoad(cb); set("✅ Ready – on-device ears work offline now"); }
+  }catch(e){ set("❌ Couldn't load: "+String(e?.message||e).slice(0,120)+". Your phone may not support it – keep the other options."); } }
+function useV(k){ CFG.tts=k; TTS_BAD=false; save(); fvSheet(); unlockAudio(); setTimeout(()=>fvTest(),150); }
+function fvTest(){ unlockAudio(); const t=CFG.replyLang==="hi"?"नमस्ते, मैं तैयार हूँ। आज मैं आपकी क्या मदद करूँ?":"Hello, I'm ready. My voice now starts while I'm still thinking. What can I do for you?";
+  RUNID++; const S=sayStream(RUNID); if(S){ S.push(t); if(S.end(()=>{})!==false) return; } speak(t); }
+function fvSheet(){ const v=V(), live=CFG.liveModel||"gemini-live-1", eng=CFG.tts||"phone";
+  const b=(on,txt,js)=>`<button class="btn ${on?"pri":""}" style="margin:3px" onclick="${js}">${txt}</button>`;
+  const ears=groqKey()?"Groq Whisper (free, fastest)":(CFG.key?"Gemini":"OpenRouter / Gemini");
+  sheetOpen161(`<h3>⚡ FAST VOICE</h3>
+  <div style="font-size:13px;color:var(--mu);margin-bottom:8px">Right now: ears = <b>${esc(v.ears==="local"&&LS.get("fv_asr_ok",0)?"On-device Whisper":ears)}</b> · voice = <b>${esc({phone:"Phone voice",kokoro:"Kokoro (open-source)",gemini:"Gemini 3.8 TTS",azure:"Microsoft neural",eleven:"ElevenLabs"}[eng]||eng)}</b> · Live model = <b>${esc(live)}</b></div>
+  <div class="fld"><label>🟢 Real-time talk (Gemini Live – hears and speaks in under a second)</label>
+   <div>${["gemini-live-1","gemini-4-live","gemini-3.8-live"].map(m=>b(live===m,m,`CFG.liveModel='${m}';save();fvSheet()`)).join("")}</div>
+   <button class="btn pri" style="margin-top:6px" onclick="closeSheet();try{liveToggle()}catch(e){}">${(typeof LIVE!=="undefined"&&LIVE.on)?"Stop Live":"Start Live"}</button>
+   <small style="display:block;color:var(--mu)">Needs a Gemini key. If Gemini fails, Live switches to the free path below by itself.</small></div>
+  <div class="fld"><label>Speak while thinking</label>${b(CFG.fastVoice!==false,"On – first words in about a second",`CFG.fastVoice=true;save();fvSheet()`)}${b(CFG.fastVoice===false,"Off",`CFG.fastVoice=false;save();fvSheet()`)}</div>
+  <div class="fld"><label>Voice</label>
+   ${b(eng==="phone","📱 Phone voice – instant, offline, every language",`useV('phone')`)}
+   ${b(eng==="kokoro","🧩 Kokoro – open-source, on this phone, English",`useV('kokoro')`)}
+   ${b(eng==="gemini","✨ Gemini 3.8 TTS – natural, needs key",`useV('gemini')`)}
+   ${CFG.azKey?b(eng==="azure","Microsoft neural",`useV('azure')`):""}
+   ${eng==="kokoro"?`<div style="margin-top:6px">${KVOICES.map(([id,n])=>b(kVoice()===id,n,`LS.set('fv_kvoice','${id}');fvSheet();fvTest()`)).join("")}</div>
+   <button class="btn" onclick="fv176.dl('kok')">${LS.get("fv_kok_ok",0)?"✅ Downloaded – reload":"⬇️ Download Kokoro (about 90 MB, once)"}</button><div id="fvDl_kok" style="font-size:12px;color:var(--mu)"></div>
+   <small style="display:block;color:var(--mu)">Hindi and Assamese sentences still use the phone voice.</small>`:""}
+   <button class="btn" style="margin-top:6px" onclick="fv176.test()">▶ Test voice</button></div>
+  <div class="fld"><label>Ears (hands-free listening)</label>
+   ${b(v.ears!=="local","Auto: Groq → Gemini → on-device",`fv176.set({ears:'auto'});fvSheet()`)}${b(v.ears==="local","On-device Whisper first (open-source, offline)",`fv176.set({ears:'local'});fvSheet()`)}
+   <div style="margin-top:6px"><input id="fvGroq" type="password" placeholder="Free Groq key (gsk_…)" value="${esc(groqKey())}"><button class="btn pri" style="margin-top:6px" onclick="fv176.groq($('fvGroq').value);toast('Groq key saved');fvSheet()">Save Groq key</button>
+   <small style="display:block;color:var(--mu)">Free key at console.groq.com/keys – Whisper turns your voice into text in about 0.3 s, and Groq also becomes a free backup brain.</small></div>
+   <div style="margin-top:6px">${b(v.whisper==="onnx-community/whisper-base","Whisper base – all languages",`fv176.set({whisper:'onnx-community/whisper-base'});TF176.asr=null;fvSheet()`)}${b(v.whisper==="onnx-community/moonshine-base-ONNX","Moonshine – English, fastest",`fv176.set({whisper:'onnx-community/moonshine-base-ONNX'});TF176.asr=null;fvSheet()`)}</div>
+   <button class="btn" onclick="fv176.dl('asr')">${LS.get("fv_asr_ok",0)?"✅ Downloaded – reload":"⬇️ Download on-device ears (about 80 MB, once)"}</button><div id="fvDl_asr" style="font-size:12px;color:var(--mu)"></div></div>
+  <div class="fld"><label>Reply after you stop talking</label>${[500,700,1000,1200].map(ms=>b(+v.end===ms,(ms/1000)+" s",`fv176.set({end:${ms}});fvSheet()`)).join("")}<small style="display:block;color:var(--mu)">Shorter is faster; pick 1 s if Nova cuts you off.</small></div>`); }
+window.fv176={sheet:fvSheet,dl:fvDl,test:fvTest,set:o=>setV(o),groq:groqSave};
+window.fvSheet=fvSheet; SHEETS161.fastvoice=fvSheet;
+setTimeout(()=>{ try{ if(!$("fvBtn")){ const ref=$("otaBtn")||$("tsBtn")||$("jobBtn")||document.querySelector("header button[title='Teacher']"); if(ref){ const bt=document.createElement("button"); bt.className="ib"; bt.id="fvBtn"; bt.title="Fast voice"; bt.textContent="⚡"; bt.onclick=fvSheet; ref.after(bt); } } }catch(e){} },3200);
+
+/* ---------- 7. warm up the on-device models when they will be used ---------- */
+setTimeout(()=>{ try{ if(CFG.tts==="kokoro"&&LS.get("fv_kok_ok",0)) kokLoad().catch(()=>{}); if(LS.get("fv_asr_ok",0)&&(V().ears==="local"||!navigator.onLine)) asrLoad().catch(()=>{}); }catch(e){} },5000);
+
+try{ NOVA_WHATS_NEW.unshift("⚡ Nova starts speaking while it is still thinking – first words in about a second","🧩 Open-source voice (Kokoro) and ears (Whisper) that run on your phone, plus free Groq Whisper ears","🟢 Live uses Google's newest real-time model (Gemini Live 1), and chat uses Gemini 4 Hydrogen"); }catch(e){}
 })();
 </script>
 </body>
