@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.7.6">
+<meta name="nova-build" content="nova-web-v1.8.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -14,9 +14,45 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
 #app{display:flex;flex-direction:column;height:100%;max-width:820px;margin:0 auto}
-header{display:flex;align-items:center;flex-wrap:wrap;row-gap:6px;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;border-bottom:1px solid var(--ln)}
-header .t{font-weight:800;letter-spacing:.18em;font-size:15px;color:var(--a2)}header .s{font-size:11px;color:var(--mu)}
-.sp{flex:1}.ib{background:rgba(255,255,255,.12);border:1px solid rgba(160,200,255,.45);color:#fff;border-radius:10px;width:38px;height:38px;font-size:19px;cursor:pointer;box-shadow:0 1px 4px #0008;flex:0 0 auto}.ib:active{background:rgba(56,189,248,.35)}
+header{display:flex;align-items:center;flex-wrap:nowrap;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;border-bottom:1px solid var(--ln);min-height:56px}
+.hdrBrand{min-width:0;flex:1 1 auto;overflow:hidden}
+header .t{font-weight:800;letter-spacing:.16em;font-size:15px;color:var(--a2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header .s{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#aiPill{font-size:10.5px;color:var(--a2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.hdrActions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.sp{flex:1}.ib{background:rgba(255,255,255,.1);border:1px solid rgba(160,200,255,.35);color:#fff;border-radius:10px;width:36px;height:36px;font-size:17px;cursor:pointer;box-shadow:0 1px 4px #0006;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;padding:0}.ib:active{background:rgba(56,189,248,.35)}
+#menuBtn{background:rgba(56,189,248,.16);border-color:rgba(56,189,248,.55);font-weight:700;font-size:19px}
+/* Breadcrumb Menu Drawer */
+#novaMenu{position:fixed;inset:0;background:rgba(0,4,10,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:65;display:none}
+#novaMenu.open{display:flex;justify-content:flex-end}
+.nmPanel{width:min(360px,92vw);height:100%;background:linear-gradient(180deg,#071626 0%,#030b14 100%);border-left:1px solid var(--ln);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 14px);box-shadow:-12px 0 40px #000b;overflow:hidden}
+.nmTop{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.nmBread{display:flex;align-items:center;gap:5px;flex:1;min-width:0;overflow-x:auto;white-space:nowrap;font-size:12.5px;color:var(--mu);scrollbar-width:none}
+.nmBread button{background:none;border:none;color:var(--a2);font:inherit;font-weight:600;padding:2px 4px;border-radius:6px;cursor:pointer}
+.nmBread button:hover,.nmBread button:active{background:rgba(56,189,248,.14)}
+.nmBread span.cur{color:var(--tx);font-weight:700}
+.nmBody{flex:1;overflow-y:auto;padding-right:2px}
+.nmCats{display:flex;flex-direction:column;gap:8px}
+.nmCat{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:rgba(11,29,48,.85);border:1px solid var(--ln);border-radius:14px;padding:12px 14px;color:var(--tx);cursor:pointer;font:inherit}
+.nmCat:active{background:rgba(56,189,248,.18);border-color:var(--a)}
+.nmCat .ic{width:38px;height:38px;border-radius:10px;background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.28);display:inline-flex;align-items:center;justify-content:center;font-size:20px;flex:0 0 auto}
+.nmCat .tx{flex:1;min-width:0}.nmCat .tx b{display:block;font-size:14px;color:#e6f4ff}.nmCat .tx small{display:block;font-size:11.5px;color:var(--mu);margin-top:1px}
+.nmCat .ar{color:var(--a2);font-size:18px;font-weight:700}
+.nmGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.nmItem{display:flex;flex-direction:column;align-items:flex-start;gap:5px;background:rgba(11,29,48,.85);border:1px solid var(--ln);border-radius:13px;padding:11px 12px;color:var(--tx);cursor:pointer;text-align:left;font:inherit;min-height:74px}
+.nmItem:active{background:rgba(56,189,248,.2);border-color:var(--a)}
+.nmItem .ic{font-size:20px;line-height:1}.nmItem b{font-size:13px;font-weight:600;color:#e6f4ff;line-height:1.2}.nmItem small{font-size:10.5px;color:var(--mu);line-height:1.2}
+.nmQuick{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--ln)}
+.nmQuick button{flex:1 1 auto;background:#0b2339;border:1px solid var(--ln);color:var(--tx);border-radius:10px;padding:8px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
+/* Avatar Manager Cards */
+.avCard{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--ln);border-radius:13px;background:rgba(11,29,48,.75);margin-bottom:8px}
+.avCard.active{border-color:var(--a);background:rgba(12,48,78,.72)}
+.avHead{display:flex;align-items:center;gap:8px}
+.avHead .avName{flex:1;min-width:0;font-weight:700;font-size:14px;color:#e6f4ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avBadge{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:#13324d;color:var(--a2);white-space:nowrap}
+.avBadge.act{background:#064e3b;color:#a7f3d0}.avBadge.cus{background:#3b2761;color:#ddd6fe}.avBadge.ovr{background:#4a3a08;color:#fde68a}
+.avMeta{font-size:11.5px;color:var(--mu)}
+.avBtns{display:flex;gap:6px;flex-wrap:wrap}
+.avBtns .btn{padding:6px 10px;font-size:12.5px}
 #orbWrap{display:flex;flex-direction:column;align-items:center;padding:6px 0 2px;transition:height .3s}
 #orb{width:150px;height:150px}
 #state{font-size:12px;color:var(--mu);letter-spacing:.12em;text-transform:uppercase;height:16px}
@@ -51,7 +87,7 @@ footer{padding:8px 10px calc(env(safe-area-inset-bottom) + 8px);border-top:1px s
 .li{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}.li .x{margin-left:auto;display:flex;gap:6px}
 .li small{color:var(--mu);display:block}
 .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}.tabs .btn.act{background:var(--a);color:#001018}
-.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 12px 6px}.chips button{flex:none;background:#0a2236;border:1px solid var(--ln);color:var(--tx);border-radius:999px;padding:6px 11px;font-size:12.5px;cursor:pointer}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 12px 6px;scrollbar-width:none;-ms-overflow-style:none}.chips::-webkit-scrollbar{display:none}.chips button{flex:none;background:#0a2236;border:1px solid var(--ln);color:var(--tx);border-radius:999px;padding:6px 11px;font-size:12.5px;cursor:pointer}
 .toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#0b2a40;border:1px solid var(--a);padding:8px 14px;border-radius:10px;z-index:99;display:none;font-size:13px}
 .cur{animation:blink 1s steps(2) infinite;opacity:.7}@keyframes blink{50%{opacity:0}}
 
@@ -85,24 +121,20 @@ a.scard b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsi
 <script type="importmap">
 { "imports": { "three": "./lib/three/core/three.module.js", "three/addons/": "./lib/three/addons/", "talkinghead": "./lib/th/talkinghead.mjs" } }
 </script>
+<script src="nova-intelligence.js"></script>
+<script src="nova-voice-engine.js"></script>
+<script src="nova-avatar-director.js"></script>
 </head>
 <body>
 <div id="avatar"></div><div id="faceLoad">Loading face…</div>
 <div id="app">
   <header>
-    <div><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div><div class="s" id="aiPill" onclick="openSheet('ai')"></div></div>
-    <span class="sp"></span>
-    <button id="livePill" title="Live voice on/off" onclick="liveToggle()">○ OFF</button>
-    <button class="ib" title="Reminders & tasks" onclick="openSheet('plan')">⏰</button>
-    <button class="ib" title="Change face" onclick="nextFace()">🎭</button>
-    <button class="ib" title="Teacher" onclick="openTeacher()">🎓</button>
-    <button class="ib" title="Change outfit" onclick="H.set_outfit({outfit:'next'}).then(r=>toast(r.outfit?('👗 '+r.outfit):(r.error||'')))">👗</button>
-    <button class="ib" title="TV remote" onclick="openSheet('tv')">📺</button>
-    <button class="ib" title="Expressions" onclick="document.body.classList.toggle('exp')">😊</button>
-    <button class="ib" title="Show or hide chat" onclick="document.body.classList.toggle('facefull');LS.set('showchat',!document.body.classList.contains('facefull'))">💬</button>
-    <button class="ib" title="Memory" onclick="openSheet('mem')">🧠</button>
-    <button class="ib" title="AI providers" onclick="openSheet('ai')">🔌</button>
-    <button class="ib" title="Settings" onclick="openSheet('set')">⚙️</button>
+    <div class="hdrBrand"><div class="t" id="mname">J.A.R.V.I.S.</div><div class="s" id="sub">Agent mode</div><div class="s" id="aiPill" onclick="openSheet('ai')"></div></div>
+    <div class="hdrActions">
+      <button id="livePill" title="Live voice on/off" onclick="liveToggle()">○ OFF</button>
+      <button class="ib" id="chatTogBtn" title="Show or hide chat" onclick="document.body.classList.toggle('facefull');LS.set('showchat',!document.body.classList.contains('facefull'))">💬</button>
+      <button class="ib" id="menuBtn" title="Menu" aria-label="Open menu" onclick="novaMenuOpen()">☰</button>
+    </div>
   </header>
   <div id="orbWrap"><canvas id="orb" width="300" height="300"></canvas><div id="hud"><div id="state">Standing by</div><span id="netB"></span></div></div>
   <div id="log"></div>
@@ -120,6 +152,20 @@ a.scard b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsi
 </div>
 
 <div class="sheet" id="sh"><div class="in" id="shIn"></div></div>
+<div id="novaMenu" aria-hidden="true" onclick="if(event.target===this)novaMenuClose()">
+  <div class="nmPanel" role="dialog" aria-label="Nova Menu">
+    <div class="nmTop">
+      <nav class="nmBread" id="nmBread" aria-label="Breadcrumb"></nav>
+      <button class="ib" title="Close menu" onclick="novaMenuClose()">✕</button>
+    </div>
+    <div class="nmBody" id="nmBody"></div>
+    <div class="nmQuick">
+      <button onclick="novaMenuClose();openSheet('avatars')">🎭 Avatars</button>
+      <button onclick="novaMenuClose();openSheet('ai')">🔌 AI</button>
+      <button onclick="novaMenuClose();openSheet('set')">⚙️ Settings</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -304,7 +350,7 @@ function aiToOpenAI(body,{model,tools=true,usage=false}={}){
     rest.forEach(p=>{ const d=aiInl(p); if(d){ const mt=aiMime(d); if(/^image\//.test(mt)) arr.push({type:"image_url",image_url:{url:"data:"+mt+";base64,"+d.data}}); else arr.push({type:"text",text:"[An attached "+mt+" file can't be read by this AI provider]"}); } else if(p.text!=null&&!p.thought) arr.push({type:"text",text:p.text}); });
     if(!arr.length) continue;
     msgs.push({role:"user",content:arr.every(x=>x.type==="text")?arr.map(x=>x.text).join("\n"):arr}); }
-  const out={model,messages:msgs,stream:true}; const t=body.generationConfig?.temperature; if(t!=null) out.temperature=t;
+  const out={model,messages:msgs,stream:true,max_tokens:Math.max(256,Math.min(+(body.generationConfig?.maxOutputTokens)||2048,4096))}; const t=body.generationConfig?.temperature; if(t!=null) out.temperature=t;
   if(usage) out.stream_options={include_usage:true};
   const fns=aiFuncs(body); if(tools&&fns.length){ out.tools=fns.map(f=>({type:"function",function:{name:f.name,description:f.description||"",parameters:aiSchema(f.parameters||{type:"OBJECT",properties:{}})}})); out.tool_choice="auto"; }
   return out; }
@@ -388,7 +434,14 @@ async function aiCallOne(p,body,{signal,onText,timeout=45000}={}){
       r=await fetch(url,{method:"POST",signal:tm.signal,headers:aiHeaders(p),body:JSON.stringify(aiToAnthropic(body,{model:p.model,tools}))});
       if(!r.ok) throw await aiHttpErr(r); return await aiReadAnthropic(r,onText,p.model); }
     const usage=p.preset?!!(AI_PRESETS[p.preset]||{}).usage:false;
-    r=await fetch(aiBase(p)+"/chat/completions",{method:"POST",signal:tm.signal,headers:aiHeaders(p),body:JSON.stringify(aiToOpenAI(body,{model:p.model,tools,usage}))});
+    const oaiBody=aiToOpenAI(body,{model:p.model,tools,usage});
+    r=await fetch(aiBase(p)+"/chat/completions",{method:"POST",signal:tm.signal,headers:aiHeaders(p),body:JSON.stringify(oaiBody)});
+    if(r.status===402){
+      const errTxt=await r.clone().text().catch(()=>"");
+      const m=errTxt.match(/can only afford\s+(\d+)/i);
+      if(m){ const cap=Math.max(256,Math.min(parseInt(m[1],10)-128,1536)); oaiBody.max_tokens=cap;
+        r=await fetch(aiBase(p)+"/chat/completions",{method:"POST",signal:tm.signal,headers:aiHeaders(p),body:JSON.stringify(oaiBody)}); }
+    }
     if(!r.ok) throw await aiHttpErr(r); return await aiReadOpenAI(r,onText,p.model);
   }catch(e){ if(tm.timedOut()) throw new Error("no reply in "+Math.round(timeout/1000)+" s"); throw e; }
   finally{ tm.done(); } }
@@ -2304,7 +2357,7 @@ async function livePlay1(ab,rate){
   if(head&&head.streamStart&&!document.hidden){
     if(LIVE.srcs.length){ LIVE.srcs.forEach(s=>{ try{s.stop();}catch(e){} }); LIVE.srcs=[]; LIVE.pT=0; }
     try{
-      if(!LIVE_FACE||!head.isStreaming){ await head.streamStart({sampleRate:rate,lipsyncType:"visemes",lipsyncLang:"en",waitForAudioChunks:true},null,()=>{ liveSpokeEnd(); }); LIVE_FACE=true; }
+      if(!LIVE_FACE||!head.isStreaming){ const _lsLang=window.NovaIntel?.lipsyncLangFor?window.NovaIntel.lipsyncLangFor(LIVE.nTxt||""):"en"; await head.streamStart({sampleRate:rate,lipsyncType:"visemes",lipsyncLang:_lsLang,waitForAudioChunks:true},null,()=>{ liveSpokeEnd(); }); LIVE_FACE=true; }
       if(!head.isSpeaking) LIVE_VT=0;
       // lips: pick each mouth shape from loudness (how open) and zero-crossings (hiss/teeth sounds)
       const win=Math.round(rate*0.05), vis=[],vt=[],vd=[]; let prev=0;
@@ -3070,14 +3123,117 @@ const FACE = window.FACE = { ready:false };
 let head=null, cur="neutral", waitRes=null, cueTimers=[];
 const MAP={romantic:"love",whisper:"love",caring:"neutral",calm:"neutral",serious:"neutral",news:"neutral",friendly:"happy",cheerful:"happy",energetic:"happy",funny:"happy",hopeful:"happy",sad:"sad",angry:"angry",normal:"neutral",auto:"neutral"};
 const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0.24],original:[1,1,1]};
-const FACES={
+const BUILTIN_FACES={
  avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true,outfits:true,outfit:"royal"},
  brunette:{label:"Riya (brunette)",url:"./avatars/brunette.glb",body:"F",hair:true},
  devi:{label:"Devi (goddess)",url:"./avatars/devi.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.12,eyeBlinkRight:0.12,mouthSmileLeft:0.18,mouthSmileRight:0.18,browInnerUp:0.08,cheekSquintLeft:0.06,cheekSquintRight:0.06},hair:true,outfits:true,outfit:"goddess"},
  vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}}
 };
-FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
-FACE.BODY=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.body]));
+const FACES={};
+const AV_URLS=new Map(); // id -> blob object URL
+const AV_DB={db:null,
+  open(){ if(this.db) return this.db; this.db=new Promise((res,rej)=>{ const r=indexedDB.open("nova-avatars",1); r.onupgradeneeded=()=>{ const d=r.result; if(!d.objectStoreNames.contains("custom")) d.createObjectStore("custom",{keyPath:"id"}); if(!d.objectStoreNames.contains("overrides")) d.createObjectStore("overrides",{keyPath:"id"}); }; r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); return this.db; },
+  async tx(store,mode,fn){ const d=await this.open(); return new Promise((res,rej)=>{ const t=d.transaction(store,mode), st=t.objectStore(store); let out; const r=fn(st); if(r&&"onsuccess" in r) r.onsuccess=()=>out=r.result; t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }); },
+  all(s){ return this.tx(s,"readonly",st=>st.getAll()); },
+  put(s,o){ return this.tx(s,"readwrite",st=>st.put(o)); },
+  del(s,id){ return this.tx(s,"readwrite",st=>st.delete(id)); }
+};
+function avBlobUrl(id,blob){ const old=AV_URLS.get(id); if(old) try{ URL.revokeObjectURL(old); }catch(e){} const u=URL.createObjectURL(blob); AV_URLS.set(id,u); return u; }
+function avRevoke(id){ const old=AV_URLS.get(id); if(old){ try{ URL.revokeObjectURL(old); }catch(e){} AV_URLS.delete(id); } }
+function syncFaceMeta(){
+  FACE.FACES=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.label]));
+  FACE.BODY=Object.fromEntries(Object.entries(FACES).map(([k,v])=>[k,v.body]));
+}
+async function isValidGlb(file){
+  if(!file||!file.size) return {ok:false,error:"Empty file"};
+  const head=new Uint8Array(await file.slice(0,4).arrayBuffer());
+  const magic=String.fromCharCode(head[0]||0,head[1]||0,head[2]||0,head[3]||0);
+  if(magic!=="glTF"&&!/\.glb$/i.test(file.name||"")) return {ok:false,error:"Please pick a valid .glb (binary glTF) file."};
+  if(magic!=="glTF") return {ok:false,error:"This file doesn't look like a valid binary .glb model (missing glTF header)."};
+  return {ok:true};
+}
+async function loadAvatarsFromDB(){
+  for(const k of Object.keys(FACES)) delete FACES[k];
+  for(const [k,v] of Object.entries(BUILTIN_FACES)) FACES[k]={...v,builtin:true,overridden:false,size:0};
+  try{
+    const ovs=(await AV_DB.all("overrides"))||[];
+    for(const o of ovs){
+      if(!BUILTIN_FACES[o.id]||!o.blob) continue;
+      FACES[o.id]={...BUILTIN_FACES[o.id],url:avBlobUrl(o.id,o.blob),label:o.label||BUILTIN_FACES[o.id].label,body:o.body||BUILTIN_FACES[o.id].body,builtin:true,overridden:true,size:o.blob.size,updated:o.updated};
+    }
+    const cus=(await AV_DB.all("custom"))||[];
+    cus.sort((a,b)=>(a.created||0)-(b.created||0));
+    for(const c of cus){
+      if(!c.id||!c.blob) continue;
+      FACES[c.id]={label:c.label||"Custom Avatar",url:avBlobUrl(c.id,c.blob),body:c.body==="M"?"M":"F",hair:!!c.hair,outfits:!!c.outfits,builtin:false,overridden:false,size:c.blob.size,created:c.created,baseline:{headRotateX:-0.05,eyeBlinkLeft:0.12,eyeBlinkRight:0.12}};
+    }
+  }catch(e){ console.warn("Avatar DB load failed",e); }
+  syncFaceMeta();
+}
+for(const [k,v] of Object.entries(BUILTIN_FACES)) FACES[k]={...v,builtin:true,overridden:false,size:0};
+syncFaceMeta();
+FACE.listAvatars=()=>Object.entries(FACES).map(([id,v])=>({id,label:v.label,body:v.body||"F",builtin:!!v.builtin,overridden:!!v.overridden,size:v.size||0,hair:!!v.hair,outfits:!!v.outfits,active:(FACE.cur||cfg().face||"avaturn")===id}));
+FACE.addAvatar=async({label,body,file,hair,outfits})=>{
+  const chk=await isValidGlb(file); if(!chk.ok) return chk;
+  const id="custom_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,5);
+  const name=String(label||"").trim()||String(file.name||"Avatar").replace(/\.glb$/i,"").slice(0,40)||"Custom Avatar";
+  const b=body==="M"?"M":"F";
+  const rec={id,label:name,body:b,hair:!!hair,outfits:!!outfits,created:Date.now(),blob:file};
+  await AV_DB.put("custom",rec);
+  FACES[id]={label:name,url:avBlobUrl(id,file),body:b,hair:!!hair,outfits:!!outfits,builtin:false,overridden:false,size:file.size,created:rec.created,baseline:{headRotateX:-0.05,eyeBlinkLeft:0.12,eyeBlinkRight:0.12}};
+  syncFaceMeta();
+  const ok=await FACE.setFace(id);
+  if(ok){ try{ if(window.CFG){ window.CFG.face=id; window.save?.(); window.onFaceChanged?.(); } }catch(e){} return {ok:true,id,label:name,loaded:true}; }
+  return {ok:true,id,label:name,loaded:false,error:FACE.lastError||"Model saved, but couldn't render."};
+};
+FACE.replaceAvatar=async(id,file,{label,body}={})=>{
+  if(!FACES[id]) return {ok:false,error:"Avatar not found"};
+  const chk=await isValidGlb(file); if(!chk.ok) return chk;
+  const prev=FACES[id];
+  const nextLabel=String(label||prev.label||"Avatar").trim();
+  const nextBody=body==="M"?"M":body==="F"?"F":(prev.body||"F");
+  if(prev.builtin){
+    const rec={id,blob:file,label:nextLabel,body:nextBody,updated:Date.now()};
+    await AV_DB.put("overrides",rec);
+    FACES[id]={...BUILTIN_FACES[id],url:avBlobUrl(id,file),label:nextLabel,body:nextBody,builtin:true,overridden:true,size:file.size,updated:rec.updated};
+  }else{
+    const rec={id,blob:file,label:nextLabel,body:nextBody,hair:!!prev.hair,outfits:!!prev.outfits,created:prev.created||Date.now()};
+    await AV_DB.put("custom",rec);
+    FACES[id]={...prev,url:avBlobUrl(id,file),label:nextLabel,body:nextBody,size:file.size};
+  }
+  syncFaceMeta();
+  let reloaded=false;
+  if((FACE.cur||cfg().face||"avaturn")===id){ reloaded=await FACE.setFace(id); try{ window.onFaceChanged?.(); }catch(e){} }
+  return {ok:true,id,label:nextLabel,reloaded};
+};
+FACE.resetAvatar=async id=>{
+  if(!BUILTIN_FACES[id]) return {ok:false,error:"Only built-in avatars can be reset"};
+  await AV_DB.del("overrides",id);
+  avRevoke(id);
+  FACES[id]={...BUILTIN_FACES[id],builtin:true,overridden:false,size:0};
+  syncFaceMeta();
+  if((FACE.cur||cfg().face||"avaturn")===id){ await FACE.setFace(id); try{ window.onFaceChanged?.(); }catch(e){} }
+  return {ok:true,id};
+};
+FACE.deleteAvatar=async id=>{
+  if(!FACES[id]||FACES[id].builtin) return {ok:false,error:"Built-in avatars cannot be deleted (use Replace or Reset)."};
+  await AV_DB.del("custom",id);
+  avRevoke(id);
+  delete FACES[id];
+  syncFaceMeta();
+  if((FACE.cur||cfg().face||"avaturn")===id){
+    const fallback="avaturn";
+    await FACE.setFace(fallback);
+    try{ if(window.CFG){ window.CFG.face=fallback; window.save?.(); window.onFaceChanged?.(); } }catch(e){}
+  }
+  return {ok:true,id};
+};
+FACE.selectAvatar=async id=>{
+  if(!FACES[id]) return {ok:false,error:"Avatar not found"};
+  const ok=await FACE.setFace(id);
+  if(ok){ try{ if(window.CFG){ window.CFG.face=id; window.save?.(); window.onFaceChanged?.(); } }catch(e){} return {ok:true,id,label:FACES[id].label}; }
+  return {ok:false,id,label:FACES[id].label,error:FACE.lastError||"Failed to load .glb model"};
+};
 // expressions: name -> TalkingHead emoji
 const EXP={smile:"😊",grin:"😁",laugh:"😂",giggle:"😆",wink:"😉",naughty:"😜",tongue:"😝",crazy:"🤪",smirk:"😏",kiss:"😘",flyingkiss:"😚",love:"😍",adore:"🥰",starstruck:"🤩",blush:"😳",shy:"😳",
  puppy:"🥺",pout:"🥺",sad:"😞",cry:"😭",angry:"😠",furious:"😡",eyeroll:"🙄",unamused:"😒",think:"🤔",shock:"😱",grimace:"😬",sleepy:"😴",lookaround:"👀",neutral:"😐",upsidedown:"🙃",angel:"😇",yum:"😋",
@@ -3092,23 +3248,38 @@ const OUTFITS={goddess:{n:"Teal goddess",c:[18,128,124],t:[212,168,72]},redsaree
  gold:{n:"Golden",c:[196,150,58],t:[120,70,20],p:"sparkle"},maroon:{n:"Maroon lehenga",c:[96,16,36],t:[230,186,80],p:"paisley"},green:{n:"Emerald",c:[12,110,60],t:[230,196,90]},purple:{n:"Lavender",c:[150,110,200],t:[245,235,255]}};
 FACE.OUTFITS=OUTFITS;
 FACE.setOutfit=async k=>{ if(!head) return false; const o=OUTFITS[k]; if(!o) return false; let done=false;
-  head.armature.traverse(m=>{ if(!m.isMesh||!/look|outfit|dress|top|bottom/i.test(m.name+" "+(m.material?.name||""))) return; const mat=m.material; if(!mat?.map?.image) return;
-    if(!mat.userData.orig){ const im=mat.map.image, c=document.createElement("canvas"); c.width=im.width; c.height=im.height; const x=c.getContext("2d"); x.drawImage(im,0,0); mat.userData.orig=x.getImageData(0,0,c.width,c.height); }
-    const src=mat.userData.orig, W=src.width, Hh=src.height, c=document.createElement("canvas"); c.width=W; c.height=Hh; const x=c.getContext("2d"), d=x.createImageData(W,Hh), a=src.data, b=d.data;
-    let sum=0,cnt=0; for(let i=0;i<a.length;i+=16){ const L=(a[i]+a[i+1]+a[i+2])/3; if(L>30){sum+=L;cnt++;} } const avg=sum/Math.max(1,cnt);
-    for(let i=0;i<a.length;i+=4){ const r=a[i],g=a[i+1],bl=a[i+2],mx=Math.max(r,g,bl),mn=Math.min(r,g,bl),L=(r+g+bl)/3;
-      let h=0; if(mx>mn){ h=mx===r?((g-bl)/(mx-mn))%6:mx===g?(bl-r)/(mx-mn)+2:(r-g)/(mx-mn)+4; h*=60; if(h<0)h+=360; }
-      const trim=(mx-mn)>30&&h>20&&h<70; let col=trim?o.t:o.c, sh=Math.min(1.6,L/avg);
-      if(L<30){ b[i]=r;b[i+1]=g;b[i+2]=bl;b[i+3]=255; continue; }
-      if(!trim&&o.p){ const px=(i/4)%W, py=((i/4)/W)|0;
-        if(o.p==="zari"&&((px+py)%28<2||(px-py+4096)%28<2)) col=o.t;
-        if(o.p==="flower"){ const cx=px%64-32, cy=py%64-32, rr=cx*cx+cy*cy; if(rr<90) col=rr<16?[250,220,90]:o.t; }
-        if(o.p==="paisley"){ const cx=px%48-24, cy=(py+((px/48|0)%2)*24)%48-24; if(cx*cx+cy*cy*2<70) col=o.t; }
-        if(o.p==="sparkle"&&((px*7919+py*104729)%997)<6) sh*=1.9; }
-      b[i]=Math.min(255,col[0]*sh); b[i+1]=Math.min(255,col[1]*sh); b[i+2]=Math.min(255,col[2]*sh); b[i+3]=255; }
-    x.putImageData(d,0,0); const tex=new mat.map.constructor(c); tex.flipY=mat.map.flipY; tex.colorSpace=mat.map.colorSpace; tex.wrapS=mat.map.wrapS; tex.wrapT=mat.map.wrapT; tex.needsUpdate=true;
-    mat.map=tex; mat.color?.setRGB(1,1,1); mat.needsUpdate=true; done=true; });
-  if(done){ try{ const cf=cfg(); cf.outfit=k; localStorage.setItem("nv_cfg",JSON.stringify(cf)); if(window.CFG) window.CFG.outfit=k; }catch(e){} }
+  head.armature.traverse(m=>{ if(!m.isMesh||!/look|outfit|dress|top|bottom|suit|shirt|pant|cloth|skirt|coat|jacket|blazer/i.test(m.name+" "+(m.material?.name||""))) return;
+    const mats=Array.isArray(m.material)?m.material:[m.material];
+    for(const mat of mats){ if(!mat) continue;
+      if(!mat.map?.image){
+        if(mat.color){ if(!mat.userData.origColor) mat.userData.origColor=mat.color.clone(); mat.color.setRGB(o.c[0]/255,o.c[1]/255,o.c[2]/255); mat.needsUpdate=true; done=true; }
+        continue;
+      }
+      if(!mat.userData.origMap) mat.userData.origMap=mat.map;
+      if(!mat.userData.orig){ const im=mat.map.image, c=document.createElement("canvas"); c.width=im.width; c.height=im.height; const x=c.getContext("2d"); x.drawImage(im,0,0); mat.userData.orig=x.getImageData(0,0,c.width,c.height); }
+      const src=mat.userData.orig, W=src.width, Hh=src.height, c=document.createElement("canvas"); c.width=W; c.height=Hh; const x=c.getContext("2d"), d=x.createImageData(W,Hh), a=src.data, b=d.data;
+      let sum=0,cnt=0; for(let i=0;i<a.length;i+=16){ const L=(a[i]+a[i+1]+a[i+2])/3; if(L>30){sum+=L;cnt++;} } const avg=sum/Math.max(1,cnt);
+      for(let i=0;i<a.length;i+=4){ const r=a[i],g=a[i+1],bl=a[i+2],mx=Math.max(r,g,bl),mn=Math.min(r,g,bl),L=(r+g+bl)/3;
+        let h=0; if(mx>mn){ h=mx===r?((g-bl)/(mx-mn))%6:mx===g?(bl-r)/(mx-mn)+2:(r-g)/(mx-mn)+4; h*=60; if(h<0)h+=360; }
+        const trim=(mx-mn)>30&&h>20&&h<70; let col=trim?o.t:o.c, sh=Math.min(1.6,L/avg);
+        if(L<30){ b[i]=r;b[i+1]=g;b[i+2]=bl;b[i+3]=255; continue; }
+        if(!trim&&o.p){ const px=(i/4)%W, py=((i/4)/W)|0;
+          if(o.p==="zari"&&((px+py)%28<2||(px-py+4096)%28<2)) col=o.t;
+          if(o.p==="flower"){ const cx=px%64-32, cy=py%64-32, rr=cx*cx+cy*cy; if(rr<90) col=rr<16?[250,220,90]:o.t; }
+          if(o.p==="paisley"){ const cx=px%48-24, cy=(py+((px/48|0)%2)*24)%48-24; if(cx*cx+cy*cy*2<70) col=o.t; }
+          if(o.p==="sparkle"&&((px*7919+py*104729)%997)<6) sh*=1.9; }
+        b[i]=Math.min(255,col[0]*sh); b[i+1]=Math.min(255,col[1]*sh); b[i+2]=Math.min(255,col[2]*sh); b[i+3]=255; }
+      x.putImageData(d,0,0); const tex=new mat.map.constructor(c); tex.flipY=mat.map.flipY; tex.colorSpace=mat.map.colorSpace; tex.wrapS=mat.map.wrapS; tex.wrapT=mat.map.wrapT; tex.needsUpdate=true;
+      mat.map=tex; mat.color?.setRGB(1,1,1); mat.needsUpdate=true; done=true;
+    } });
+  if(done){ try{ const cf=cfg(); cf.outfit=k; cf.outfitSpec={c:o.c,t:o.t,p:o.p||"",n:o.n}; localStorage.setItem("nv_cfg",JSON.stringify(cf)); if(window.CFG) window.CFG.outfit=k; }catch(e){} }
+  return done; };
+FACE.resetOutfit=()=>{ if(!head) return false; let done=false;
+  head.armature.traverse(m=>{ if(!m.isMesh) return; const mats=Array.isArray(m.material)?m.material:[m.material];
+    for(const mat of mats){ if(!mat) continue;
+      if(mat.userData.origMap){ mat.map=mat.userData.origMap; mat.color?.setRGB(1,1,1); mat.needsUpdate=true; done=true; }
+      else if(mat.userData.origColor){ mat.color.copy(mat.userData.origColor); mat.needsUpdate=true; done=true; } } });
+  if(done){ try{ const cf=cfg(); delete cf.outfit; delete cf.outfitSpec; localStorage.setItem("nv_cfg",JSON.stringify(cf)); }catch(e){} }
   return done; };
 FACE.mood=m=>{ if(!head) return; const f=MAP[m]||(["happy","sad","angry","love","fear","neutral"].includes(m)?m:"neutral"); if(f!==cur){ cur=f; try{ head.setMood(f); }catch(e){} } };
 // play an expression right now, even while she is talking
@@ -3165,7 +3336,30 @@ function fitCam(){ if(!head||!head.camera) return; const el=document.getElementB
 FACE.fitCam=fitCam; addEventListener("resize",()=>setTimeout(fitCam,120));
 async function load(id){
   const f=FACES[id]||FACES.avaturn; const o={url:f.url,body:f.body,avatarMood:"neutral",lipsyncLang:"en"}; if(f.baseline) o.baseline=f.baseline; if(f.retarget) o.retarget=f.retarget; if(f.modelDynamicBones) o.modelDynamicBones=f.modelDynamicBones;
-  await head.showAvatar(o,progress); fitCam(); cur="neutral"; if(f.hair) FACE.setHair(cfg().hair||"black"); if(f.outfits) FACE.setOutfit(cfg().outfit||f.outfit||"goddess");
+  FACE.hasBlendShapes=true;
+  const onPre=gltf=>{
+    let hasMorph=false, fallbackMesh=null;
+    gltf.scene.traverse(x=>{
+      if(x.morphTargetInfluences&&x.morphTargetInfluences.length&&x.morphTargetDictionary) hasMorph=true;
+      if(x.isMesh&&x.geometry?.attributes?.position){
+        if(!fallbackMesh||/head|face|body/i.test(x.name||"")) fallbackMesh=x;
+      }
+    });
+    if(!hasMorph&&fallbackMesh){
+      FACE.hasBlendShapes=false;
+      const g=fallbackMesh.geometry;
+      if(!g.morphAttributes) g.morphAttributes={};
+      if(!g.morphAttributes.position||!g.morphAttributes.position.length){
+        const pos=g.attributes.position;
+        const delta=new pos.constructor(new Float32Array(pos.array.length),pos.itemSize);
+        g.morphAttributes.position=[delta];
+      }
+      fallbackMesh.morphTargetDictionary={mouthOpen:0};
+      fallbackMesh.morphTargetInfluences=[0];
+      console.warn("GLB has no facial blend shapes; loaded in body/head-animation compatibility mode.");
+    }
+  };
+  await head.showAvatar(o,progress,onPre); fitCam(); cur="neutral"; if(f.hair) FACE.setHair(cfg().hair||"black"); if(f.outfits) FACE.setOutfit(cfg().outfit||f.outfit||"goddess");
   if(f.style) styleFace(f.style);
 }
 // original look built on the base face: warm brown skin, black hair, kajal-dark lashes, coloured top, small bindi
@@ -3184,9 +3378,18 @@ function styleFace(st){ const T=head.armature; let eyes=null, headBone=null;
     headBone.updateMatrixWorld(true); dot.position.copy(headBone.worldToLocal(w.clone()));
     const q=new THREE.Quaternion(); headBone.getWorldQuaternion(q); dot.quaternion.copy(q.invert()); dot.name="bindi"; headBone.add(dot); }
 }
-FACE.setFace=async id=>{ if(!head) return false; FACE.ready=false; let b=document.getElementById("faceLoad"); if(!b){ b=document.createElement("div"); b.id="faceLoad"; document.body.appendChild(b); } b.textContent="Loading face…";
+FACE.setFace=async id=>{ if(!head) return false; FACE.ready=false; FACE.lastError=""; let b=document.getElementById("faceLoad"); if(!b){ b=document.createElement("div"); b.id="faceLoad"; document.body.appendChild(b); } b.textContent="Loading face…";
   let ok=true; const prev=FACE.cur||cfg().face||"avaturn";
-  try{ await load(id); FACE.cur=id; }catch(e){ ok=false; try{ await load(FACES[prev]?prev:"avaturn"); }catch(_){ } }
+  try{ await load(id); FACE.cur=id; }catch(e){
+    ok=false;
+    const raw=String(e?.message||e||"Unknown error");
+    if(/Blend shapes not found/i.test(raw)) FACE.lastError="This .glb has no facial blend shapes (morph targets) required for talking/lip-sync. Use a Ready Player Me or Avaturn .glb with ARKit/viseme blend shapes.";
+    else if(/Avatar object .* not found/i.test(raw)) FACE.lastError="Incompatible skeleton: "+raw+". TalkingHead needs a standard humanoid rig (Hips, Spine, Head, mixamorig/RPM/Avaturn).";
+    else if(/DRACO|KTX2|meshopt/i.test(raw)) FACE.lastError="Unsupported compression in this .glb ("+raw+"). Export without Draco compression.";
+    else FACE.lastError=raw;
+    console.error("FACE.setFace failed for",id,e);
+    try{ await load(FACES[prev]?prev:"avaturn"); }catch(_){}
+  }
   FACE.ready=true; document.getElementById("faceLoad")?.remove(); if(ok) FACE.express("smile"); return ok; };
 async function init(){
   const el=document.getElementById("avatar");
@@ -3198,6 +3401,7 @@ async function init(){
   setInterval(()=>{ try{ if(document.hidden||!FACE.ready) return; const talking=head.isSpeaking||(typeof STATE!=="undefined"&&STATE==="speak");
     if(talking&&Math.random()<0.45){ const g=["handup","index","side","shrug","ok"][Math.floor(Math.random()*5)]; head.playGesture?.(g,2.2,Math.random()<0.5); }
     else if(!talking&&Math.random()<0.15){ head.speakEmoji?.(["😊","🙂","😉"][Math.floor(Math.random()*3)]); } }catch(e){} },5000);
+  await loadAvatarsFromDB();
   FACE.head=head; { const want=FACES[cfg().face]?cfg().face:"avaturn"; try{ await load(want); FACE.cur=want; }catch(e){ await load("avaturn"); FACE.cur="avaturn"; } }
   FACE.ready=true; document.getElementById("faceLoad")?.remove();
   document.addEventListener("pointerdown",()=>{ try{ head.audioCtx.resume(); }catch(e){} },{passive:true});
@@ -3212,7 +3416,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.7.6";
+const NOVA_WEB_VER="1.8.0";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
@@ -3465,8 +3669,8 @@ setTimeout(()=>{ const seen=LS.get("seen_ver",""); if(seen!==NOVA_WEB_VER){ LS.s
   j7checkUpdate(); },3000);
 setInterval(j7checkUpdate,30*60*1000); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) j7checkUpdate(); });
 
-/* ---------- UI: 💼 button + chips ---------- */
-setTimeout(()=>{ try{ const hb=document.querySelector("header button[title='Teacher']"); if(hb&&!$("jobBtn")){ const b=document.createElement("button"); b.className="ib"; b.id="jobBtn"; b.title="Jobs & CV"; b.textContent="💼"; b.onclick=jobsSheet; hb.after(b); }
+/* ---------- UI: chips (Jobs button now lives inside the ☰ breadcrumb menu) ---------- */
+setTimeout(()=>{ try{
   const ch=$("chips"); if(ch&&!ch.querySelector(".c170")) [["💼 Jobs for me",()=>{ jSearch({}).then(r=>{ if(r.error) toast("⚠️ "+r.error); }); }],["🛒 Best deal",()=>{ const it=prompt("Which product?"); if(it) shopDeals({item:it}); }]].forEach(([t,fn])=>{ const c=document.createElement("button"); c.className="chip c170"; c.textContent=t; c.onclick=fn; ch.appendChild(c); }); }catch(e){} },1200);
 /*NOVA170_END*/
 /*NOVA171 – v1.7.1: live search works again (Live mode uses its free built-in Google Search; key-free DuckDuckGo fallback when Gemini grounding is refused) · arc HUD sits below the header (it used a fixed 64px and covered buttons when the header wraps to two rows). */
@@ -3584,13 +3788,47 @@ window.ensureCol=ensureCol;
 const _so=H.set_outfit;
 H.set_outfit=async function(a){ const k=ensureCol(a?.outfit); if(k){ const ok=await window.FACE.setOutfit(k); return ok?{ok:true,outfit:window.FACE.OUTFITS[k].n}:{error:"This face has no changeable outfit – choose Nova (realistic) or Devi in face settings"}; } return _so(a); };
 try{ const t=TOOLS.find(x=>x.name==="set_outfit"); if(t){ t.description="Change the avatar's outfit/dress colour when the user asks (e.g. 'wear red', 'orange dress', 'kala pehno', 'saree pehno'). Any colour name works ("+Object.keys(COLS).join(", ")+"), a hex code like #ff8800, the styles goddess, redsaree, royal, black, white, pink, gold, maroon, green, purple, or next."; t.parameters.properties.outfit=S("colour name, hex code, style name, or next"); } }catch(e){}
-function outfitSheet(){ const sw=Object.entries(COLS).map(([k,c])=>`<button title="${k}" onclick="pickCol('${k}')" style="width:44px;height:44px;border-radius:50%;margin:4px;border:2px solid #fff3;background:rgb(${c.join(",")})"></button>`).join("");
-  const st=Object.entries(window.FACE?.OUTFITS||{}).filter(([k])=>!COLS[k]&&!/^c[0-9a-f]{6}$/.test(k)).map(([k,o])=>`<button class="btn" style="margin:3px" onclick="pickCol('${k}')">${esc(o.n)}</button>`).join("");
-  sheetOpen161(`<h3>👗 OUTFIT COLOUR</h3><div style="display:flex;flex-wrap:wrap;justify-content:center">${sw}</div>
-   <div class="fld"><label>Any colour</label><input type="color" id="ocC" value="#ff6a00" style="width:100%;height:44px" onchange="pickCol(this.value)"></div>
-   <div class="fld"><label>Styles</label><div style="display:flex;flex-wrap:wrap">${st}</div></div>
-   <small id="ocR" style="color:var(--mu)">Tip: just say “wear orange” or “laal dress pehno”.</small>
-   <div class="row"><button class="btn" onclick="closeSheet()">Close</button></div>`); }
+function outfitSheet(){
+  const sw=Object.entries(COLS).map(([k,c])=>`<button title="${k}" onclick="pickCol('${k}')" style="width:40px;height:40px;border-radius:50%;margin:4px;border:2px solid #fff3;background:rgb(${c.join(",")});cursor:pointer"></button>`).join("");
+  const st=Object.entries(window.FACE?.OUTFITS||{}).filter(([k])=>!COLS[k]&&!/^c[0-9a-f]{6}/.test(k)).map(([k,o])=>`<button class="btn" style="margin:3px" onclick="pickCol('${k}')">${esc(o.n)}</button>`).join("");
+  sheetOpen161(`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+    <h3 style="margin:0">👗 OUTFIT COLOUR &amp; STYLE</h3>
+    <button class="btn" style="padding:5px 10px;font-size:12px" onclick="closeSheet();novaMenuOpen('avatar')">‹ Menu</button>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;justify-content:center;margin-bottom:8px">${sw}</div>
+  <div class="fld" style="border:1px solid var(--ln);border-radius:12px;padding:10px;background:rgba(11,29,48,.5)">
+    <label style="color:var(--a2);font-weight:700;letter-spacing:.05em">🎨 CUSTOM COLOR &amp; PATTERN</label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
+      <label style="font-size:12px;color:var(--mu)">Outfit color<input type="color" id="ocC" value="#1e40af" style="width:100%;height:40px;margin-top:3px"></label>
+      <label style="font-size:12px;color:var(--mu)">Trim / border<input type="color" id="ocT" value="#e6c45a" style="width:100%;height:40px;margin-top:3px"></label>
+    </div>
+    <label style="font-size:12px;color:var(--mu);margin-top:6px">Pattern
+      <select id="ocP" style="width:100%;margin-top:3px"><option value="">Solid (no pattern)</option><option value="zari">Zari border / lines</option><option value="flower">Floral</option><option value="paisley">Paisley</option><option value="sparkle">Sparkle</option></select>
+    </label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button class="btn pri" onclick="applyCustomOutfit()">Apply Custom</button>
+      <button class="btn" onclick="resetOutfitUI()">↩ Reset Original</button>
+    </div>
+  </div>
+  <div class="fld"><label>Preset Styles</label><div style="display:flex;flex-wrap:wrap">${st}</div></div>
+  <small id="ocR" style="display:block;color:var(--mu);margin-bottom:8px">Tip: say “wear orange”, “laal dress pehno”, or pick any custom color above.</small>
+  <div class="row"><button class="btn" onclick="openSheet('avatars')">🎭 Avatars</button><button class="btn" onclick="closeSheet()">Close</button></div>`);
+}
+window.applyCustomOutfit=async function(){
+  const hex=$("ocC")?.value||"#1e40af", tHex=$("ocT")?.value||"#e6c45a", pat=$("ocP")?.value||"";
+  const h2r=h=>{ const n=parseInt(h.replace("#",""),16); return [n>>16&255,n>>8&255,n&255]; };
+  const F=window.FACE; if(!F?.OUTFITS||!F?.setOutfit){ toast("Avatar not loaded"); return; }
+  const key="c"+hex.replace("#","").toLowerCase()+"_"+tHex.replace("#","").toLowerCase()+(pat?"_"+pat:"");
+  F.OUTFITS[key]={n:"Custom "+hex+(pat?" · "+pat:""),c:h2r(hex),t:h2r(tHex),p:pat||undefined};
+  const ok=await F.setOutfit(key);
+  const e=$("ocR"); if(e) e.textContent=ok?("👗 Applied "+F.OUTFITS[key].n):"This avatar has no changeable outfit mesh/color";
+  toast(ok?"👗 Outfit updated":"⚠️ Couldn't recolor this avatar");
+};
+window.resetOutfitUI=function(){
+  const ok=window.FACE?.resetOutfit?.();
+  const e=$("ocR"); if(e) e.textContent=ok?"↩ Restored original outfit":"Nothing to reset";
+  toast(ok?"↩ Original outfit restored":"Nothing to reset");
+};
 window.pickCol=async k=>{ const r=await H.set_outfit({outfit:k}); const e=$("ocR"); if(e) e.textContent=r.ok?("👗 "+r.outfit):(r.error||""); };
 window.outfitSheet=outfitSheet; SHEETS161.outfit=outfitSheet;
 try{ document.querySelectorAll('button[title="Change outfit"]').forEach(b=>{ b.onclick=null; b.removeAttribute("onclick"); b.addEventListener("click",()=>outfitSheet()); }); }catch(e){}
@@ -3654,8 +3892,8 @@ function searchSheet(){ sheetOpen161(`<h3>🔎 SEARCH A TOPIC</h3>
 window.searchSheet=searchSheet; SHEETS161.search=searchSheet;
 TOOLS.push(T("topic_search","Full-information search on a topic: searches the web, reads 3-4 pages and returns a complete structured briefing with numbered sources. Use when the user asks to search a topic in detail, tell everything/full information about something, 'poori jaankari', or explain a current topic thoroughly. For a quick fact use web_search instead.",{topic:S("the topic or question")},["topic"]));
 H.topic_search=async({topic})=>{ const r=await topicSearch(topic); if(r.sources) r.sources.forEach(s=>SOURCES.push({title:s.title,uri:s.url})); return r; };
-// header 🔎 button
-setTimeout(()=>{ try{ if(!$("tsBtn")){ const ref=$("jobBtn")||document.querySelector("header button[title='Teacher']"); if(ref){ const b=document.createElement("button"); b.className="ib"; b.id="tsBtn"; b.title="Search a topic"; b.textContent="🔎"; b.onclick=searchSheet; ref.after(b); } } }catch(e){} },2600);
+// Topic search lives inside the ☰ breadcrumb menu
+// (header button removed in v1.7.7 to keep mobile UI clean)
 
 /* daily 9:30 MIS job routine (added once; edit or delete it in ⏰ Routines) */
 (async()=>{ try{ if(LS.get("jobs930_seeded",0)) return; await SCHED_READY; if(SCHED.some(e=>e.id==="jobs930")){ LS.set("jobs930_seeded",1); return; }
@@ -3689,14 +3927,27 @@ async function seStart(){ if(SE.on) return true;
   SE.ctx=new (window.AudioContext||window.webkitAudioContext)(); try{ await SE.ctx.resume(); }catch(e){}
   const src=SE.ctx.createMediaStreamSource(SE.stream), rate=SE.ctx.sampleRate; SE.proc=SE.ctx.createScriptProcessor(4096,1,1);
   let nf=0.008, hot=0, voiced=false, lastV=0, t0=0, chunks=[], pre=[], quietUntil=0;
+  const nVad=window.NovaVoice?.createVAD?window.NovaVoice.createVAD({eosMs:window.SE_END||380,bargeInRms:+CFG.bargeLevel||0.065,bargeInFrames:2}):null;
   SE.proc.onaudioprocess=ev=>{ const d=new Float32Array(ev.inputBuffer.getChannelData(0)); let s=0; for(let i=0;i<d.length;i+=4) s+=d[i]*d[i]; const rms=Math.sqrt(s/(d.length/4)), now=Date.now(); MICLV=Math.min(1,rms*12);
-    if(BUSY||SPEAKING||SE.sending||STATE==="think"||STATE==="speak"){ quietUntil=now+700; voiced=false; hot=0; chunks=[]; pre=[]; return; }
+    if(SE.sending||STATE==="think"){ quietUntil=now+250; voiced=false; hot=0; chunks=[]; pre=[]; return; }
+    if(BUSY||SPEAKING||STATE==="speak"){
+      if(nVad){ const bv=nVad.process(rms,now,true); if(bv.event==="barge_in"){ window.NovaVoice?.latency?.mark("bargeIn",now); try{ stopSpeak(); ABORT?.abort(); }catch(e){} try{ markInterrupted(); }catch(e){} window.NovaVoice?.latency?.end("bargeIn"); voiced=true; t0=now; lastV=now; chunks=pre.concat([d]); pre=[]; setState("listen"); } }
+      return;
+    }
     if(now<quietUntil){ nf=nf*0.9+Math.min(rms,0.05)*0.1; return; }
+    if(nVad){
+      if(!nVad.isVoiced()){ pre.push(d); if(pre.length>3) pre.shift(); }
+      const v=nVad.process(rms,now,false);
+      if(v.event==="speech_start"){ voiced=true; t0=now; lastV=now; chunks=pre.slice(); pre=[]; if(STATE==="idle") setState("listen"); }
+      else if(v.event==="speaking"){ chunks.push(d); }
+      else if(v.event==="speech_end"){ chunks.push(d); const c=chunks; voiced=false; chunks=[]; window.NovaVoice?.latency?.record("eosDetection",v.eosMs); if(v.speechMs>240) seSend(c,rate); else if(STATE==="listen") setState("idle"); }
+      return;
+    }
     if(!voiced){ nf=nf*0.97+Math.min(rms,0.06)*0.03; pre.push(d); if(pre.length>3) pre.shift(); }
     const th=Math.min(0.07,Math.max(0.02,nf*3)); hot=rms>th?hot+1:0;
     if(!voiced&&hot>=2){ voiced=true; t0=now; lastV=now; chunks=pre.slice(); pre=[]; if(STATE==="idle") setState("listen"); }
     if(voiced){ chunks.push(d); if(rms>th) lastV=now;
-      if(now-lastV>(window.SE_END||1200)||now-t0>25000){ const c=chunks; voiced=false; hot=0; chunks=[]; if(now-t0>600) seSend(c,rate); else if(STATE==="listen") setState("idle"); } } };
+      if(now-lastV>(window.SE_END||380)||now-t0>25000){ const c=chunks; voiced=false; hot=0; chunks=[]; if(now-t0>300) seSend(c,rate); else if(STATE==="listen") setState("idle"); } } };
   const mute=SE.ctx.createGain(); mute.gain.value=0; src.connect(SE.proc); SE.proc.connect(mute); mute.connect(SE.ctx.destination);
   SE.on=true; return true; }
 async function seSend(chunks,rate){ SE.sending=true; setState("think"); $("state").textContent="Understanding…";
@@ -3712,19 +3963,29 @@ const _shj=setHeyJarvis; setHeyJarvis=function(on,auto){ if(on&&auto&&PL?.on) re
 const _ls=listen; listen=function(){ if(PL?.on&&SE.on){ if(SPEAKING){ try{ stopSpeak(); }catch(e){} } if(STATE==="idle") setState("listen"); return; } return _ls.apply(this,arguments); };
 
 /* ---------- OTA: updates install by themselves; ⬆️ button checks now ---------- */
-async function otaApply(ver){ const k="ota_try_"+ver, n=LS.get(k,0); if(n>=2) return false; LS.set(k,n+1);
+async function otaApply(ver,manual){ const k="ota_try_"+ver, n=manual?0:LS.get(k,0); if(n>=2) return false; LS.set(k,n+1);
   toast("⬆️ Updating Nova to "+ver+"…");
-  try{ const rg=await navigator.serviceWorker?.getRegistration(); await rg?.update(); const ks=await caches.keys(); await Promise.all(ks.filter(x=>x.startsWith("nova-")&&x!=="nova-libs").map(x=>caches.delete(x))); }catch(e){}
+  try{
+    const rg=await navigator.serviceWorker?.getRegistration();
+    await rg?.update();
+    const ks=await caches.keys();
+    await Promise.all(ks.filter(x=>x.startsWith("nova-")&&x!=="nova-libs").map(x=>caches.delete(x)));
+    await fetch("index.html?v="+encodeURIComponent(ver)+"&t="+Date.now(),{cache:"reload"}).catch(()=>{});
+  }catch(e){}
   setTimeout(()=>location.replace(location.pathname+"?v="+encodeURIComponent(ver)),600); return true; }
 async function otaCheck(manual){ if(!navigator.onLine){ if(manual) toast("No internet"); return; }
-  try{ const r=await fetch("latest.json?t="+Date.now(),{cache:"no-store"}); const L=await r.json();
-    if(L.web&&j7ver(L.web,NOVA_WEB_VER)>0){ if(manual||(!BUSY&&!SPEAKING&&!LISTENING&&!SE.sending)) return otaApply(L.web); setTimeout(()=>otaCheck(false),60000); return; }
-    if(manual) toast("✅ Nova "+NOVA_WEB_VER+" is up to date"); }catch(e){ if(manual) toast("Couldn't check for updates"); } }
+  try{ const r=await fetch("latest.json?t="+Date.now(),{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status); const L=await r.json();
+    if(L.web&&j7ver(L.web,NOVA_WEB_VER)>0){
+      if(manual||(!BUSY&&!SPEAKING&&!LISTENING&&!SE.sending)){ const ok=await otaApply(L.web,manual); if(!ok&&manual) toast("⚠️ Update to "+L.web+" failed twice – clear cache or reload"); return ok; }
+      setTimeout(()=>otaCheck(false),60000); return;
+    }
+    if(manual) toast("✅ Nova "+NOVA_WEB_VER+" is up to date"); }catch(e){ if(manual) toast("Couldn't check for updates ("+(e.message||"error")+")"); } }
 window.otaCheck=otaCheck;
 j7checkUpdate=()=>otaCheck(false);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(()=>otaCheck(false),1500); });
 setInterval(()=>otaCheck(false),15*60*1000);
-setTimeout(()=>{ try{ if(!$("otaBtn")){ const ref=$("tsBtn")||$("jobBtn")||document.querySelector("header button[title='Teacher']"); if(ref){ const b=document.createElement("button"); b.className="ib"; b.id="otaBtn"; b.title="Update Nova (v"+NOVA_WEB_VER+")"; b.textContent="⬆️"; b.onclick=()=>otaCheck(true); ref.after(b); } } }catch(e){} },2800);
+// Update check lives inside the ☰ breadcrumb menu
+// (header button removed in v1.7.7 to keep mobile UI clean)
 
 try{ NOVA_WHATS_NEW.unshift("🎙 Hands-free uses one silent mic – no more beeps and no second mic (needs a working Gemini key or your OpenRouter key)","⬆️ Updates now install by themselves; tap ⬆️ to check any time"); }catch(e){}
 })();
@@ -3999,8 +4260,8 @@ if(!LS.get("v176",0)){
   LS.set("v176",1); try{ save(); }catch(e){} }
 
 /* ---------- 1. settings ---------- */
-const V=()=>Object.assign({end:700,ears:"auto",whisper:"onnx-community/whisper-base"},LS.get("fv",{}));
-function applyV(){ window.SE_END=+V().end||700; }
+const V=()=>Object.assign({end:380,ears:"auto",whisper:"onnx-community/whisper-base"},LS.get("fv",{}));
+function applyV(){ window.SE_END=+V().end||380; }
 function setV(o){ LS.set("fv",Object.assign(V(),o)); applyV(); }
 applyV();
 const gpu=()=>!!navigator.gpu;
@@ -4139,15 +4400,688 @@ function fvSheet(){ const v=V(), live=CFG.liveModel||"gemini-live-1", eng=CFG.tt
    <small style="display:block;color:var(--mu)">Free key at console.groq.com/keys – Whisper turns your voice into text in about 0.3 s, and Groq also becomes a free backup brain.</small></div>
    <div style="margin-top:6px">${b(v.whisper==="onnx-community/whisper-base","Whisper base – all languages",`fv176.set({whisper:'onnx-community/whisper-base'});TF176.asr=null;fvSheet()`)}${b(v.whisper==="onnx-community/moonshine-base-ONNX","Moonshine – English, fastest",`fv176.set({whisper:'onnx-community/moonshine-base-ONNX'});TF176.asr=null;fvSheet()`)}</div>
    <button class="btn" onclick="fv176.dl('asr')">${LS.get("fv_asr_ok",0)?"✅ Downloaded – reload":"⬇️ Download on-device ears (about 80 MB, once)"}</button><div id="fvDl_asr" style="font-size:12px;color:var(--mu)"></div></div>
-  <div class="fld"><label>Reply after you stop talking</label>${[500,700,1000,1200].map(ms=>b(+v.end===ms,(ms/1000)+" s",`fv176.set({end:${ms}});fvSheet()`)).join("")}<small style="display:block;color:var(--mu)">Shorter is faster; pick 1 s if Nova cuts you off.</small></div>`); }
+  <div class="fld"><label>Reply after you stop talking</label>${[280,380,500,700,1000].map(ms=>b(+v.end===ms,(ms/1000)+" s",`fv176.set({end:${ms}});fvSheet()`)).join("")}<small style="display:block;color:var(--mu)">380 ms is tuned for real-time conversation; pick 700 ms–1 s if Nova cuts you off.</small></div>`); }
 window.fv176={sheet:fvSheet,dl:fvDl,test:fvTest,set:o=>setV(o),groq:groqSave};
 window.fvSheet=fvSheet; SHEETS161.fastvoice=fvSheet;
-setTimeout(()=>{ try{ if(!$("fvBtn")){ const ref=$("otaBtn")||$("tsBtn")||$("jobBtn")||document.querySelector("header button[title='Teacher']"); if(ref){ const bt=document.createElement("button"); bt.className="ib"; bt.id="fvBtn"; bt.title="Fast voice"; bt.textContent="⚡"; bt.onclick=fvSheet; ref.after(bt); } } }catch(e){} },3200);
+// Fast voice lives inside the ☰ breadcrumb menu
+// (header button removed in v1.7.7 to keep mobile UI clean)
 
 /* ---------- 7. warm up the on-device models when they will be used ---------- */
 setTimeout(()=>{ try{ if(CFG.tts==="kokoro"&&LS.get("fv_kok_ok",0)) kokLoad().catch(()=>{}); if(LS.get("fv_asr_ok",0)&&(V().ears==="local"||!navigator.onLine)) asrLoad().catch(()=>{}); }catch(e){} },5000);
 
 try{ NOVA_WHATS_NEW.unshift("⚡ Nova starts speaking while it is still thinking – first words in about a second","🧩 Open-source voice (Kokoro) and ears (Whisper) that run on your phone, plus free Groq Whisper ears","🟢 Live uses Google's newest real-time model (Gemini Live 1), and chat uses Gemini 4 Hydrogen"); }catch(e){}
+})();
+</script>
+<script>
+/*NOVA177 – Clean mobile breadcrumb menu (☰) & Avatar Manager (upload new / replace existing .glb) */
+(function(){
+const NM_CATS=[
+  {id:"avatar",icon:"🎭",title:"Avatar & Appearance",desc:"Manage .glb models, outfits, expressions",items:[
+    {icon:"🗂",title:"Avatars (.glb)",desc:"Add new or replace existing",fn:()=>openSheet("avatars")},
+    {icon:"🎭",title:"Next Avatar",desc:"Switch to next model",fn:()=>nextFace()},
+    {icon:"👗",title:"Change Outfit",desc:"Colors, patterns & styles",fn:()=>openSheet("outfit")},
+    {icon:"😊",title:"Expressions",desc:"Toggle emoji bar",fn:()=>document.body.classList.toggle("exp")},
+    {icon:"💬",title:"Toggle Chat",desc:"Show / hide messages",fn:()=>{ document.body.classList.toggle("facefull"); LS.set("showchat",!document.body.classList.contains("facefull")); }},
+    {icon:"🎩",title:"Butler Mode",desc:"J.A.R.V.I.S. persona & HUD",fn:()=>{ const r=setButler(!butlerOn()); toast(r.butler?"🎩 Butler mode – "+r.voice:"Butler mode off"); }}
+  ]},
+  {id:"work",icon:"💼",title:"Productivity & Learning",desc:"Teacher, Jobs, Calendar, Routines, Notes",items:[
+    {icon:"🎓",title:"AI Teacher",desc:"Books, lessons & quizzes",fn:()=>openTeacher()},
+    {icon:"💼",title:"Jobs & CV",desc:"Search jobs & tailor CV",fn:()=>openSheet("jobs")},
+    {icon:"⏰",title:"Reminders & Tasks",desc:"Upcoming plan & to-dos",fn:()=>openSheet("plan")},
+    {icon:"⏱",title:"Routines",desc:"Scheduled alarms & briefing",fn:()=>openSheet("sched")},
+    {icon:"📅",title:"Calendar",desc:"Phone / Google Calendar",fn:()=>openSheet("cal")},
+    {icon:"📝",title:"Notes",desc:"Save, search & export",fn:()=>openSheet("notes")},
+    {icon:"🔎",title:"Topic Search",desc:"Full web briefing",fn:()=>openSheet("search")},
+    {icon:"🔬",title:"Deep Research",desc:"Multi-source cited reports",fn:()=>openSheet("rs")}
+  ]},
+  {id:"ai",icon:"🧠",title:"AI, Voice & Tools",desc:"Providers, Fast Voice, Memory, Sandbox",items:[
+    {icon:"🔌",title:"AI Providers",desc:"Gemini, OpenRouter, Groq…",fn:()=>openSheet("ai")},
+    {icon:"⚡",title:"Fast Voice",desc:"Kokoro, Whisper & timing",fn:()=>openSheet("fastvoice")},
+    {icon:"🧠",title:"Memory Manager",desc:"Search, edit & pause memory",fn:()=>openSheet("mem")},
+    {icon:"🧭",title:"Agent & Think",desc:"Specialist & deep think",fn:()=>openSheet("agent")},
+    {icon:"🧪",title:"Code Sandbox",desc:"Run safe JavaScript",fn:()=>openSheet("code")},
+    {icon:"🎨",title:"Generate Image",desc:"Create a picture",fn:()=>window.m5ImgAsk?.()}
+  ]},
+  {id:"sys",icon:"⚙️",title:"Device & System",desc:"TV Remote, Settings, Updates, Stats",items:[
+    {icon:"📺",title:"TV Remote",desc:"Control Android / Google TV",fn:()=>openSheet("tv")},
+    {icon:"⚙️",title:"Settings",desc:"Voice, language & model",fn:()=>openSheet("set")},
+    {icon:"📊",title:"System Stats",desc:"RAM, storage & battery",fn:()=>run("Show my phone system stats")},
+    {icon:"⬆️",title:"Check Updates",desc:"OTA web version v"+(typeof NOVA_WEB_VER!=="undefined"?NOVA_WEB_VER:""),fn:()=>window.otaCheck?.(true)}
+  ]}
+];
+let NM_CUR=null;
+function nmRender(){
+  const br=$("nmBread"), bd=$("nmBody"); if(!br||!bd) return;
+  if(!NM_CUR){
+    br.innerHTML=`<span class="cur">Home</span><span style="opacity:.5">›</span><span>Menu</span>`;
+    bd.innerHTML=`<div class="nmCats">`+NM_CATS.map(c=>`<button class="nmCat" type="button" data-cat="${c.id}"><span class="ic">${c.icon}</span><span class="tx"><b>${esc(c.title)}</b><small>${esc(c.desc)}</small></span><span class="ar">›</span></button>`).join("")+`</div>`;
+    bd.querySelectorAll(".nmCat").forEach(b=>b.onclick=()=>{ NM_CUR=b.dataset.cat; nmRender(); });
+  }else{
+    const cat=NM_CATS.find(c=>c.id===NM_CUR)||NM_CATS[0];
+    br.innerHTML=`<button type="button" id="nmHome">Home</button><span style="opacity:.5">›</span><span class="cur">${esc(cat.title)}</span>`;
+    $("nmHome").onclick=()=>{ NM_CUR=null; nmRender(); };
+    bd.innerHTML=`<div class="nmGrid">`+cat.items.map((it,i)=>`<button class="nmItem" type="button" data-idx="${i}"><span class="ic">${it.icon}</span><b>${esc(it.title)}</b><small>${esc(it.desc)}</small></button>`).join("")+`</div>`;
+    bd.querySelectorAll(".nmItem").forEach(b=>b.onclick=()=>{ const it=cat.items[+b.dataset.idx]; novaMenuClose(); try{ it?.fn?.(); }catch(e){ toast("⚠️ "+(e.message||e)); } });
+  }
+}
+window.novaMenuOpen=function(catId){
+  NM_CUR=catId||null; nmRender();
+  const m=$("novaMenu"); if(m){ m.classList.add("open"); m.setAttribute("aria-hidden","false"); }
+};
+window.novaMenuClose=function(){
+  const m=$("novaMenu"); if(m){ m.classList.remove("open"); m.setAttribute("aria-hidden","true"); }
+};
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("novaMenu")?.classList.contains("open")) novaMenuClose(); });
+
+/* ---------- Avatar Manager Sheet (.glb upload new + replace existing) ---------- */
+const avFmtMB=b=>!b?"":(b>=1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB");
+function avatarsSheet(){
+  const F=window.FACE;
+  const list=F?.listAvatars?F.listAvatars():Object.entries(F?.FACES||{}).map(([id,label])=>({id,label,body:(F?.BODY||{})[id]||"F",builtin:true,overridden:false,size:0,active:CFG.face===id}));
+  const cards=list.map(a=>{
+    const badge=a.active?`<span class="avBadge act">Active</span>`:(a.overridden?`<span class="avBadge ovr">Replaced</span>`:(!a.builtin?`<span class="avBadge cus">Custom</span>`:`<span class="avBadge">Built-in</span>`));
+    const meta=`${a.body==="M"?"Male":"Female"}${a.size?" · "+avFmtMB(a.size):""}${a.overridden?" · custom .glb":""}`;
+    return `<div class="avCard ${a.active?"active":""}">
+      <div class="avHead"><div class="avName">${esc(a.label)}</div>${badge}</div>
+      <div class="avMeta">${esc(meta)}</div>
+      <div class="avBtns">
+        ${a.active?`<button class="btn" onclick="openSheet('outfit')">👗 Outfit Color</button>`:`<button class="btn pri" data-av-use="${esc(a.id)}">Use</button>`}
+        <button class="btn" data-av-rep="${esc(a.id)}">🔄 Replace .glb</button>
+        ${a.builtin&&a.overridden?`<button class="btn" data-av-rst="${esc(a.id)}">↩ Reset</button>`:""}
+        ${!a.builtin?`<button class="btn dng" data-av-del="${esc(a.id)}">🗑 Delete</button>`:""}
+      </div>
+    </div>`;
+  }).join("");
+  sheetOpen161(`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+    <h3 style="margin:0">🎭 AVATAR MANAGER</h3>
+    <button class="btn" style="padding:5px 10px;font-size:12px" onclick="closeSheet();novaMenuOpen('avatar')">‹ Menu</button>
+  </div>
+  <small style="display:block;color:var(--mu);margin-bottom:10px">Upload a Ready Player Me / Avaturn / VRM-exported <b>.glb</b> file to add a new avatar or replace any existing one. Stored locally on this device.</small>
+  <input type="file" id="avRepFile" accept=".glb,model/gltf-binary" hidden>
+  <div id="avList">${cards||"<small>No avatars loaded yet.</small>"}</div>
+  <div class="fld" style="margin-top:12px;border:1px solid var(--ln);border-radius:13px;padding:12px;background:rgba(11,29,48,.55)">
+    <label style="color:var(--a2);font-weight:700;letter-spacing:.05em;margin-bottom:4px">➕ ADD NEW AVATAR (.GLB)</label>
+    <input id="avNewName" placeholder="Avatar name (e.g. Jarvis, Priya)">
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <select id="avNewBody" style="flex:1"><option value="F">Female (F)</option><option value="M">Male (M)</option></select>
+      <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--tx)"><input type="checkbox" id="avNewHair"> Hair tint</label>
+      <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--tx)"><input type="checkbox" id="avNewOut"> Outfits</label>
+    </div>
+    <input type="file" id="avNewFile" accept=".glb,model/gltf-binary" style="margin-top:8px;font-size:12.5px">
+    <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+      <button class="btn pri" id="avAddBtn">⬆️ Upload &amp; Add</button>
+      <button class="btn" onclick="closeSheet()">Close</button>
+    </div>
+    <small id="avMsg" style="display:block;color:var(--mu);margin-top:6px"></small>
+  </div>`);
+  const shIn=$("shIn");
+  const msg=t=>{ const el=$("avMsg"); if(el) el.textContent=t; };
+  shIn.querySelectorAll("[data-av-use]").forEach(b=>b.onclick=async()=>{
+    b.disabled=true; msg("Loading avatar…");
+    const r=await window.FACE?.selectAvatar?.(b.dataset.avUse);
+    if(r?.ok){ toast(window.FACE?.hasBlendShapes===false?("✅ "+r.label+" loaded (no blend shapes – body/head anim only)"):("✅ "+r.label)); avatarsSheet(); } else { const err=r?.error||window.FACE?.lastError||"Couldn't load avatar"; toast("⚠️ "+err.slice(0,120)); b.disabled=false; msg("⚠️ "+err); }
+  });
+  let repTarget=null;
+  const repIn=$("avRepFile");
+  shIn.querySelectorAll("[data-av-rep]").forEach(b=>b.onclick=()=>{ repTarget=b.dataset.avRep; repIn.value=""; repIn.click(); });
+  repIn.onchange=async()=>{
+    const f=repIn.files?.[0]; if(!f||!repTarget) return;
+    msg("Replacing avatar with "+f.name+"…");
+    const r=await window.FACE?.replaceAvatar?.(repTarget,f);
+    if(!r?.ok){ toast("⚠️ "+(r?.error||"Replace failed")); msg("⚠️ "+(r?.error||"Replace failed")); return; }
+    toast("✅ Replaced "+r.label); avatarsSheet();
+  };
+  shIn.querySelectorAll("[data-av-rst]").forEach(b=>b.onclick=async()=>{
+    if(!confirm("Restore the original built-in .glb for this avatar?")) return;
+    const r=await window.FACE?.resetAvatar?.(b.dataset.avRst);
+    if(r?.ok){ toast("↩ Restored built-in avatar"); avatarsSheet(); } else toast("⚠️ "+(r?.error||"Failed"));
+  });
+  shIn.querySelectorAll("[data-av-del]").forEach(b=>b.onclick=async()=>{
+    if(!confirm("Delete this custom avatar permanently?")) return;
+    const r=await window.FACE?.deleteAvatar?.(b.dataset.avDel);
+    if(r?.ok){ toast("🗑 Deleted custom avatar"); avatarsSheet(); } else toast("⚠️ "+(r?.error||"Failed"));
+  });
+  $("avAddBtn").onclick=async()=>{
+    const f=$("avNewFile")?.files?.[0]; if(!f){ msg("⚠️ Choose a .glb file first."); return; }
+    const btn=$("avAddBtn"); btn.disabled=true; msg("Validating & saving "+f.name+"…");
+    try{
+      const r=await window.FACE?.addAvatar?.({label:$("avNewName").value,body:$("avNewBody").value,file:f,hair:$("avNewHair").checked,outfits:$("avNewOut").checked});
+      if(!r?.ok){ msg("⚠️ "+(r?.error||"Upload failed")); btn.disabled=false; return; }
+      toast(r.loaded?"✅ Added "+r.label:"⚠️ Saved "+r.label+", can't render: "+(r.error||"incompatible .glb").slice(0,110));
+      avatarsSheet();
+      if(!r.loaded&&r.error) msg("⚠️ "+r.error);
+    }catch(e){ msg("⚠️ "+(e.message||e)); btn.disabled=false; }
+  };
+}
+window.avatarsSheet=avatarsSheet;
+SHEETS161.avatars=avatarsSheet;
+// Ensure Settings sheet also has a quick button to open Avatar Manager
+openSheet=(f=>function(k){
+  const r=f.apply(this,arguments);
+  try{
+    if(k==="set"){
+      const sFace=$("sFace");
+      if(sFace&&!$("avOpenFromSet")){
+        const b=document.createElement("button");
+        b.id="avOpenFromSet"; b.type="button"; b.className="btn"; b.style.cssText="margin-top:6px;align-self:flex-start";
+        b.textContent="🎭 Manage / Upload .glb Avatars";
+        b.onclick=()=>openSheet("avatars");
+        sFace.parentElement?.appendChild(b);
+      }
+    }
+  }catch(e){}
+  return r;
+})(openSheet);
+})();
+</script>
+<script>
+/*NOVA180 – Universal Voice Intelligence integration (router, follow-up context, web research, privacy, visuals, logs)*/
+(function(){
+const NI = window.NovaIntel;
+if(!NI) return;
+window.NI_STATE = { last: null };
+
+// Helper: read a webpage cleanly (uses existing r.jina.ai fallback)
+async function niReadPage(url){
+  try{
+    const ac=new AbortController(); const tm=setTimeout(()=>ac.abort(),18000);
+    const r=await fetch("https://r.jina.ai/"+url,{signal:ac.signal});
+    clearTimeout(tm);
+    if(!r.ok) return "";
+    return (await r.text()).replace(/!\[[^\]]*\]\([^)]*\)/g,"").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/\n{3,}/g,"\n\n").slice(0,7000);
+  }catch(e){ return ""; }
+}
+
+// Register universal_research tool (multi-query + page reading + cross-source verification)
+if(typeof TOOLS!=="undefined" && typeof T==="function" && typeof S==="function"){
+  TOOLS.push(T("universal_research","Universal multi-query web research with actual webpage reading, cross-source verification, and clickable citations. Use for current events, news, comparisons, or questions that need verified multi-source facts.",{query:S("research question or resolved follow-up query"),category:S("current_info | web_research")},["query"]));
+}
+if(typeof H!=="undefined"){
+  H.universal_research = async function({query,category}={}){
+    try{ step("🌐 Researching: "+String(query||"").slice(0,60)); }catch(e){}
+    const strict = !!LS.get("ni_strict",false);
+    if(strict) return {error:"Strict Private Mode is ON – web research is blocked to keep data local."};
+    const r = await NI.universalSearch(query,{webSearch:a=>H.web_search(a),readPage:niReadPage},{category:category||"web_research",online:navigator.onLine,maxQueries:3,maxPages:3});
+    if(!r.ok) return {error:r.error||"Search failed"};
+    try{
+      r.sources.forEach(s=>SOURCES.push({title:s.title,uri:s.url}));
+      TRUTH.chunks.push(...r.sources.map(s=>({web:{uri:s.url,title:s.title}})));
+    }catch(e){}
+    NI_STATE.lastVerification = r.verification;
+    return {
+      ok:true,
+      queries:r.queries,
+      summary:r.summary,
+      verification:r.verification,
+      sources:r.sources.map(s=>({n:s.n,title:s.title,url:s.url,domain:s.domain,read:s.read})),
+      excerpts:r.pages.slice(0,4).map(p=>({n:p.n,title:p.title,url:p.url,text:String(p.text||"").slice(0,1800)}))
+    };
+  };
+}
+
+// Wrap run(): universal classification, follow-up resolution, strict privacy guard, execution logging
+const _runNI = run;
+run = async function(text, opts){
+  const t0 = Date.now();
+  const hasFiles = (()=>{ try{ return (PENDING||[]).some(a=>/\.(pdf|docx?|txt|csv|xlsx?|json)$/i.test(a.name||"")); }catch(e){ return false; } })();
+  const hasImage = (()=>{ try{ return (PENDING||[]).some(a=>/^image\//i.test(a.type||"")); }catch(e){ return false; } })();
+  const localOK = (()=>{ try{ return !!(LOCAL.ready||(LOCAL.stored&&!LOCAL.missing)); }catch(e){ return false; } })();
+  const strictLocal = !!LS.get("ni_strict",false);
+  const plan = NI.classify(text, {
+    history: typeof HIST!=="undefined"?HIST:[],
+    hasFiles, hasImage,
+    strictLocal,
+    noCloudForPrivate: !!LS.get("ni_noCloudPriv",true),
+    online: navigator.onLine,
+    localOK,
+    engine: CFG.engine
+  });
+  NI_STATE.last = plan;
+  NI_STATE.lastVerification = null;
+
+  // Enforce privacy: never silently escalate sensitive/private queries to cloud
+  if(plan.privacyDecision.allowed === "blocked"){
+    addMsg("u", String(text||""));
+    const msg = "🔒 **Privacy check:** "+plan.privacyDecision.reason+"\n\nNothing was sent to the cloud. You can turn off *Protect private queries* in **☰ Menu › Agent & Think** or download an on-device model in **Settings**.";
+    addMsg("j", msg);
+    NI.log({category:plan.category,followup:plan.followup,entity:plan.entity,engine:"blocked",privacy:"blocked",ms:Date.now()-t0,ok:true});
+    try{ setState("idle"); }catch(e){}
+    return;
+  }
+
+  // Temporarily steer specialist / engine without overwriting user's permanent settings
+  const prevEngine = CFG.engine;
+  if(plan.privacyDecision.allowed === "local" && prevEngine !== "local"){
+    CFG.engine = "local";
+  }
+  try{
+    const res = await _runNI.call(this, text, opts);
+    // Attach visual charts/source verification card to the latest assistant bubble if present
+    try{
+      const lastBub = document.querySelector("#log .m.j:last-of-type");
+      if(lastBub && !lastBub.querySelector(".niVis")){
+        const rawTxt = (typeof HIST!=="undefined" && HIST.length && HIST[HIST.length-1].r==="j") ? HIST[HIST.length-1].t : "";
+        const visuals = NI.extractVisuals(rawTxt, { verification: NI_STATE.lastVerification });
+        if(visuals.length){
+          const wrap = document.createElement("div");
+          wrap.className = "niVis";
+          wrap.style.cssText = "margin-top:8px;display:flex;flex-direction:column;gap:6px";
+          for(const v of visuals){
+            if(v.type==="chart" && v.svg){ const d=document.createElement("div"); d.innerHTML=v.svg; wrap.appendChild(d); }
+            else if(v.type==="sources"){
+              const b=document.createElement("div");
+              b.style.cssText="font-size:11.5px;color:var(--a2);background:rgba(6,78,59,.35);border:1px solid rgba(52,211,153,.35);border-radius:8px;padding:4px 8px";
+              b.textContent=`✓ Cross-checked ${v.sourceCount} source(s) across ${v.domainCount} domain(s)`+(v.corroboratedFacts.length?` · ${v.corroboratedFacts.length} corroborated figure(s)`:"");
+              wrap.appendChild(b);
+            }
+          }
+          if(wrap.children.length) lastBub.appendChild(wrap);
+        }
+      }
+    }catch(e){}
+    NI.log({
+      category:plan.category,
+      followup:plan.followup,
+      entity:plan.entity,
+      engine:CFG.engine,
+      privacy:plan.privacyDecision.allowed,
+      tools:plan.suggestedTools,
+      ms:Date.now()-t0,
+      ok:true
+    });
+    return res;
+  }catch(e){
+    NI.log({category:plan.category,followup:plan.followup,entity:plan.entity,engine:CFG.engine,privacy:plan.privacyDecision.allowed,ms:Date.now()-t0,ok:false,error:e?.message||e});
+    throw e;
+  }finally{
+    if(CFG.engine !== prevEngine) CFG.engine = prevEngine;
+  }
+};
+
+// Inject router hint + resolved follow-up into system prompt (aiCall) without manual mode selection
+const _aiCallNI = aiCall;
+aiCall = function(body, opts){
+  try{
+    const plan = NI_STATE.last;
+    if(plan && body && body.systemInstruction){
+      const hint = `\n\n[UNIVERSAL ROUTER: category=${plan.category}, strategy=${plan.executionStrategy}, language=${plan.language}] ${plan.promptHint}`
+        + (plan.followup && plan.resolvedQuery ? `\nResolved query: "${plan.resolvedQuery}"` : "")
+        + (plan.suggestedTools?.length ? `\nPreferred tools if needed: ${plan.suggestedTools.join(", ")}.` : "");
+      body = {...body, systemInstruction:{...body.systemInstruction, parts:[...(body.systemInstruction.parts||[]), {text:hint}]}};
+    }
+  }catch(e){}
+  return _aiCallNI.call(this, body, opts);
+};
+
+// Add Privacy Mode + Execution Log viewer to Agent & Think sheet
+if(typeof window.m5AgentSheet === "function"){
+  const _origAgent = window.m5AgentSheet;
+  const niAgentSheet = function(){
+    _origAgent.apply(this, arguments);
+    try{
+      const shIn = $("shIn"); if(!shIn || $("niPanel")) return;
+      const strict = !!LS.get("ni_strict",false);
+      const priv = !!LS.get("ni_noCloudPriv",true);
+      const d = document.createElement("div");
+      d.id = "niPanel";
+      d.className = "fld";
+      d.style.cssText = "margin-top:12px;border:1px solid var(--ln);border-radius:12px;padding:10px;background:rgba(11,29,48,.5)";
+      d.innerHTML = `<label style="color:var(--a2);font-weight:700;letter-spacing:.05em">🌐 UNIVERSAL INTELLIGENCE &amp; PRIVACY</label>
+        <label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="niStrict" ${strict?"checked":""}> Strict Local-Only Mode (never send to cloud)</label>
+        <label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="niPriv" ${priv?"checked":""}> Block silent cloud escalation for private/sensitive queries</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <button class="btn" id="niLogsBtn" type="button">📋 View Router Log (${NI.getLogs(100).length})</button>
+          <button class="btn dng" id="niClearLogBtn" type="button">Clear Log</button>
+        </div>
+        <pre id="niLogsOut" style="display:none;max-height:180px;overflow:auto;font-size:11px;background:#020b14;border:1px solid var(--ln);border-radius:8px;padding:6px;margin-top:6px;white-space:pre-wrap"></pre>`;
+      shIn.appendChild(d);
+      $("niStrict").onchange = e => { LS.set("ni_strict", e.target.checked); toast(e.target.checked?"🔒 Strict local-only ON":"🌐 Cloud routing enabled"); };
+      $("niPriv").onchange = e => { LS.set("ni_noCloudPriv", e.target.checked); toast(e.target.checked?"🛡 Private queries protected":"⚠️ Cloud allowed for private queries"); };
+      $("niLogsBtn").onclick = () => {
+        const out = $("niLogsOut");
+        if(out.style.display==="block"){ out.style.display="none"; return; }
+        const logs = NI.getLogs(20);
+        out.textContent = logs.length ? logs.map(l=>`${new Date(l.at).toLocaleTimeString()} [${l.category}]${l.followup?" (follow-up→"+l.entity+")":""} engine=${l.engine} privacy=${l.privacy} ${l.ms!=null?l.ms+"ms":""} ${l.ok?"✓":"✗ "+l.error}`).join("\n") : "No router events logged yet.";
+        out.style.display="block";
+      };
+      $("niClearLogBtn").onclick = () => { NI.clearLogs(); $("niLogsBtn").textContent="📋 View Router Log (0)"; $("niLogsOut").style.display="none"; toast("Router log cleared"); };
+    }catch(e){}
+  };
+  window.m5AgentSheet = niAgentSheet;
+  if(typeof SHEETS161!=="undefined") SHEETS161.agent = niAgentSheet;
+}
+})();
+</script>
+<script>
+/*NOVA181 – Unified Real-Time Voice & Lip-Sync Engine v2.0.0 wiring*/
+(function(){
+const NV = window.NovaVoice;
+if(!NV) return;
+
+// Restore saved voice profile
+try{ Object.assign(NV.profile, LS.get("nv_profile", {})); }catch(e){}
+const saveProf = () => { try{ LS.set("nv_profile", NV.profile); }catch(e){} };
+
+// Shared Atomic Barge-In Controller (cancels AI + prefetch + audio + avatar together)
+NV.bargeIn = NV.createBargeInController({
+  cancelAI: () => { try{ ABORT?.abort(); }catch(e){} try{ if(typeof RUNID!=="undefined") RUNID++; }catch(e){} },
+  cancelPrefetch: () => { try{ NV.prefetcher?.cancel?.(); }catch(e){} },
+  stopAudio: () => { try{ hushAll?.(); }catch(e){} try{ stopSpeak?.(); }catch(e){} try{ liveStopAudio?.(); }catch(e){} },
+  stopAvatar: () => { try{ window.FACE?.stop?.(); }catch(e){} try{ NV.mouth.reset(); }catch(e){} try{ NV.visemes.stop(); }catch(e){} },
+  onInterrupt: () => { try{ NV.fsm.set(NV.STATES.INTERRUPTED); }catch(e){} }
+});
+window.novaInterrupt = (reason) => {
+  const r = NV.bargeIn.interrupt(reason || "manual");
+  NV.latency.record("bargeIn", r.ms);
+  return r;
+};
+
+// Auto-recovery on microphone disconnect / Bluetooth route change
+try{
+  navigator.mediaDevices?.addEventListener?.("devicechange", () => {
+    try{
+      if(typeof SE !== "undefined" && SE.on && (!SE.stream || SE.stream.getAudioTracks().every(t => t.readyState === "ended"))){
+        NV.fsm.set(NV.STATES.ERROR);
+        toast("🎙 Mic disconnected – reconnecting…");
+        seStop?.();
+        setTimeout(() => { seStart?.().catch(()=>{}); }, 600);
+      }
+    }catch(e){}
+  });
+}catch(e){}
+
+// Keep FSM synchronized with existing setState()
+if(typeof setState === "function"){
+  const _setStateNV = setState;
+  setState = function(s){
+    try{ NV.fsm.set(s); }catch(e){}
+    if(s==="idle"||s==="listen"||s==="interrupted"){ try{ NV.mouth.reset(); NV.visemes.stop(); }catch(e){} }
+    return _setStateNV.apply(this, arguments);
+  };
+}
+
+// Measure barge-in interruption latency and immediately reset mouth smoother
+if(typeof markInterrupted === "function"){
+  const _miNV = markInterrupted;
+  markInterrupted = function(){
+    const t0 = Date.now();
+    try{ NV.fsm.set(NV.STATES.INTERRUPTED); }catch(e){}
+    try{ NV.mouth.reset(); NV.visemes.stop(); }catch(e){}
+    const r = _miNV.apply(this, arguments);
+    try{ NV.latency.record("bargeIn", Date.now() - t0); }catch(e){}
+    return r;
+  };
+}
+
+// Record STT timing in seSend if present
+if(typeof seSend === "function"){
+  const _seSendNV = seSend;
+  seSend = async function(chunks, rate){
+    NV.latency.mark("stt");
+    try{ return await _seSendNV.apply(this, arguments); }
+    finally{ NV.latency.end("stt"); }
+  };
+}
+
+// Record voice transcripts (redacted) when run() executes during voice
+if(typeof run === "function"){
+  const _runNV = run;
+  run = async function(text, opts){
+    const isVoice = !!(typeof LISTENING !== "undefined" && LISTENING) || !!(typeof SE !== "undefined" && SE.sending);
+    if(isVoice && text){
+      const lang = window.NovaIntel?.detectLanguage ? window.NovaIntel.detectLanguage(text) : "en";
+      NV.recordTranscript({ role:"user", text:String(text), lang, redactFn:window.NovaIntel?.redact });
+    }
+    return await _runNV.apply(this, arguments);
+  };
+}
+
+// Record first-audio latency from sayStream
+if(typeof sayStream === "function"){
+  const _ssNV = sayStream;
+  sayStream = function(runId){
+    const s = _ssNV.apply(this, arguments);
+    if(s && typeof s.say === "function"){
+      const origSay = s.say;
+      let logged = false;
+      s.say = function(){
+        const r = origSay.apply(this, arguments);
+        if(!logged && s.started){ logged = true; const ms = s.firstMs?.(); if(ms >= 0) NV.latency.record("totalFirstAudio", ms); }
+        return r;
+      };
+    }
+    return s;
+  };
+}
+
+// Append Unified Voice Diagnostics, Environment Profile & Transcript Search inside Fast Voice sheet
+if(typeof window.fvSheet === "function"){
+  const _fvOrig = window.fvSheet;
+  const nvFvSheet = function(){
+    _fvOrig.apply(this, arguments);
+    try{
+      const shIn = $("shIn"); if(!shIn || $("nvDiagPanel")) return;
+      const rep = NV.latency.report();
+      const bn = NV.latency.diagnoseBottleneck();
+      const rows = [
+        ["Mic activation", rep.micActivation],
+        ["End-of-speech (VAD)", rep.eosDetection],
+        ["STT latency", rep.stt],
+        ["AI first token", rep.aiFirstToken],
+        ["TTS first audio", rep.ttsFirstAudio],
+        ["First audible audio", rep.totalFirstAudio],
+        ["Barge-in stop", rep.bargeIn],
+        ["Lip-sync offset", rep.lipSyncOffset]
+      ].map(([name, st0])=>{
+        const st = st0 || { p50: null, p95: null, target: null };
+        const fmt = v => v == null ? "—" : v + " ms";
+        const tgt = st.target != null ? `&lt; ${st.target} ms` : "—";
+        const ok = st.p50 != null && st.target != null ? (st.p50 <= st.target ? "color:var(--ok)" : "color:var(--w)") : "color:var(--mu)";
+        return `<tr><td>${esc(name)}</td><td style="${ok}">${fmt(st.p50)}</td><td style="color:var(--mu)">${fmt(st.p95)}</td><td style="color:var(--mu)">${tgt}</td></tr>`;
+      }).join("");
+      const bnHtml = bn
+        ? `<div style="font-size:11.5px;color:#fde68a;background:rgba(120,53,15,.35);border:1px solid rgba(251,191,36,.35);border-radius:8px;padding:5px 8px;margin:6px 0">⚠️ Bottleneck: <b>${esc(bn.stage)}</b> (p95 ${bn.p95} ms vs &lt;${bn.target} ms) — ${esc(bn.hint)}</div>`
+        : `<div style="font-size:11.5px;color:var(--mu);margin:4px 0">No bottleneck detected yet (speak a few turns to measure).</div>`;
+      const envBtn = (k, lbl) => `<button class="btn ${NV.profile.env===k?"pri":""}" type="button" data-nv-env="${k}" style="padding:5px 10px;font-size:12px">${lbl}</button>`;
+      const styBtn = (k, lbl) => `<button class="btn ${NV.profile.style===k?"pri":""}" type="button" data-nv-sty="${k}" style="padding:5px 10px;font-size:12px">${lbl}</button>`;
+      const d = document.createElement("div");
+      d.id = "nvDiagPanel";
+      d.className = "fld";
+      d.style.cssText = "margin-top:12px;border:1px solid var(--ln);border-radius:12px;padding:10px;background:rgba(4,17,29,.85)";
+      d.innerHTML = `<label style="color:var(--a2);font-weight:700;letter-spacing:.05em">📊 REAL-TIME VOICE ENGINE v${esc(NV.VERSION)}</label>
+        <small style="color:var(--mu);margin-bottom:6px">State: <b style="color:var(--a2)">${esc(NV.fsm.get())}</b> · Engine: <b>${typeof LIVE!=="undefined"&&LIVE.on?"Gemini Live (Full-Duplex)":"Streaming STT→LLM→TTS"}</b> · Lip-sync: <b>${window.FACE?.ready?"Viseme Clock + RMS fallback":"Idle"}</b></small>
+        <div style="margin:6px 0"><small style="color:var(--mu);display:block;margin-bottom:3px">Environment (TV/noise rejection)</small><div style="display:flex;gap:5px;flex-wrap:wrap">${envBtn("quiet","Quiet")}${envBtn("normal","Normal")}${envBtn("noisy","Noisy / TV")}</div></div>
+        <div style="margin:6px 0"><small style="color:var(--mu);display:block;margin-bottom:3px">Speaking style (adaptive EOS)</small><div style="display:flex;gap:5px;flex-wrap:wrap">${styBtn("fast","Fast (280ms)")}${styBtn("normal","Normal (380ms)")}${styBtn("deliberate","Deliberate (620ms)")}</div></div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:12px;margin:6px 0;color:var(--tx)"><input type="checkbox" id="nvSpkConsent" ${NV.profile.consentSpeakerId?"checked":""}> Consent: tag speaker identity in transcripts</label>
+        ${bnHtml}
+        <table class="m5t" style="margin:4px 0;font-size:11.5px"><tr><th>Stage</th><th>p50</th><th>p95</th><th>Target</th></tr>${rows}</table>
+        <div style="margin-top:8px"><input id="nvTrQ" placeholder="🔎 Search voice transcripts…" style="width:100%;font-size:12.5px;padding:6px 8px"></div>
+        <pre id="nvTrOut" style="display:none;max-height:130px;overflow:auto;font-size:11px;background:#020b14;border:1px solid var(--ln);border-radius:8px;padding:6px;margin-top:6px;white-space:pre-wrap"></pre>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn" type="button" id="nvResetLat">Reset Metrics</button><button class="btn" type="button" id="nvRefDiag">Refresh</button><button class="btn" type="button" id="nvCloseFv">Close</button></div>`;
+      shIn.appendChild(d);
+      d.querySelectorAll("[data-nv-env]").forEach(b => b.onclick = () => { NV.profile.env = b.dataset.nvEnv; saveProf(); toast("Voice env: "+NV.profile.env); nvFvSheet(); });
+      d.querySelectorAll("[data-nv-sty]").forEach(b => b.onclick = () => { NV.profile.style = b.dataset.nvSty; window.SE_END = NV.STYLE_EOS[NV.profile.style]; saveProf(); if(window.fv176?.set) window.fv176.set({end:window.SE_END}); toast("Speaking style: "+NV.profile.style); nvFvSheet(); });
+      $("nvSpkConsent").onchange = e => { NV.profile.consentSpeakerId = e.target.checked; saveProf(); };
+      const trQ = $("nvTrQ"), trOut = $("nvTrOut");
+      trQ.oninput = () => {
+        const list = NV.searchTranscripts(trQ.value, 15);
+        trOut.textContent = list.length ? list.map(t => `${new Date(t.at).toLocaleTimeString()} [${t.lang}] ${t.speaker}: ${t.text}`).join("\n") : "No matching voice transcripts.";
+        trOut.style.display = "block";
+      };
+      $("nvResetLat").onclick = () => { NV.latency.reset(); nvFvSheet(); toast("Voice metrics reset"); };
+      $("nvRefDiag").onclick = () => nvFvSheet();
+      $("nvCloseFv").onclick = () => closeSheet();
+    }catch(e){}
+  };
+  window.fvSheet = nvFvSheet;
+  if(typeof SHEETS161 !== "undefined") SHEETS161.fastvoice = nvFvSheet;
+}
+})();
+</script>
+<script>
+/*NOVA182 – Character Animation & Avatar Director wiring (emotion, gestures, profiles, GLB check, presets, battery saver)*/
+(function(){
+const NA = window.NovaAvatar;
+if(!NA) return;
+
+// Persistent store in localStorage
+const store = NA.createPresetStore(LS.get("na_store", {}));
+const saveStore = () => { try{ LS.set("na_store", store.exportData()); }catch(e){} };
+window.NA_STORE = store;
+
+// Apply battery-saving target FPS + separate state animations on TalkingHead
+let lastAct = Date.now();
+document.addEventListener("pointerdown", () => { lastAct = Date.now(); }, { passive: true });
+function applyStateAnim(s){
+  const head = window.FACE?.head; if(!head) return;
+  const stMap = { listen:"listening", think:"thinking", speak:"speaking", interrupted:"reacting", idle:"idle" };
+  const key = stMap[s] || "idle";
+  const cfgA = NA.DEFAULT_STATE_ANIMS[key] || NA.DEFAULT_STATE_ANIMS.idle;
+  try{
+    if(head.opt){
+      head.opt.avatarIdleEyeContact = cfgA.eyeContact;
+      head.opt.avatarIdleHeadMove = cfgA.headMove;
+      head.opt.avatarSpeakingEyeContact = NA.DEFAULT_STATE_ANIMS.speaking.eyeContact;
+      head.opt.avatarSpeakingHeadMove = NA.DEFAULT_STATE_ANIMS.speaking.headMove;
+    }
+    const fps = NA.computeTargetFPS({ state:key, hidden:document.hidden, idleMs:Date.now()-lastAct, saver:!!LS.get("na_saver",false) });
+    if(head.opt && fps > 0) head.opt.modelFPS = fps;
+    if(cfgA.expression && (key==="thinking"||key==="reacting")) window.FACE?.express?.(cfgA.expression);
+  }catch(e){}
+}
+
+// Drive conversational emotion + semantic gesture from what Nova is saying
+function reactToReply(text){
+  const head = window.FACE?.head; if(!head || !window.FACE?.ready || !text) return;
+  try{
+    const emo = NA.analyzeEmotion(text);
+    window.FACE.mood?.(emo.mood);
+    if(emo.emotion !== "neutral") window.FACE.express?.(emo.emoji);
+    const gest = NA.selectGesture(text, emo.emotion);
+    if(gest && head.playGesture) head.playGesture(gest.gesture, gest.duration, gest.mirror);
+  }catch(e){}
+}
+window.novaReactToReply = reactToReply;
+
+if(typeof setState === "function"){
+  const _setStateNA = setState;
+  setState = function(s){
+    if(s !== "idle") lastAct = Date.now();
+    const r = _setStateNA.apply(this, arguments);
+    applyStateAnim(s);
+    return r;
+  };
+}
+
+if(typeof speak === "function"){
+  const _speakNA = speak;
+  speak = function(t){
+    try{ reactToReply(String(t||"")); }catch(e){}
+    return _speakNA.apply(this, arguments);
+  };
+}
+
+// Apply per-avatar voice & personality profile when avatar changes
+if(typeof onFaceChanged === "function"){
+  const _ofcNA = onFaceChanged;
+  onFaceChanged = function(){
+    try{
+      const id = CFG.face || window.FACE?.cur || "avaturn";
+      const prof = store.getProfile(id);
+      if(prof){
+        if(prof.voice) CFG.voiceOverride = prof.voice;
+        if(prof.mode && typeof MODES !== "undefined" && MODES[prof.mode]){ CFG.mode = prof.mode; try{ applyMode?.(); }catch(e){} }
+        if(prof.rate) CFG.rate = +prof.rate;
+        save();
+      }
+    }catch(e){}
+    return _ofcNA.apply(this, arguments);
+  };
+}
+
+// Enhance Avatar Manager sheet with: GLB inspector, Emotion/Gesture/State preview, Avatar Profile, Battery Saver & Presets
+if(typeof window.avatarsSheet === "function"){
+  const _avOrig = window.avatarsSheet;
+  const naAvSheet = function(){
+    _avOrig.apply(this, arguments);
+    try{
+      const shIn = $("shIn"); if(!shIn || $("naDirectorPanel")) return;
+      const curId = CFG.face || window.FACE?.cur || "avaturn";
+      const prof = store.getProfile(curId) || {};
+      const presets = store.listPresets();
+
+      // Attach live GLB health inspection when picking a new .glb file
+      const newFile = $("avNewFile");
+      if(newFile && !newFile._naBound){
+        newFile._naBound = 1;
+        newFile.addEventListener("change", async () => {
+          const f = newFile.files?.[0]; if(!f) return;
+          const m = $("avMsg"); if(m) m.textContent = "Inspecting .glb…";
+          try{
+            const rep = NA.inspectGlb(await f.arrayBuffer());
+            if(!rep.ok){ if(m) m.textContent = "⚠️ " + rep.error; return; }
+            const w = rep.warnings.length ? " · ⚠️ " + rep.warnings[0] : " · ✅ Mobile ready";
+            if(m) m.textContent = `${rep.sizeMB} MB · ~${rep.estTriangles.toLocaleString()} tris · ${rep.morphTargets} morphs · ${rep.textures} tex${w}`;
+          }catch(e){ if(m) m.textContent = "Couldn't inspect .glb"; }
+        });
+      }
+
+      const d = document.createElement("div");
+      d.id = "naDirectorPanel";
+      d.className = "fld";
+      d.style.cssText = "margin-top:12px;border:1px solid var(--ln);border-radius:13px;padding:12px;background:rgba(4,17,29,.78)";
+      const eBtns = ["happy","curious","confused","concerned","surprised","empathetic"].map(k=>`<button class="btn" type="button" style="padding:5px 9px;font-size:12px" data-na-emo="${k}">${NA.EMOTION_MAP[k].label}</button>`).join("");
+      const gBtns = [["wave","Wave"],["index","Explain"],["ok","OK"],["shrug","Shrug"],["namaste","Namaste"]].map(([k,l])=>`<button class="btn" type="button" style="padding:5px 9px;font-size:12px" data-na-gst="${k}">${l}</button>`).join("");
+      const sBtns = [["listen","Listen"],["think","Think"],["speak","Speak"],["interrupted","React"]].map(([k,l])=>`<button class="btn" type="button" style="padding:5px 9px;font-size:12px" data-na-st="${k}">${l}</button>`).join("");
+      const pList = presets.map(p=>`<div class="li" style="padding:5px 0"><div><b>${esc(p.name)}</b><small>${esc(p.face)} · ${esc(p.outfit||"default")} · ${esc(p.frame||"knees")}</small></div><div class="x"><button class="btn pri" type="button" style="padding:4px 8px;font-size:11.5px" data-na-puse="${esc(p.id)}">Apply</button><button class="btn dng" type="button" style="padding:4px 8px;font-size:11.5px" data-na-pdel="${esc(p.id)}">✕</button></div></div>`).join("") || `<small style="color:var(--mu)">No saved appearance presets yet.</small>`;
+
+      d.innerHTML = `<label style="color:var(--a2);font-weight:700;letter-spacing:.05em">🎬 CHARACTER ANIMATION &amp; PREVIEW</label>
+        <small style="color:var(--mu)">Emotions</small><div style="display:flex;gap:5px;flex-wrap:wrap;margin:3px 0 6px">${eBtns}</div>
+        <small style="color:var(--mu)">Gestures</small><div style="display:flex;gap:5px;flex-wrap:wrap;margin:3px 0 6px">${gBtns}</div>
+        <small style="color:var(--mu)">State Animations</small><div style="display:flex;gap:5px;flex-wrap:wrap;margin:3px 0 6px">${sBtns}</div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin:6px 0"><input type="checkbox" id="naSaver" ${LS.get("na_saver",false)?"checked":""}> Battery saver (throttle idle FPS)</label>
+        <div style="border-top:1px solid var(--ln);margin-top:8px;padding-top:8px">
+          <small style="color:var(--a2);font-weight:700">PROFILE FOR ACTIVE AVATAR (${esc(curId)})</small>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">
+            <input id="naProfVoice" placeholder="Voice (e.g. Kore, Charon)" value="${esc(prof.voice||"")}" style="font-size:12px;padding:6px">
+            <input id="naProfMode" placeholder="Mode (nova/jarvis/friday)" value="${esc(prof.mode||"")}" style="font-size:12px;padding:6px">
+          </div>
+          <button class="btn" type="button" id="naProfSave" style="margin-top:6px;padding:5px 10px;font-size:12px">Save Avatar Profile</button>
+        </div>
+        <div style="border-top:1px solid var(--ln);margin-top:8px;padding-top:8px">
+          <small style="color:var(--a2);font-weight:700">APPEARANCE PRESETS</small>
+          <div style="display:flex;gap:6px;margin:5px 0"><input id="naPresetName" placeholder="Preset name (e.g. Office Blue)" style="flex:1;font-size:12px;padding:6px"><button class="btn pri" type="button" id="naPresetSave" style="padding:5px 10px;font-size:12px">Save Look</button></div>
+          ${pList}
+        </div>`;
+      shIn.appendChild(d);
+
+      d.querySelectorAll("[data-na-emo]").forEach(b => b.onclick = () => { const em = NA.EMOTION_MAP[b.dataset.naEmo]; window.FACE?.mood?.(em.mood); window.FACE?.express?.(em.emoji); toast("Emotion: "+em.label); });
+      d.querySelectorAll("[data-na-gst]").forEach(b => b.onclick = () => { window.FACE?.head?.playGesture?.(b.dataset.naGst, 2.2, false); toast("Gesture: "+b.dataset.naGst); });
+      d.querySelectorAll("[data-na-st]").forEach(b => b.onclick = () => { applyStateAnim(b.dataset.naSt); toast("State anim: "+b.dataset.naSt); });
+      $("naSaver").onchange = e => { LS.set("na_saver", e.target.checked); applyStateAnim(STATE||"idle"); toast(e.target.checked?"🔋 Idle battery saver ON":"⚡ Full FPS enabled"); };
+      $("naProfSave").onclick = () => { store.setProfile(curId, { voice: $("naProfVoice").value.trim(), mode: $("naProfMode").value.trim() }); saveStore(); toast("✅ Saved profile for "+curId); };
+      $("naPresetSave").onclick = () => {
+        const cf = (()=>{ try{ return JSON.parse(localStorage.getItem("nv_cfg")||"{}"); }catch(e){ return {}; } })();
+        store.savePreset({ name: $("naPresetName").value || "My Look", face: curId, outfit: cf.outfit||"", outfitSpec: cf.outfitSpec||null, hair: cf.hair||"black", frame: cf.frame||"knees", voice: CFG.voiceOverride||"", mode: CFG.mode||"" });
+        saveStore(); toast("✅ Appearance preset saved"); naAvSheet();
+      };
+      d.querySelectorAll("[data-na-puse]").forEach(b => b.onclick = async () => {
+        const p = store.listPresets().find(x => x.id === b.dataset.naPuse); if(!p) return;
+        await window.FACE?.selectAvatar?.(p.face);
+        if(p.outfitSpec && window.FACE?.OUTFITS){ const k="preset_"+p.id; window.FACE.OUTFITS[k]={n:p.name,...p.outfitSpec}; await window.FACE.setOutfit(k); }
+        else if(p.outfit) await window.FACE?.setOutfit?.(p.outfit);
+        if(p.hair) window.FACE?.setHair?.(p.hair);
+        if(p.frame && typeof setFrame === "function") setFrame(p.frame);
+        if(p.voice) CFG.voiceOverride = p.voice;
+        if(p.mode && typeof MODES !== "undefined" && MODES[p.mode]){ CFG.mode = p.mode; try{ applyMode?.(); }catch(e){} }
+        save(); toast("✨ Applied "+p.name); naAvSheet();
+      });
+      d.querySelectorAll("[data-na-pdel]").forEach(b => b.onclick = () => { store.deletePreset(b.dataset.naPdel); saveStore(); naAvSheet(); });
+    }catch(e){}
+  };
+  window.avatarsSheet = naAvSheet;
+  if(typeof SHEETS161 !== "undefined") SHEETS161.avatars = naAvSheet;
+}
 })();
 </script>
 </body>
