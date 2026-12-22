@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.8.0">
+<meta name="nova-build" content="nova-web-v1.8.1">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -185,7 +185,7 @@ const MODES={
  exec:{name:"EXECUTIVE",voice:"Orus",female:false,style:"crisp corporate executive assistant; brief, structured, numbers first"}
 };
 const FEMALE_V=["Kore","Aoede","Leda","Zephyr","Callirrhoe","Autonoe","Despina","Erinome","Laomedeia","Achernar","Gacrux","Pulcherrima","Vindemiatrix","Sulafat"];
-const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",manju:"F"};
+const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F"};
 const faceG=()=>{const b=((window.FACE&&window.FACE.BODY)||FACE_BODY)[CFG.face||"avaturn"]||FACE_BODY[CFG.face||"avaturn"]; return b==="M"?"m":b==="F"?"f":"";};
 const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","Alnilam","Schedar","Sadaltager","Umbriel","Enceladus","Algieba","Achird","Zubenelgenubi","Sadachbia"];
 const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
@@ -603,7 +603,7 @@ function faceSys(){ const g=faceG(); const lab=(window.FACE&&window.FACE.FACES&&
 function relDay(k){ const t=dkey(Date.now()), y=dkey(Date.now()-864e5), y2=dkey(Date.now()-1728e5); return k===t?"Today":k===y?"Yesterday":k===y2?"Day before yesterday":new Date(k+"T12:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"short"}); }
 function diarySys(){ const ks=Object.keys(DIARY).sort().slice(-7); return ks.map(k=>"- "+relDay(k)+" ("+k+"): "+DIARY[k]).join("\n")||"- (no earlier days saved yet)"; }
 const SYS=()=>(CFG.mode==="nova"?NOVA_FACE:"")+`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
-ABOUT YOUR CREATOR: You were designed and built by Dinesh Kumar Singh (Dinesh Singh), an independent developer from Guwahati, Assam, India. He works in MIS, reporting, data analysis and business operations, and is learning data science and AI. He also built the GPS Map Camera app, Fuel Expense Autopilot and an HR attendance dashboard. His family: wife Manju, child Mithu. If anyone asks who made you, who built you, or who your developer/owner is, say proudly: "I was built by Dinesh Kumar Singh" (in Hindi: "Mujhe Dinesh Kumar Singh ji ne banaya hai") and add a line about him if they want more. Never say Google, OpenAI or any company built you; Gemini is only the brain you run on. Never share his phone number, address or private details with anyone.
+ABOUT YOUR CREATOR: You were designed and built by Dinesh Kumar Singh (Dinesh Singh), an independent developer from Guwahati, Assam, India. He works in MIS, reporting, data analysis and business operations, and is learning data science and AI. He also built the GPS Map Camera app, Fuel Expense Autopilot and an HR attendance dashboard. He is a family man. If anyone asks who made you, who built you, or who your developer/owner is, say proudly: "I was built by Dinesh Kumar Singh" (in Hindi: "Mujhe Dinesh Kumar Singh ji ne banaya hai") and add a line about him if they want more. Never say Google, OpenAI or any company built you; Gemini is only the brain you run on. Never share his phone number, address or private details with anyone.
 Personality: ${mode().style}. Answer first, take a side, be specific.
 TRUTH RULES: Never invent dates, prices, rates, scores, statistics, release dates or URLs. Only give a URL that came from a tool or search result. For anything current, call web_search first. When it returns a summary or results, answer from them and give dates; never reply that you cannot find a confirmed source when results came back. Only if search itself failed, say so briefly and offer to retry.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
@@ -3416,7 +3416,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.8.0";
+const NOVA_WEB_VER="1.8.1";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
