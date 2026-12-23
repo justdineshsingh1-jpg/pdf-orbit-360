@@ -25,6 +25,7 @@ const AVA_RET = {Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0
 const AVA_BASE = {headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15};
 const HAIR = { black:[0.07,0.06,0.06], darkbrown:[0.22,0.15,0.11], brown:[0.45,0.32,0.24], original:[1,1,1] };
 const OUTFITS = {
+  midnight:{ c:[18,18,24],   t:[228,188,100] },
   royal:   { c:[24,52,150],  t:[220,190,110] },
   goddess: { c:[18,128,124], t:[212,168,72] },
   redsaree:{ c:[150,18,32],  t:[222,176,70], p:"zari" },
@@ -34,7 +35,7 @@ const OUTFITS = {
 };
 
 const FACES = {
-  avaturn:   { label:"Nova", url:"./avatars/avaturn.glb",   body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"royal" },
+  avaturn:   { label:"Nova", url:"./avatars/avaturn.glb",   body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"midnight" },
   riya:      { label:"Riya", url:"./avatars/brunette.glb",  body:"F", hair:"darkbrown" },
   devi:      { label:"Devi", url:"./avatars/devi.glb",      body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.18,mouthSmileRight:0.18}, hair:"black", outfit:"goddess" },
   aiko:      { label:"Aiko", url:"./avatars/vroid.glb",     body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} },

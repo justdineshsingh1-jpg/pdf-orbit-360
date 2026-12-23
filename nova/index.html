@@ -3125,7 +3125,7 @@ let head=null, cur="neutral", waitRes=null, cueTimers=[];
 const MAP={romantic:"love",whisper:"love",caring:"neutral",calm:"neutral",serious:"neutral",news:"neutral",friendly:"happy",cheerful:"happy",energetic:"happy",funny:"happy",hopeful:"happy",sad:"sad",angry:"angry",normal:"neutral",auto:"neutral"};
 const HAIR={black:[0.07,0.06,0.06],darkbrown:[0.22,0.15,0.11],brown:[0.45,0.32,0.24],original:[1,1,1]};
 const BUILTIN_FACES={
- avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true,outfits:true,outfit:"royal"},
+ avaturn:{label:"Nova (realistic)",url:"./avatars/avaturn.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15},hair:true,outfits:true,outfit:"midnight"},
  brunette:{label:"Riya (brunette)",url:"./avatars/brunette.glb",body:"F",hair:true},
  devi:{label:"Devi (goddess)",url:"./avatars/devi.glb",body:"F",retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0},baseline:{headRotateX:-0.05,eyeBlinkLeft:0.12,eyeBlinkRight:0.12,mouthSmileLeft:0.18,mouthSmileRight:0.18,browInnerUp:0.08,cheekSquintLeft:0.06,cheekSquintRight:0.06},hair:true,outfits:true,outfit:"goddess"},
  vroid:{label:"Aiko (anime)",url:"./avatars/vroid.glb",body:"F",baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05}},
@@ -3245,7 +3245,7 @@ const scriptLang=t=>/[\u0980-\u09FF]/.test(t)?"as":/[\u0900-\u097F]/.test(t)?"hi
 function cfg(){ try{ return JSON.parse(localStorage.getItem("nv_cfg")||"{}"); }catch(e){ return {}; } }
 FACE.setHair=c=>{ if(!head) return; const v=HAIR[c]||HAIR.black; head.armature.traverse(o=>{ if(o.isMesh&&/hair/i.test(o.name+(o.material?.name||""))){ (Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{ if(m.color){ m.color.setRGB(v[0],v[1],v[2]); m.needsUpdate=true; } }); } }); };
 // ---- outfits: recolour the Avaturn clothing texture on the fly (dress keeps its shape, gold trim stays gold)
-const OUTFITS={goddess:{n:"Teal goddess",c:[18,128,124],t:[212,168,72]},redsaree:{n:"Red & gold",c:[150,18,32],t:[222,176,70],p:"zari"},royal:{n:"Royal blue",c:[24,52,150],t:[220,190,110]},
+const OUTFITS={midnight:{n:"Obsidian Black & Gold",c:[18,18,24],t:[228,188,100]},goddess:{n:"Teal goddess",c:[18,128,124],t:[212,168,72]},redsaree:{n:"Red & gold",c:[150,18,32],t:[222,176,70],p:"zari"},royal:{n:"Royal blue",c:[24,52,150],t:[220,190,110]},
  black:{n:"Black party",c:[22,22,28],t:[200,170,90],p:"sparkle"},white:{n:"White floral",c:[236,232,228],t:[214,150,170],p:"flower"},pink:{n:"Baby pink",c:[236,150,180],t:[255,240,245]},
  gold:{n:"Golden",c:[196,150,58],t:[120,70,20],p:"sparkle"},maroon:{n:"Maroon lehenga",c:[96,16,36],t:[230,186,80],p:"paisley"},green:{n:"Emerald",c:[12,110,60],t:[230,196,90]},purple:{n:"Lavender",c:[150,110,200],t:[245,235,255]}};
 FACE.OUTFITS=OUTFITS;
