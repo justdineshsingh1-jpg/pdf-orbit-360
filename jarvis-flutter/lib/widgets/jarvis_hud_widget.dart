@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'avatar_3d_hud.dart';
+import '../services/app_update_service.dart';
 import 'package:flutter/services.dart';
 
 import '../services/air_gesture_service.dart';

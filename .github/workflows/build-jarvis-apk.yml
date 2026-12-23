@@ -1,4 +1,4 @@
-﻿name: Build Jarvis Flutter APK
+name: Build Jarvis Flutter APK
 
 on:
   workflow_dispatch:
@@ -7,6 +7,9 @@ on:
     paths:
       - 'jarvis-flutter/**'
       - '.github/workflows/build-jarvis-apk.yml'
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -42,3 +45,10 @@ jobs:
           path: jarvis-flutter/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
 
+      - name: Publish to GitHub Release (OTA APK)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: jarvis-apk-latest
+          name: Jarvis Flutter Latest APK
+          body: Automated build from commit ${{ github.sha }}
+          files: jarvis-flutter/build/app/outputs/flutter-apk/app-release.apk
