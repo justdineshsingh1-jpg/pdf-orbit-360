@@ -34,10 +34,11 @@ const OUTFITS = {
 };
 
 const FACES = {
-  avaturn: { label:"Nova", url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"royal" },
-  riya:    { label:"Riya", url:"./avatars/brunette.glb", body:"F", hair:"darkbrown" },
-  devi:    { label:"Devi", url:"./avatars/devi.glb",     body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.18,mouthSmileRight:0.18}, hair:"black", outfit:"goddess" },
-  aiko:    { label:"Aiko", url:"./avatars/vroid.glb",    body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} }
+  avaturn:   { label:"Nova", url:"./avatars/avaturn.glb",   body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"royal" },
+  riya:      { label:"Riya", url:"./avatars/brunette.glb",  body:"F", hair:"darkbrown" },
+  devi:      { label:"Devi", url:"./avatars/devi.glb",      body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.18,mouthSmileRight:0.18}, hair:"black", outfit:"goddess" },
+  aiko:      { label:"Aiko", url:"./avatars/vroid.glb",     body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} },
+  avatarsdk: { label:"Aria", url:"./avatars/avatarsdk.glb", body:"F", baseline:{headRotateX:-0.05,eyeBlinkLeft:0.1,eyeBlinkRight:0.1} }
 };
 
 let head = null, ready = false, curId = localStorage.getItem("hud_face") || "avaturn", curState = "idle", cueTimers = [];
