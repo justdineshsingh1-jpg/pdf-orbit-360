@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.8.1">
+<meta name="nova-build" content="nova-web-v1.9.0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -124,6 +124,7 @@ a.scard b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsi
 <script src="nova-intelligence.js"></script>
 <script src="nova-voice-engine.js"></script>
 <script src="nova-avatar-director.js"></script>
+<script src="nova-pack.js"></script>
 </head>
 <body>
 <div id="avatar"></div><div id="faceLoad">Loading face…</div>
@@ -185,7 +186,7 @@ const MODES={
  exec:{name:"EXECUTIVE",voice:"Orus",female:false,style:"crisp corporate executive assistant; brief, structured, numbers first"}
 };
 const FEMALE_V=["Kore","Aoede","Leda","Zephyr","Callirrhoe","Autonoe","Despina","Erinome","Laomedeia","Achernar","Gacrux","Pulcherrima","Vindemiatrix","Sulafat"];
-const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F"};
+const FACE_BODY={avaturn:"F",brunette:"F",vroid:"F",manju:"F"};
 const faceG=()=>{const b=((window.FACE&&window.FACE.BODY)||FACE_BODY)[CFG.face||"avaturn"]||FACE_BODY[CFG.face||"avaturn"]; return b==="M"?"m":b==="F"?"f":"";};
 const MALE_V=["Charon","Fenrir","Orus","Puck","Iapetus","Algenib","Rasalgethi","Alnilam","Schedar","Sadaltager","Umbriel","Enceladus","Algieba","Achird","Zubenelgenubi","Sadachbia"];
 const LANGS={auto:["Auto – reply in the language I speak","en-IN"],en:["English","en-IN"],hi:["Hindi – हिन्दी","hi-IN"],bho:["Bhojpuri – भोजपुरी","hi-IN"],as:["Assamese – অসমীয়া","as-IN"],bn:["Bengali – বাংলা","bn-IN"],ne:["Nepali – नेपाली","ne-NP"],mai:["Maithili – मैथिली","hi-IN"],ur:["Urdu – اردو","ur-IN"],or:["Odia – ଓଡ଼ିଆ","or-IN"],pa:["Punjabi – ਪੰਜਾਬੀ","pa-IN"],gu:["Gujarati – ગુજરાતી","gu-IN"],mr:["Marathi – मराठी","mr-IN"],ta:["Tamil – தமிழ்","ta-IN"],te:["Telugu – తెలుగు","te-IN"],kn:["Kannada – ಕನ್ನಡ","kn-IN"],ml:["Malayalam – മലയാളം","ml-IN"],hinglish:["Hinglish (Hindi in English letters)","en-IN"]};
@@ -603,7 +604,7 @@ function faceSys(){ const g=faceG(); const lab=(window.FACE&&window.FACE.FACES&&
 function relDay(k){ const t=dkey(Date.now()), y=dkey(Date.now()-864e5), y2=dkey(Date.now()-1728e5); return k===t?"Today":k===y?"Yesterday":k===y2?"Day before yesterday":new Date(k+"T12:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"short"}); }
 function diarySys(){ const ks=Object.keys(DIARY).sort().slice(-7); return ks.map(k=>"- "+relDay(k)+" ("+k+"): "+DIARY[k]).join("\n")||"- (no earlier days saved yet)"; }
 const SYS=()=>(CFG.mode==="nova"?NOVA_FACE:"")+`You are ${mode().name}, the personal AI agent of ${CFG.name||"the user"} (address them as "${CFG.title}"). 
-ABOUT YOUR CREATOR: You were designed and built by Dinesh Kumar Singh (Dinesh Singh), an independent developer from Guwahati, Assam, India. He works in MIS, reporting, data analysis and business operations, and is learning data science and AI. He also built the GPS Map Camera app, Fuel Expense Autopilot and an HR attendance dashboard. He is a family man. If anyone asks who made you, who built you, or who your developer/owner is, say proudly: "I was built by Dinesh Kumar Singh" (in Hindi: "Mujhe Dinesh Kumar Singh ji ne banaya hai") and add a line about him if they want more. Never say Google, OpenAI or any company built you; Gemini is only the brain you run on. Never share his phone number, address or private details with anyone.
+ABOUT YOUR CREATOR: You were designed and built by Dinesh Kumar Singh (Dinesh Singh), an independent developer from Guwahati, Assam, India. He works in MIS, reporting, data analysis and business operations, and is learning data science and AI. He also built the GPS Map Camera app, Fuel Expense Autopilot and an HR attendance dashboard. His family: wife Manju, child Mithu. If anyone asks who made you, who built you, or who your developer/owner is, say proudly: "I was built by Dinesh Kumar Singh" (in Hindi: "Mujhe Dinesh Kumar Singh ji ne banaya hai") and add a line about him if they want more. Never say Google, OpenAI or any company built you; Gemini is only the brain you run on. Never share his phone number, address or private details with anyone.
 Personality: ${mode().style}. Answer first, take a side, be specific.
 TRUTH RULES: Never invent dates, prices, rates, scores, statistics, release dates or URLs. Only give a URL that came from a tool or search result. For anything current, call web_search first. When it returns a summary or results, answer from them and give dates; never reply that you cannot find a confirmed source when results came back. Only if search itself failed, say so briefly and offer to retry.
 You are an AGENT: break goals into steps and use tools until the goal is done. For greetings and small talk answer directly with no tools. Use web_search for anything current (news, prices, results, schedules) – never invent them; if results are thin, read_webpage the best link. Think step by step for multi-part tasks, but keep the reply short. Run several tool calls when helpful. Use get_datetime before scheduling relative times.
@@ -3416,7 +3417,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.8.1";
+const NOVA_WEB_VER="1.9.0";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
@@ -4432,7 +4433,13 @@ const NM_CATS=[
     {icon:"📅",title:"Calendar",desc:"Phone / Google Calendar",fn:()=>openSheet("cal")},
     {icon:"📝",title:"Notes",desc:"Save, search & export",fn:()=>openSheet("notes")},
     {icon:"🔎",title:"Topic Search",desc:"Full web briefing",fn:()=>openSheet("search")},
-    {icon:"🔬",title:"Deep Research",desc:"Multi-source cited reports",fn:()=>openSheet("rs")}
+    {icon:"🔬",title:"Deep Research",desc:"Multi-source cited reports",fn:()=>openSheet("rs")},
+    {icon:"📬",title:"Notification Inbox",desc:"Read & reply to notifications",fn:()=>openSheet("inbox")},
+    {icon:"🧠",title:"Brain Dump",desc:"Parallel multi-task runner",fn:()=>openSheet("braindump")},
+    {icon:"💰",title:"Expense Tracker",desc:"Log & chart spending",fn:()=>openSheet("expenses")},
+    {icon:"💱",title:"Crypto & Currency",desc:"Live rates & prices",fn:()=>openSheet("market")},
+    {icon:"📸",title:"Camera Solve",desc:"Solve math & receipts",fn:()=>openSheet("solve")},
+    {icon:"🌍",title:"Interpreter",desc:"Two-way live translator",fn:()=>openSheet("interp")}
   ]},
   {id:"ai",icon:"🧠",title:"AI, Voice & Tools",desc:"Providers, Fast Voice, Memory, Sandbox",items:[
     {icon:"🔌",title:"AI Providers",desc:"Gemini, OpenRouter, Groq…",fn:()=>openSheet("ai")},
@@ -4446,6 +4453,11 @@ const NM_CATS=[
     {icon:"📺",title:"TV Remote",desc:"Control Android / Google TV",fn:()=>openSheet("tv")},
     {icon:"⚙️",title:"Settings",desc:"Voice, language & model",fn:()=>openSheet("set")},
     {icon:"📊",title:"System Stats",desc:"RAM, storage & battery",fn:()=>run("Show my phone system stats")},
+    {icon:"✈️",title:"Airspace & ISS",desc:"Live planes & space station",fn:()=>openSheet("radar")},
+    {icon:"🔊",title:"Sound Check",desc:"Ambient dB & noise level",fn:()=>openSheet("sound")},
+    {icon:"🏠",title:"Smart Home (HA)",desc:"Home Assistant control",fn:()=>openSheet("smarthome")},
+    {icon:"✈️",title:"Telegram Bot",desc:"Send & read bot messages",fn:()=>openSheet("telegram")},
+    {icon:"🚨",title:"Code Black",desc:"Emergency privacy lockdown",fn:()=>openSheet("codeblack")},
     {icon:"⬆️",title:"Check Updates",desc:"OTA web version v"+(typeof NOVA_WEB_VER!=="undefined"?NOVA_WEB_VER:""),fn:()=>window.otaCheck?.(true)}
   ]}
 ];
@@ -5082,6 +5094,352 @@ if(typeof window.avatarsSheet === "function"){
   window.avatarsSheet = naAvSheet;
   if(typeof SHEETS161 !== "undefined") SHEETS161.avatars = naAvSheet;
 }
+})();
+</script>
+<script>
+/*NOVA190 – OTA Autonomous & Utility Pack (Inbox, Brain Dump, Hermes, Expenses, Crypto/FX, Camera Solve, Interpreter, Radar, Sound Check, Code Black, HA, Telegram, Proactive)*/
+(function(){
+const NP = window.NovaPack;
+if(!NP) return;
+
+/* ---------- Hermes Self-Evolution ---------- */
+const hermes = NP.createHermes(LS.get("np_hermes", {}));
+const saveHermes = () => { try{ LS.set("np_hermes", hermes.get()); }catch(e){} };
+window.NP_HERMES = hermes;
+
+// Inject Hermes context into system prompt if populated
+if(typeof aiCall === "function"){
+  const _aiCallNP = aiCall;
+  aiCall = function(body, opts){
+    try{
+      const hp = hermes.toPrompt();
+      if(hp && body && body.systemInstruction){
+        body = {...body, systemInstruction:{...body.systemInstruction, parts:[...(body.systemInstruction.parts||[]), {text:hp}]}};
+      }
+    }catch(e){}
+    return _aiCallNP.call(this, body, opts);
+  };
+}
+
+/* ---------- Expense Storage ---------- */
+const expList = () => LS.get("np_expenses", []);
+const expSave = a => LS.set("np_expenses", a.slice(-300));
+
+/* ---------- Crypto & Currency ---------- */
+const CRYPTO_IDS = { btc:"bitcoin", bitcoin:"bitcoin", eth:"ethereum", ethereum:"ethereum", sol:"solana", solana:"solana", doge:"dogecoin", bnb:"binancecoin", xrp:"ripple", ada:"cardano", ton:"the-open-network", usdt:"tether" };
+async function marketConvert({ amount=1, from="USD", to="INR", coin="" }={}){
+  if(!navigator.onLine) return { error:"Needs internet for live rates." };
+  const cKey = String(coin||from||"").toLowerCase().trim();
+  if(CRYPTO_IDS[cKey]){
+    const id = CRYPTO_IDS[cKey], vs = String(to||"inr").toLowerCase();
+    const r = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(id)}&vs_currencies=${encodeURIComponent(vs)},usd,inr`, { signal:AbortSignal.timeout(10000) });
+    if(!r.ok) return { error:"CoinGecko HTTP "+r.status };
+    const j = await r.json(); const d = j[id]; if(!d) return { error:"Coin not found" };
+    return { ok:true, kind:"crypto", coin:id, amount:+amount||1, prices:d, converted:d[vs]!=null?Math.round(d[vs]*(+amount||1)*100)/100:null, to:vs.toUpperCase() };
+  }
+  const f = String(from||"USD").toUpperCase(), t = String(to||"INR").toUpperCase(), amt = Math.max(0.01, +amount||1);
+  if(f === t) return { ok:true, kind:"fx", amount:amt, from:f, to:t, result:amt };
+  const r = await fetch(`https://api.frankfurter.app/latest?amount=${encodeURIComponent(amt)}&from=${encodeURIComponent(f)}&to=${encodeURIComponent(t)}`, { signal:AbortSignal.timeout(10000) });
+  if(!r.ok) return { error:"Currency API HTTP "+r.status };
+  const j = await r.json();
+  return { ok:true, kind:"fx", amount:amt, from:f, to:t, date:j.date, result:j.rates?.[t] };
+}
+
+/* ---------- AI Tools Registration ---------- */
+if(typeof TOOLS!=="undefined" && typeof T==="function" && typeof S==="function" && typeof N==="function"){
+  TOOLS.push(
+    T("brain_dump","Execute a compound multi-task utterance in parallel (reminders, to-dos, expenses, calculations, weather, notes) and return a unified briefing.",{text:S("the compound request")},["text"]),
+    T("expense_tracker","Log an expense or income from natural language (e.g. 'spent 450 on fuel') or summarize this month's spending.",{action:S("add | summary | list"),text:S("expense description with amount")},["action"]),
+    T("crypto_currency","Convert fiat currency (USD to INR, EUR to USD) or check live crypto prices (BTC, ETH, SOL).", {amount:N("amount"),from:S("source currency or coin"),to:S("target currency e.g. INR, USD"),coin:S("optional crypto name/symbol")},[]),
+    T("airspace_radar","Scan live aircraft overhead near the user's GPS location and track the International Space Station (ISS)."),
+    T("hermes_evolve","Run Hermes self-evolution to synthesize user habits, memories, and frequent topics into persistent context."),
+    T("smart_home","Control Home Assistant devices (requires HA URL & token configured in Smart Home sheet).",{action:S("list | toggle | turn_on | turn_off"),entity_id:S("e.g. light.living_room")},["action"]),
+    T("telegram_bot","Send a Telegram message or read recent updates via configured bot (requires approval before sending).",{action:S("send | updates"),text:S("message text for send")},["action"])
+  );
+}
+if(typeof H!=="undefined"){
+  H.brain_dump = async ({text}={}) => {
+    try{ step("🧠 Brain Dump: splitting tasks…"); }catch(e){}
+    return await NP.runBrainDump(text, {
+      expense: async t => H.expense_tracker({action:"add", text:t}),
+      calc: async t => { const m=t.replace(/[^\d+\-*/().%^]/g,"").trim(); return m?H.calculate({expression:m}):{note:t}; },
+      todo: async t => H.add_task({title:t.replace(/^(add|todo|task|to-do)\s+/i,"")}),
+      note: async t => H.notes({action:"add", text:t}),
+      weather: async () => H.get_weather({}),
+      reminder: async t => ({queued_for_ai:t}),
+      fallback: async t => ({note:t})
+    });
+  };
+  H.expense_tracker = async ({action="summary",text=""}={}) => {
+    const a = String(action).toLowerCase(), list = expList();
+    if(a==="add"){
+      const rec = NP.parseExpenseText(text);
+      if(!rec) return { error:"Include an amount, e.g. 'spent 450 on fuel'." };
+      list.push(rec); expSave(list);
+      return { ok:true, added:rec, summary:NP.summarizeExpenses(list) };
+    }
+    if(a==="list") return { count:list.length, recent:list.slice(-15).reverse() };
+    return NP.summarizeExpenses(list);
+  };
+  H.crypto_currency = async (a={}) => await marketConvert(a);
+  H.airspace_radar = async () => {
+    if(!navigator.onLine) return { error:"Airspace radar needs internet." };
+    const loc = await H.get_location();
+    if(loc?.error) return loc;
+    const lat = loc.lat, lon = loc.lon, d = 0.6;
+    const [sky, iss] = await Promise.allSettled([
+      fetch(`https://opensky-network.org/api/states/all?lamin=${(lat-d).toFixed(3)}&lamax=${(lat+d).toFixed(3)}&lomin=${(lon-d).toFixed(3)}&lomax=${(lon+d).toFixed(3)}`, { signal:AbortSignal.timeout(8000) }).then(r=>r.json()),
+      fetch("https://api.wheretheiss.at/v1/satellites/25544", { signal:AbortSignal.timeout(8000) }).then(r=>r.json())
+    ]);
+    const aircraft = sky.status==="fulfilled" ? NP.parseOpenSkyStates(sky.value, lat, lon) : [];
+    const issData = iss.status==="fulfilled" && iss.value?.latitude!=null
+      ? { lat:+iss.value.latitude.toFixed(2), lon:+iss.value.longitude.toFixed(2), altKm:Math.round(iss.value.altitude||0), velocityKmh:Math.round(iss.value.velocity||0), distanceKm:NP.haversineKm(lat,lon,iss.value.latitude,iss.value.longitude) }
+      : null;
+    return { ok:true, location:{lat,lon}, aircraftCount:aircraft.length, aircraft:aircraft.slice(0,8), iss:issData };
+  };
+  H.hermes_evolve = async () => {
+    const r = hermes.evolve({ memories:typeof MEM!=="undefined"?MEM:[], history:typeof HIST!=="undefined"?HIST:[] });
+    saveHermes(); return r;
+  };
+  H.smart_home = async ({action="list",entity_id=""}={}) => {
+    const cfgHA = LS.get("np_ha", {});
+    if(!cfgHA.url || !cfgHA.token) return { error:"Configure Home Assistant URL & Token in ☰ › Device & System › Smart Home (HA)." };
+    const base = String(cfgHA.url).replace(/\/+$/,"");
+    const hdr = { Authorization:"Bearer "+cfgHA.token, "Content-Type":"application/json" };
+    if(action==="list"){
+      const r = await fetch(base+"/api/states", { headers:hdr, signal:AbortSignal.timeout(8000) });
+      if(!r.ok) return { error:"HA HTTP "+r.status };
+      const all = await r.json();
+      return { entities:all.filter(x=>/^(light|switch|fan|climate|lock)\./.test(x.entity_id)).slice(0,25).map(x=>({id:x.entity_id,state:x.state,name:x.attributes?.friendly_name||x.entity_id})) };
+    }
+    if(!entity_id) return { error:"Specify entity_id (e.g. light.living_room)" };
+    const dom = entity_id.split(".")[0];
+    const svc = action==="turn_on"?"turn_on":action==="turn_off"?"turn_off":"toggle";
+    const r = await fetch(`${base}/api/services/${dom}/${svc}`, { method:"POST", headers:hdr, body:JSON.stringify({entity_id}), signal:AbortSignal.timeout(8000) });
+    return r.ok ? { ok:true, entity_id, service:svc } : { error:"HA HTTP "+r.status };
+  };
+  H.telegram_bot = async ({action="updates",text=""}={}) => {
+    const tg = LS.get("np_tg", {});
+    if(!tg.token) return { error:"Configure Telegram Bot Token in ☰ › Device & System › Telegram Bot." };
+    const base = `https://api.telegram.org/bot${encodeURIComponent(tg.token)}`;
+    if(action==="send"){
+      if(!tg.chatId) return { error:"Set Chat ID in Telegram Bot settings." };
+      if(!text) return { error:"Nothing to send." };
+      if(!confirm("Send Telegram message?\n\n"+text)) return { cancelled:true };
+      const r = await fetch(base+"/sendMessage", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({chat_id:tg.chatId,text}) });
+      return r.ok ? { ok:true, sent:true } : { error:"Telegram HTTP "+r.status };
+    }
+    const r = await fetch(base+"/getUpdates?limit=10", { signal:AbortSignal.timeout(8000) });
+    if(!r.ok) return { error:"Telegram HTTP "+r.status };
+    const j = await r.json();
+    return { messages:(j.result||[]).map(u=>({from:u.message?.from?.first_name||"?",chatId:u.message?.chat?.id,text:u.message?.text||""})).filter(m=>m.text) };
+  };
+}
+
+/* ---------- Mobile Sheets ---------- */
+async function inboxSheet(){
+  sheetOpen161(`<h3>📬 NOTIFICATION INBOX</h3><div id="inbBox"><small>Reading notifications…</small></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn pri" onclick="closeSheet();run('Summarize my recent notifications and highlight urgent ones')">✨ AI Summary</button>
+      <button class="btn" onclick="inboxSheet()">🔄 Refresh</button>
+      <button class="btn" onclick="closeSheet()">Close</button>
+    </div>`);
+  try{
+    const r = await H.read_notifications?.({});
+    const box = $("inbBox"); if(!box) return;
+    if(!r || r.error){ box.innerHTML = `<small style="color:var(--w)">⚠️ ${esc(r?.error||"Requires Nova Android APK with Notification Access enabled.")}</small>`; return; }
+    const items = r.notifications || r.items || [];
+    box.innerHTML = items.length ? items.slice(0,25).map(n=>`<div class="li"><div><b>${esc(n.app||n.pkg||"App")} · ${esc(n.title||"")}</b><small>${esc(n.text||n.body||"")}</small></div></div>`).join("") : "<small>No recent notifications.</small>";
+  }catch(e){ if($("inbBox")) $("inbBox").innerHTML = "<small>⚠️ Couldn't read notifications.</small>"; }
+}
+
+function brainDumpSheet(){
+  sheetOpen161(`<h3>🧠 BRAIN DUMP (MULTI-TASK)</h3>
+    <small style="color:var(--mu)">Type or dictate multiple tasks separated by commas or "and". Nova splits and executes them in parallel.</small>
+    <div class="fld" style="margin-top:8px"><textarea id="bdInp" rows="3" placeholder="e.g. Spent 450 on fuel, add buy milk to todo, calculate 18% of 2500, check weather"></textarea></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="bdGo">⚡ Execute All</button><button class="btn" id="bdEv">🧬 Self Evolve (${hermes.get().user.length})</button><button class="btn" onclick="closeSheet()">Close</button></div>
+    <pre id="bdOut" style="display:none;max-height:200px;overflow:auto;font-size:12px;background:#020b14;border:1px solid var(--ln);border-radius:8px;padding:8px;margin-top:8px;white-space:pre-wrap"></pre>`);
+  $("bdGo").onclick = async () => {
+    const out = $("bdOut"); out.style.display="block"; out.textContent="Running parallel tasks…";
+    const r = await H.brain_dump({text:$("bdInp").value});
+    out.textContent = JSON.stringify(r, null, 2);
+  };
+  $("bdEv").onclick = async () => {
+    const r = await H.hermes_evolve();
+    toast(`🧬 Evolved: +${r.added} insights (${r.userCount} user, ${r.agentCount} agent)`);
+    brainDumpSheet();
+  };
+}
+
+function expensesSheet(){
+  const list = expList(), sum = NP.summarizeExpenses(list);
+  const cats = Object.keys(sum.byCategory), vals = cats.map(c=>sum.byCategory[c]);
+  const chart = (cats.length && window.NovaIntel?.renderBarChartSVG) ? window.NovaIntel.renderBarChartSVG("This Month ("+sum.month+")", cats, vals) : "";
+  sheetOpen161(`<h3>💰 EXPENSE TRACKER</h3>
+    <div style="display:flex;gap:10px;margin-bottom:8px;font-size:13px"><span>Spent: <b style="color:var(--bad)">₹${sum.spent}</b></span><span>Income: <b style="color:var(--ok)">₹${sum.income}</b></span><span>Net: <b>₹${sum.net}</b></span></div>
+    ${chart}
+    <div class="fld" style="margin-top:8px"><input id="exInp" placeholder="e.g. Spent 320 on lunch" onkeydown="if(event.key==='Enter')$('exAdd').click()"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="exAdd">Add</button><button class="btn dng" id="exClr">Clear All</button><button class="btn" onclick="closeSheet()">Close</button></div>
+    <div style="margin-top:10px">${list.slice(-15).reverse().map(e=>`<div class="li"><div><b>${esc(e.category)} · ₹${e.amount}</b><small>${esc(e.note)} · ${new Date(e.at).toLocaleDateString()}</small></div></div>`).join("")||"<small>No entries yet.</small>"}</div>`);
+  $("exAdd").onclick = async () => { const r=await H.expense_tracker({action:"add",text:$("exInp").value}); if(r.error) toast("⚠️ "+r.error); else { toast("✅ Logged ₹"+r.added.amount); expensesSheet(); } };
+  $("exClr").onclick = () => { if(confirm("Clear all expense logs?")){ expSave([]); expensesSheet(); } };
+}
+
+function marketSheet(){
+  sheetOpen161(`<h3>💱 CRYPTO &amp; CURRENCY</h3>
+    <div class="fld" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
+      <input id="mkAmt" type="number" value="1" placeholder="Amt"><input id="mkFrom" value="USD" placeholder="USD / BTC"><input id="mkTo" value="INR" placeholder="INR">
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="btn pri" id="mkGo">Convert</button>
+      <button class="btn" onclick="$('mkFrom').value='BTC';$('mkGo').click()">₿ BTC</button>
+      <button class="btn" onclick="$('mkFrom').value='ETH';$('mkGo').click()">Ξ ETH</button>
+      <button class="btn" onclick="closeSheet()">Close</button>
+    </div>
+    <pre id="mkOut" style="margin-top:10px;font-size:13px;white-space:pre-wrap;color:var(--a2)"></pre>`);
+  $("mkGo").onclick = async () => {
+    $("mkOut").textContent = "Fetching live rate…";
+    const r = await marketConvert({amount:$("mkAmt").value,from:$("mkFrom").value,to:$("mkTo").value});
+    $("mkOut").textContent = r.error ? "⚠️ "+r.error : JSON.stringify(r, null, 2);
+  };
+}
+
+function solveSheet(){
+  sheetOpen161(`<h3>📸 CAMERA SOLVE &amp; DESCRIBE</h3>
+    <small style="color:var(--mu)">Take a photo or choose an image of math, receipts, code, or any object to solve step by step.</small>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn pri" onclick="closeSheet();$('cam')?.click();setTimeout(()=>{ if(PENDING.length) run('Solve or explain everything in this image step by step.'); },900)">📷 Camera</button>
+      <button class="btn" onclick="closeSheet();$('file').accept='image/*';$('file')?.click()">🖼 Pick Photo</button>
+      <button class="btn" onclick="closeSheet()">Close</button>
+    </div>`);
+}
+
+function interpSheet(){
+  sheetOpen161(`<h3>🌍 TWO-WAY INTERPRETER</h3>
+    <div class="fld" style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+      <input id="inL1" value="English" placeholder="Language A"><input id="inL2" value="Hindi" placeholder="Language B">
+    </div>
+    <div class="fld"><textarea id="inTxt" rows="2" placeholder="Phrase to translate…"></textarea></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn pri" id="inGo">Translate &amp; Speak</button>
+      <button class="btn" onclick="closeSheet()">Close</button>
+    </div>`);
+  $("inGo").onclick = () => {
+    const t = $("inTxt").value.trim(); if(!t) return toast("Type a phrase first");
+    const l1 = $("inL1").value, l2 = $("inL2").value;
+    closeSheet();
+    run(`Act as a two-way interpreter between ${l1} and ${l2}. Detect which language this is and translate naturally into the other language only: "${t}"`);
+  };
+}
+
+async function radarSheet(){
+  sheetOpen161(`<h3>✈️ AIRSPACE &amp; ISS RADAR</h3><div id="radBox"><small>Scanning sky near your GPS…</small></div><div class="row" style="margin-top:10px"><button class="btn" onclick="radarSheet()">🔄 Scan Again</button><button class="btn" onclick="closeSheet()">Close</button></div>`);
+  const r = await H.airspace_radar();
+  const box = $("radBox"); if(!box) return;
+  if(r.error){ box.innerHTML = `<small style="color:var(--w)">⚠️ ${esc(r.error)}</small>`; return; }
+  const iss = r.iss ? `<div class="li"><div><b>🛰 International Space Station (ISS)</b><small>${r.iss.distanceKm} km away · Alt ${r.iss.altKm} km · ${r.iss.velocityKmh} km/h (${r.iss.lat}, ${r.iss.lon})</small></div></div>` : "";
+  const planes = r.aircraft.map(p=>`<div class="li"><div><b>✈️ ${esc(p.callsign)}</b> (${esc(p.country)})<small>${p.distanceKm} km away · Alt ${p.altM??"?"} m · ${p.speedKmh??"?"} km/h</small></div></div>`).join("") || "<small>No live ADS-B aircraft reported nearby right now.</small>";
+  box.innerHTML = iss + planes;
+}
+
+function soundSheet(){
+  sheetOpen161(`<h3>🔊 SOUND CHECK</h3><small style="color:var(--mu)">Measures ambient noise for 3 seconds and recommends the best VAD environment profile.</small>
+    <div id="sndOut" style="margin:10px 0;font-size:15px;color:var(--a2)">Ready</div>
+    <div style="display:flex;gap:8px"><button class="btn pri" id="sndGo">🎙 Start 3s Check</button><button class="btn" onclick="closeSheet()">Close</button></div>`);
+  $("sndGo").onclick = async () => {
+    const out = $("sndOut"); out.textContent = "Listening (3s)…";
+    try{
+      const st = await navigator.mediaDevices.getUserMedia({audio:true});
+      const ctx = new (window.AudioContext||window.webkitAudioContext)();
+      const src = ctx.createMediaStreamSource(st), an = ctx.createAnalyser(); an.fftSize=1024; src.connect(an);
+      const buf = new Float32Array(an.fftSize); let sum=0, n=0;
+      const iv = setInterval(()=>{ an.getFloatTimeDomainData(buf); let s=0; for(let i=0;i<buf.length;i++) s+=buf[i]*buf[i]; const rms=Math.sqrt(s/buf.length); if(rms>0){ sum+=20*Math.log10(rms); n++; } },120);
+      setTimeout(()=>{
+        clearInterval(iv); st.getTracks().forEach(t=>t.stop()); ctx.close();
+        const avg = n ? sum/n : -60;
+        const c = NP.classifyDb(avg);
+        if(window.NovaVoice?.profile){ window.NovaVoice.profile.env = c.recommendedEnv; LS.set("nv_profile", window.NovaVoice.profile); }
+        out.innerHTML = `~<b>${c.approxSpl} dB</b> (${esc(c.label)})<br><small style="color:var(--mu)">Auto-set Voice Environment to <b>${esc(c.recommendedEnv)}</b></small>`;
+      }, 3000);
+    }catch(e){ out.textContent = "⚠️ Mic unavailable: "+(e.message||e); }
+  };
+}
+
+function smartHomeSheet(){
+  const c = LS.get("np_ha", {});
+  sheetOpen161(`<h3>🏠 SMART HOME (HOME ASSISTANT)</h3>
+    <div class="fld"><label>Home Assistant URL (HTTPS)</label><input id="haUrl" placeholder="https://your-ha.ui.nabu.casa" value="${esc(c.url||"")}"></div>
+    <div class="fld"><label>Long-Lived Access Token</label><input id="haTok" type="password" placeholder="eyJ..." value="${esc(c.token||"")}"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="haSave">Save &amp; List</button><button class="btn" onclick="closeSheet()">Close</button></div>
+    <div id="haList" style="margin-top:10px"></div>`);
+  $("haSave").onclick = async () => {
+    LS.set("np_ha", {url:$("haUrl").value.trim(), token:$("haTok").value.trim()});
+    $("haList").innerHTML = "<small>Loading entities…</small>";
+    const r = await H.smart_home({action:"list"});
+    $("haList").innerHTML = r.error ? `<small style="color:var(--w)">⚠️ ${esc(r.error)}</small>` : (r.entities||[]).map(e=>`<div class="li"><div><b>${esc(e.name)}</b><small>${esc(e.id)} · ${esc(e.state)}</small></div><button class="btn" onclick="H.smart_home({action:'toggle',entity_id:'${esc(e.id)}'}).then(()=>smartHomeSheet())">Toggle</button></div>`).join("");
+  };
+}
+window.smartHomeSheet = smartHomeSheet;
+
+function telegramSheet(){
+  const c = LS.get("np_tg", {});
+  sheetOpen161(`<h3>✈️ TELEGRAM BOT</h3>
+    <div class="fld"><label>Bot Token</label><input id="tgTok" type="password" placeholder="123456:ABC..." value="${esc(c.token||"")}"></div>
+    <div class="fld"><label>Default Chat ID</label><input id="tgChat" placeholder="e.g. 987654321" value="${esc(c.chatId||"")}"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="tgSave">Save &amp; Check Messages</button><button class="btn" onclick="closeSheet()">Close</button></div>
+    <pre id="tgOut" style="margin-top:10px;font-size:12px;white-space:pre-wrap"></pre>`);
+  $("tgSave").onclick = async () => {
+    LS.set("np_tg", {token:$("tgTok").value.trim(), chatId:$("tgChat").value.trim()});
+    const r = await H.telegram_bot({action:"updates"});
+    $("tgOut").textContent = r.error ? "⚠️ "+r.error : JSON.stringify(r.messages, null, 2);
+  };
+}
+
+function codeBlackSheet(){
+  const locked = !!LS.get("np_codeblack", false);
+  sheetOpen161(`<h3>🚨 CODE BLACK (PRIVACY LOCKDOWN)</h3>
+    <small style="color:var(--mu)">Clears on-screen chat, pauses memory saving, and locks Nova to Strict Local-Only Mode (zero cloud calls).</small>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn ${locked?"":"dng"}" id="cbTog">${locked?"🔓 Disable Code Black":"🚨 Activate Code Black"}</button>
+      <button class="btn" onclick="closeSheet()">Close</button>
+    </div>`);
+  $("cbTog").onclick = () => {
+    const next = !locked;
+    LS.set("np_codeblack", next);
+    LS.set("ni_strict", next);
+    LS.set("m5_memPause", next);
+    if(next && $("log")) $("log").innerHTML = "";
+    document.body.style.boxShadow = next ? "inset 0 0 28px rgba(239,68,68,.65)" : "";
+    toast(next ? "🚨 Code Black ACTIVE (local-only)" : "🔓 Code Black deactivated");
+    closeSheet();
+  };
+}
+
+Object.assign(SHEETS161, {
+  inbox:inboxSheet, braindump:brainDumpSheet, expenses:expensesSheet, market:marketSheet,
+  solve:solveSheet, interp:interpSheet, radar:radarSheet, sound:soundSheet,
+  smarthome:smartHomeSheet, telegram:telegramSheet, codeblack:codeBlackSheet
+});
+
+/* ---------- Proactive Charging & Reminder Monitor ---------- */
+async function checkProactive(){
+  try{
+    let bat = null, chg = false;
+    if(window.TvBridge?.systemStats){
+      const s = JSON.parse(window.TvBridge.systemStats());
+      if(s?.battery != null){ bat = s.battery; chg = !!s.charging; }
+    } else if(navigator.getBattery){
+      const b = await navigator.getBattery(); bat = Math.round(b.level*100); chg = b.charging;
+    }
+    const alerts = NP.evaluateProactive({ battery:bat, charging:chg, reminders:typeof REM!=="undefined"?REM:[], tasks:typeof TASK!=="undefined"?TASK:[] });
+    if(alerts.length && !LS.get("np_pro_mute",0)){
+      const a = alerts[0], seenKey = "np_pro_"+a.id+"_"+new Date().toDateString();
+      if(!LS.get(seenKey,0)){ LS.set(seenKey,1); toast("💡 "+a.title+" — "+a.action); }
+    }
+  }catch(e){}
+}
+setTimeout(checkProactive, 8000);
+setInterval(checkProactive, 10*60*1000);
 })();
 </script>
 </body>
