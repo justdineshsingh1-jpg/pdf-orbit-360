@@ -34,14 +34,10 @@ const OUTFITS = {
 };
 
 const FACES = {
-  avaturn: { label:"Nova (Royal Blue)",   url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"royal" },
-  riya:    { label:"Riya (Brunette)",     url:"./avatars/brunette.glb", body:"F", hair:"darkbrown" },
-  devi:    { label:"Devi (Teal Goddess)", url:"./avatars/devi.glb",     body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.18,mouthSmileRight:0.18}, hair:"black", outfit:"goddess" },
-  aiko:    { label:"Aiko (Anime)",        url:"./avatars/vroid.glb",    body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} },
-  priya:   { label:"Priya (Red Zari)",    url:"./avatars/devi.glb",     body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.15,mouthSmileRight:0.15}, hair:"darkbrown", outfit:"redsaree" },
-  zara:    { label:"Zara (Emerald)",      url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"darkbrown", outfit:"emerald" },
-  maya:    { label:"Maya (Maroon)",       url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"maroon" },
-  luna:    { label:"Luna (Lavender)",     url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"brown",     outfit:"lavender" }
+  avaturn: { label:"Nova", url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"royal" },
+  riya:    { label:"Riya", url:"./avatars/brunette.glb", body:"F", hair:"darkbrown" },
+  devi:    { label:"Devi", url:"./avatars/devi.glb",     body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.18,mouthSmileRight:0.18}, hair:"black", outfit:"goddess" },
+  aiko:    { label:"Aiko", url:"./avatars/vroid.glb",    body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} }
 };
 
 let head = null, ready = false, curId = localStorage.getItem("hud_face") || "avaturn", curState = "idle", cueTimers = [];
