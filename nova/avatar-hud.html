@@ -38,7 +38,7 @@ const FACES = {
   riya:      { label:"Riya", url:"./avatars/brunette.glb",  body:"F", hair:"darkbrown" },
   devi:      { label:"Devi", url:"./avatars/devi.glb",      body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.18,mouthSmileRight:0.18}, hair:"black", outfit:"goddess" },
   aiko:      { label:"Aiko", url:"./avatars/vroid.glb",     body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} },
-  avatarsdk: { label:"Aria", url:"./avatars/avatarsdk.glb", body:"F", baseline:{headRotateX:-0.05,eyeBlinkLeft:0.1,eyeBlinkRight:0.1} }
+  avatarsdk: { label:"Alex (Male)", url:"./avatars/avatarsdk.glb", body:"M", retarget:{Neck:{z:-0.01,rx:-0.15},Neck1:{z:-0.01,rx:-0.15},Neck2:{z:-0.01,rx:-0.15},LeftShoulder:{rz:-0.3},RightShoulder:{rz:0.3},scaleToEyesLevel:1.0,origin:{y:-0.1}}, baseline:{headRotateX:-0.04,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} }
 };
 
 let head = null, ready = false, curId = localStorage.getItem("hud_face") || "avaturn", curState = "idle", cueTimers = [];
@@ -121,6 +121,7 @@ async function loadFace(id) {
   if (f.outfit) applyOutfit(f.outfit);
   ready = true;
   setStatus(f.label + " · Ready");
+  try { window.NovaAvatarBridge?.postMessage?.(JSON.stringify({ type:"face", id:curId, label:f.label, gender:f.body })); } catch (e) {}
   try { head.speakEmoji?.("😊"); } catch (e) {}
 }
 

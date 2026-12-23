@@ -352,24 +352,7 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
                                     progress: _rippleController.value,
                                     color: themeColor,
                                   ),
-                                  child: SettingsService.instance.jarvisScreenStyle ==
-                                          JarvisScreenStyle.avatar3d
-                                      ? SizedBox(
-                                          width: arenaWidth,
-                                          height: arenaHeight,
-                                          child: const Avatar3dHudWidget(),
-                                        )
-                                      : SettingsService.instance.jarvisScreenStyle ==
-                                              JarvisScreenStyle.jarvis
-                                          ? _buildHologramSuitStage(
-                                              arenaWidth: arenaWidth,
-                                              arenaHeight: arenaHeight,
-                                            )
-                                          : _buildLivingSphereStage(
-                                              arenaWidth: arenaWidth,
-                                              arenaHeight: arenaHeight,
-                                              sphereDiameter: sphereDiameter,
-                                            ),
+                                  child: SizedBox(width: arenaWidth, height: arenaHeight, child: const Avatar3dHudWidget()),
                                 );
                               },
                             ),
@@ -606,56 +589,7 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
                             ),
                             const SizedBox(width: 8),
 
-                            // 5. Screen Style (Jarvis vs Arc)
-                            ListenableBuilder(
-                              listenable: SettingsService.instance,
-                              builder: (context, _) {
-                                final style = SettingsService.instance.jarvisScreenStyle;
-                                final isArc = style == JarvisScreenStyle.arcReactor;
-                                final podColor = isArc ? const Color(0xFF00E5FF) : const Color(0xFF64FFDA);
-
-                                return GestureDetector(
-                                  onTap: () {
-                                    HapticFeedback.mediumImpact();
-                                    final next = style == JarvisScreenStyle.avatar3d ? JarvisScreenStyle.arcReactor : (style == JarvisScreenStyle.arcReactor ? JarvisScreenStyle.jarvis : JarvisScreenStyle.avatar3d);
-                                    SettingsService.instance.setJarvisScreenStyle(next);
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                                    decoration: BoxDecoration(
-                                      color: podColor.withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: podColor.withValues(alpha: 0.45),
-                                        width: 1.2,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          isArc ? Icons.blur_circular_rounded : Icons.accessibility_new_rounded,
-                                          size: 13,
-                                          color: podColor,
-                                        ),
-                                        const SizedBox(width: 5),
-                                        Text(
-                                          isArc ? 'ARC' : 'JARVIS',
-                                          style: TextStyle(
-                                            color: podColor,
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: 1.2,
-                                            fontFamily: 'monospace',
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(width: 8),
+                            // 3D Avatar HUD active (Arc/Suit modes removed)
 
                             // 6. Macro Recorder
                             ListenableBuilder(

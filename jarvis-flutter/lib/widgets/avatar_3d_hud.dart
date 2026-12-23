@@ -1,7 +1,9 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../services/jarvis_service.dart';
+import '../services/settings_service.dart';
+import '../services/voice_service.dart';
 
 class Avatar3dHudWidget extends StatefulWidget {
   const Avatar3dHudWidget({super.key});
@@ -23,6 +25,23 @@ class _Avatar3dHudWidgetState extends State<Avatar3dHudWidget> {
     _ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF050A14))
+      ..addJavaScriptChannel(
+        'NovaAvatarBridge',
+        onMessageReceived: (JavaScriptMessage msg) {
+          try {
+            final data = jsonDecode(msg.message) as Map<String, dynamic>;
+            if (data['type'] == 'face') {
+              final isMale = data['gender'] == 'M';
+              SettingsService.instance.setJarvisNeuralVoice(
+                  isMale ? 'en-GB-RyanNeural' : 'en-GB-SoniaNeural');
+              SettingsService.instance
+                  .setJarvisVoice(isMale ? 'paul' : 'friday');
+              VoiceService.instance
+                  .reconfigureVoice(isMale ? 'paul' : 'friday');
+            }
+          } catch (_) {}
+        },
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
