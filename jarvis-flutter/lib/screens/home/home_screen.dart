@@ -22,6 +22,8 @@ import '../../widgets/liquid_glass_mode_switcher.dart';
 import '../../widgets/status_chip.dart';
 import '../sessions/session_detail_screen.dart';
 import '../settings/settings_screen.dart';
+import '../github_builder_screen.dart';
+import '../nova_workspace_screen.dart';
 
 /// Main screen: live task transcript, task input with voice, overlay toggle.
 class HomeScreen extends StatefulWidget {
@@ -224,17 +226,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         title: Row(
           children: [
             Text(
-              isJarvis ? 'JARVIS' : 'PrivateAgent',
+              'NOVA',
               style: isJarvis
                   ? const TextStyle(
-                      color: Color(0xFF00E5FF),
+                      color: Color(0xFF38BDF8),
                       fontWeight: FontWeight.w900,
                       letterSpacing: 2.8,
                       fontFamily: 'monospace',
                     )
                   : const TextStyle(
+                      color: Color(0xFF38BDF8),
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.4,
+                      letterSpacing: 1.6,
                     ),
             ),
             const SizedBox(width: 10),
@@ -308,10 +311,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'PrivateAgent',
+                    'NOVA',
                     style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
+                      color: const Color(0xFF38BDF8),
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.6,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -375,6 +379,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.school_outlined, color: Color(0xFF38BDF8)),
+              title: const Text('Study Mode (AI Teacher)'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const NovaWorkspaceScreen(
+                      section: NovaWorkspaceSection.studyMode,
+                    ),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.work_outline_rounded, color: Color(0xFF34D399)),
+              title: const Text('Job Search & Tailor Resume'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const NovaWorkspaceScreen(
+                      section: NovaWorkspaceSection.jobsAndResume,
+                    ),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.rocket_launch_outlined, color: Color(0xFFFBBF24)),
+              title: const Text('GitHub App & APK Agent'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const GitHubBuilderScreen(),
+                  ),
+                );
+              },
             ),
             ListTile(
               leading: const Icon(Icons.checklist_outlined),

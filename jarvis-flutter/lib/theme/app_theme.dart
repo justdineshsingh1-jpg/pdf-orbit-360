@@ -15,12 +15,12 @@ class AppTheme {
   static const slate600 = Color(0xFF475569);
   static const slate700 = Color(0xFF334155);
   static const slate800 = Color(0xFF1E293B);
-  static const slate900 = Color(0xFF0F172A);
-  static const slate950 = Color(0xFF020617);
+  static const slate900 = Color(0xFF0B1220);
+  static const slate950 = Color(0xFF02060C);
 
-  // Brand accents
-  static const indigo = Color(0xFF6366F1);
-  static const indigoLight = Color(0xFF818CF8);
+  // Brand accents (Nova Cyan)
+  static const indigo = Color(0xFF0EA5E9);
+  static const indigoLight = Color(0xFF38BDF8);
   static const success = Color(0xFF22C55E);
   static const danger = Color(0xFFEF4444);
   static const warning = Color(0xFFF59E0B);

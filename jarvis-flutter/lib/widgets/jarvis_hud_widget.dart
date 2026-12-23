@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'avatar_3d_hud.dart';
+import '../screens/github_builder_screen.dart';
+import '../screens/nova_workspace_screen.dart';
 import '../services/app_update_service.dart';
 import 'package:flutter/services.dart';
 
@@ -637,6 +639,58 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
                                         ),
                                       ],
                                     ),
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 8),
+
+                            // 7. Nova Study Mode
+                            _novaActionChip(
+                              icon: Icons.school_rounded,
+                              label: 'STUDY',
+                              color: const Color(0xFF38BDF8),
+                              onTap: () {
+                                HapticFeedback.mediumImpact();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const NovaWorkspaceScreen(
+                                      section: NovaWorkspaceSection.studyMode,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 8),
+
+                            // 8. Job Search & Tailor Resume
+                            _novaActionChip(
+                              icon: Icons.work_outline_rounded,
+                              label: 'JOBS & CV',
+                              color: const Color(0xFF34D399),
+                              onTap: () {
+                                HapticFeedback.mediumImpact();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const NovaWorkspaceScreen(
+                                      section: NovaWorkspaceSection.jobsAndResume,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 8),
+
+                            // 9. GitHub Coding & Deployment Agent
+                            _novaActionChip(
+                              icon: Icons.rocket_launch_rounded,
+                              label: 'GITHUB AGENT',
+                              color: const Color(0xFFFBBF24),
+                              onTap: () {
+                                HapticFeedback.mediumImpact();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const GitHubBuilderScreen(),
                                   ),
                                 );
                               },
@@ -1290,6 +1344,45 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _novaActionChip({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: color.withValues(alpha: 0.50),
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+                fontFamily: 'monospace',
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
