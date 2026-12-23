@@ -23,6 +23,7 @@ import '../../widgets/status_chip.dart';
 import '../sessions/session_detail_screen.dart';
 import '../settings/settings_screen.dart';
 import '../github_builder_screen.dart';
+import '../google_workspace_screen.dart';
 import '../nova_workspace_screen.dart';
 
 /// Main screen: live task transcript, task input with voice, overlay toggle.
@@ -416,6 +417,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const GitHubBuilderScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.mark_email_read_outlined, color: Color(0xFF60A5FA)),
+              title: const Text('Google Workspace Hub'),
+              subtitle: const Text('Gmail, Drive, Sheets, Docs, Slides, Calendar'),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const GoogleWorkspaceScreen(),
                   ),
                 );
               },

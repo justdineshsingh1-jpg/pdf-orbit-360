@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'avatar_3d_hud.dart';
 import '../screens/github_builder_screen.dart';
+import '../screens/google_workspace_screen.dart';
 import '../screens/nova_workspace_screen.dart';
 import '../services/app_update_service.dart';
 import 'package:flutter/services.dart';
@@ -691,6 +692,22 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
                                 Navigator.of(context).push(
                                   MaterialPageRoute(
                                     builder: (_) => const GitHubBuilderScreen(),
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 8),
+
+                            // 10. Google Workspace Hub
+                            _novaActionChip(
+                              icon: Icons.mark_email_read_outlined,
+                              label: 'WORKSPACE',
+                              color: const Color(0xFF60A5FA),
+                              onTap: () {
+                                HapticFeedback.mediumImpact();
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const GoogleWorkspaceScreen(),
                                   ),
                                 );
                               },

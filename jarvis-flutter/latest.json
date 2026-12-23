@@ -1,6 +1,6 @@
 {
-  "version": "1.3.0",
-  "build": 6,
+  "version": "1.4.0",
+  "build": 7,
   "apk": "https://github.com/justdineshsingh1-jpg/pdf-orbit-360/releases/download/jarvis-apk-latest/app-release.apk",
-  "notes": "Nova branding & launcher icon, Nova dark-cyan theme, Study Mode, Job Search & Tailor Resume, and GitHub Coding & Cloud APK/Web Agent."
+  "notes": "Google Workspace Hub (Gmail with approval, Drive, Sheets, Docs, Slides, Calendar, Apps Script), Nova branding & icon, Study Mode, Jobs & Resume Tailor, and GitHub Agent."
 }
