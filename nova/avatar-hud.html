@@ -28,10 +28,11 @@ const FACES = {
   vroid:   { label:"Aiko", url:"./avatars/vroid.glb", body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} }
 };
 
-let head = null, ready = false, curId = localStorage.getItem("hud_face") || "avaturn", curState = "idle";
+let head = null, ready = false, curId = localStorage.getItem("hud_face") || "avaturn", curState = "idle", cueTimers = [];
 const stEl = document.getElementById("status");
 const setStatus = t => { if (stEl) stEl.textContent = t; };
 const langOf = t => /[\u0980-\u09FF]/.test(t) ? "as" : /[\u0900-\u097F]/.test(t) ? "hi" : "en";
+const clearCues = () => { cueTimers.forEach(clearTimeout); cueTimers = []; };
 
 function fitCam() {
   if (!head || !head.camera) return;
@@ -48,16 +49,19 @@ addEventListener("resize", () => setTimeout(fitCam, 120));
 
 async function loadFace(id) {
   ready = false;
+  clearCues();
   const f = FACES[id] || FACES.avaturn;
   curId = FACES[id] ? id : "avaturn";
   localStorage.setItem("hud_face", curId);
   setStatus("Loading " + f.label + "…");
-  await head.showAvatar({ url: f.url, body: f.body, avatarMood: "neutral", lipsyncLang: "en", baseline: f.baseline, retarget: f.retarget });
+  await head.showAvatar({ url: f.url, body: f.body, avatarMood: "happy", lipsyncLang: "en", baseline: f.baseline, retarget: f.retarget });
   fitCam();
   ready = true;
   setStatus(f.label + " · Ready");
   try { head.speakEmoji?.("😊"); } catch (e) {}
 }
+
+const EMO_CHAR = { happy:"😊", excited:"😁", curious:"🤔", confused:"🙄", concerned:"😟", empathetic:"🥰", surprised:"😮", proud:"🤩", calm:"😌", playful:"😉", angry:"😠", neutral:"🙂" };
 
 window.avatarSetState = function(phase) {
   curState = String(phase || "idle").toLowerCase();
@@ -68,13 +72,25 @@ window.avatarSetState = function(phase) {
     head.opt.avatarIdleEyeContact = cfg.eyeContact;
     head.opt.avatarIdleHeadMove = cfg.headMove;
   }
-  if (curState === "thinking") { try { head.speakEmoji?.("🤔"); } catch (e) {} setStatus("Thinking…"); }
-  else if (curState === "listening") { try { head.stopSpeaking?.(); head.lookAtCamera(500); } catch (e) {} setStatus("Listening…"); }
-  else if (curState === "speaking") { setStatus("Speaking"); }
-  else { try { head.stopSpeaking?.(); } catch (e) {} setStatus((FACES[curId]?.label || "Nova") + " · Ready"); }
+  if (curState === "thinking") {
+    clearCues();
+    try { head.speakEmoji?.("🤔"); } catch (e) {}
+    setStatus("Thinking…");
+  } else if (curState === "listening") {
+    clearCues();
+    try { head.stopSpeaking?.(); head.lookAtCamera(500); head.makeEyeContact(2000); head.speakEmoji?.("🙂"); } catch (e) {}
+    setStatus("Listening…");
+  } else if (curState === "speaking") {
+    setStatus("Speaking");
+  } else {
+    clearCues();
+    try { head.stopSpeaking?.(); } catch (e) {}
+    setStatus((FACES[curId]?.label || "Nova") + " · Ready");
+  }
 };
 
 window.avatarStop = function() {
+  clearCues();
   try { head?.stopSpeaking?.(); } catch (e) {}
   curState = "idle";
   setStatus((FACES[curId]?.label || "Nova") + " · Ready");
@@ -83,18 +99,43 @@ window.avatarStop = function() {
 window.avatarSpeak = function(text) {
   const s = String(text || "").trim();
   if (!ready || !head || !s) return;
+  clearCues();
   try { head.audioCtx?.resume?.(); } catch (e) {}
   const NA = window.NovaAvatar;
   if (NA) {
     const emo = NA.analyzeEmotion(s);
-    try { head.setMood?.(emo.mood); if (emo.emotion !== "neutral") head.speakEmoji?.(emo.emoji === "smile" ? "😊" : emo.emoji === "think" ? "🤔" : emo.emoji === "shock" ? "😮" : "🙂"); } catch (e) {}
+    try {
+      head.setMood?.(emo.mood);
+      if (head.opt) { head.opt.avatarSpeakingHeadMove = Math.max(0.55, emo.headMove); head.opt.avatarSpeakingEyeContact = emo.eyeContact; }
+      head.speakEmoji?.(EMO_CHAR[emo.emotion] || "🙂");
+    } catch (e) {}
     const g = NA.selectGesture(s, emo.emotion);
     if (g) try { head.playGesture?.(g.gesture, g.duration, g.mirror); } catch (e) {}
   }
+
+  // Schedule natural mid-speech micro-expressions & gestures per sentence
+  const sents = s.split(/(?<=[.!?।])\s+/).filter(Boolean);
+  let accMs = 150;
+  for (let i = 0; i < sents.length; i++) {
+    const seg = sents[i];
+    const segDur = Math.max(900, seg.length * 60);
+    if (i > 0 && NA) {
+      const fireAt = accMs;
+      cueTimers.push(setTimeout(() => {
+        if (curState !== "speaking" || !ready) return;
+        const e2 = NA.analyzeEmotion(seg);
+        try { head.setMood?.(e2.mood); head.speakEmoji?.(EMO_CHAR[e2.emotion] || "🙂"); } catch (e) {}
+        const g2 = NA.selectGesture(seg, e2.emotion);
+        if (g2) try { head.playGesture?.(g2.gesture, g2.duration, g2.mirror); } catch (e) {}
+      }, fireAt));
+    }
+    accMs += segDur;
+  }
+
   const lang = langOf(s);
   const raw = head.lipsyncPreProcessText(s, lang).split(/\s+/).filter(Boolean);
   const words = [], wtimes = [], wdurations = [];
-  let t = 120;
+  let t = 100;
   for (const w of raw) {
     const d = Math.max(140, w.length * (lang === "en" ? 58 : 68));
     words.push(w); wtimes.push(t); wdurations.push(d);
@@ -119,17 +160,21 @@ async function init() {
     cameraView: "mid", cameraDistance: 0, cameraY: 0,
     cameraRotateEnable: false, cameraZoomEnable: false, cameraPanEnable: false,
     avatarMood: "happy", modelFPS: 30, mixerGainSpeech: 2.5,
-    avatarIdleEyeContact: 0.75, avatarIdleHeadMove: 0.55,
-    avatarSpeakingEyeContact: 0.9, avatarSpeakingHeadMove: 0.75
+    avatarIdleEyeContact: 0.78, avatarIdleHeadMove: 0.60,
+    avatarSpeakingEyeContact: 0.92, avatarSpeakingHeadMove: 0.78
   });
   await loadFace(curId);
   document.addEventListener("pointerdown", () => { try { head.audioCtx.resume(); } catch (e) {} }, { passive: true });
   document.addEventListener("visibilitychange", () => { document.hidden ? head.stop() : head.start(); });
   setInterval(() => {
-    if (ready && !head.isSpeaking && !document.hidden && Math.random() < 0.75) {
-      try { head.lookAtCamera(800); head.makeEyeContact(2200); } catch (e) {}
+    if (ready && !head.isSpeaking && !document.hidden) {
+      if (curState === "listening" && Math.random() < 0.6) {
+        try { head.playGesture?.("index", 1.1, false); } catch (e) {}
+      } else if (Math.random() < 0.75) {
+        try { head.lookAtCamera(800); head.makeEyeContact(2200); } catch (e) {}
+      }
     }
-  }, 3200);
+  }, 3000);
 }
 init().catch(e => setStatus("3D load error: " + (e?.message || e)));
 </script>

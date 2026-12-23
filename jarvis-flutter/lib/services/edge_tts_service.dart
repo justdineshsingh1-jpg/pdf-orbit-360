@@ -502,6 +502,24 @@ class EdgeTtsService {
   // Audio Synthesis & Playback
   // ---------------------------------------------------------------------------
 
+  /// Maps conversational text emotion to human-like SSML pitch, rate & volume.
+  static Map<String, String> _emotionProsody(String text) {
+    final s = text.toLowerCase();
+    if (RegExp(r'\b(sorry|unfortunately|careful|warning|problem|failed|error|bad news|sadly)\b').hasMatch(s)) {
+      return {'pitch': '-4Hz', 'rate': '-6%', 'volume': '+0%', 'tag': 'concerned'};
+    }
+    if (RegExp(r'\b(awesome|fantastic|congratulations|wow|amazing|incredible|brilliant|yay)\b').hasMatch(s) || text.contains('!')) {
+      return {'pitch': '+8Hz', 'rate': '+6%', 'volume': '+5%', 'tag': 'excited'};
+    }
+    if (RegExp(r"\b(don't worry|take care|i understand|here for you|rest well|relax|calm)\b").hasMatch(s)) {
+      return {'pitch': '-2Hz', 'rate': '-7%', 'volume': '-4%', 'tag': 'empathetic'};
+    }
+    if (text.trim().endsWith('?') || RegExp(r'\b(interesting|wonder|curious|did you know)\b').hasMatch(s)) {
+      return {'pitch': '+5Hz', 'rate': '+2%', 'volume': '+0%', 'tag': 'curious'};
+    }
+    return {'pitch': '+2Hz', 'rate': '+1%', 'volume': '+0%', 'tag': 'warm'};
+  }
+
   /// Synthesizes [text] using Edge Neural TTS and writes the resulting MP3
   /// into the device cache directory. Returns the local [File].
   Future<File?> synthesize(String text, {String? voice}) async {
@@ -514,7 +532,8 @@ class EdgeTtsService {
       jarvisDir.createSync(recursive: true);
     }
 
-    final key = md5.convert(utf8.encode('$selectedVoice:$text')).toString();
+    final pros = _emotionProsody(text);
+      final key = md5.convert(utf8.encode('$selectedVoice:${pros['tag']}:$text')).toString();
     final cachedFile = File('${jarvisDir.path}/$key.mp3');
     if (cachedFile.existsSync() && cachedFile.lengthSync() > 1024) {
       return cachedFile;
@@ -560,7 +579,7 @@ class EdgeTtsService {
           .replaceAll("'", '&apos;');
 
       final ssml =
-          "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='$selectedVoice'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>$escapedText</prosody></voice></speak>";
+          "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='$selectedVoice'><prosody pitch='${pros['pitch']}' rate='${pros['rate']}' volume='${pros['volume']}'>$escapedText</prosody></voice></speak>";
 
       final ssmlMsg = 'X-RequestId:$reqId\r\n'
           'Content-Type:application/ssml+xml\r\n'
