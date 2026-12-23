@@ -1,6 +1,6 @@
 {
-  "version": "1.2.0",
-  "build": 3,
+  "version": "1.2.1",
+  "build": 4,
   "apk": "https://github.com/justdineshsingh1-jpg/pdf-orbit-360/releases/download/jarvis-apk-latest/app-release.apk",
   "notes": "3D Talking Avatar HUD (lip-sync + emotions + gestures), female Studio Neural voice (en-GB-SoniaNeural), human emotional prosody, and in-app APK updater."
 }

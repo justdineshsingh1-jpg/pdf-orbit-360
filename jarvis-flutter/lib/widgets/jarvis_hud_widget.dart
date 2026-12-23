@@ -353,16 +353,23 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
                                     color: themeColor,
                                   ),
                                   child: SettingsService.instance.jarvisScreenStyle ==
-                                          JarvisScreenStyle.jarvis
-                                      ? _buildHologramSuitStage(
-                                          arenaWidth: arenaWidth,
-                                          arenaHeight: arenaHeight,
+                                          JarvisScreenStyle.avatar3d
+                                      ? SizedBox(
+                                          width: arenaWidth,
+                                          height: arenaHeight,
+                                          child: const Avatar3dHudWidget(),
                                         )
-                                      : _buildLivingSphereStage(
-                                          arenaWidth: arenaWidth,
-                                          arenaHeight: arenaHeight,
-                                          sphereDiameter: sphereDiameter,
-                                        ),
+                                      : SettingsService.instance.jarvisScreenStyle ==
+                                              JarvisScreenStyle.jarvis
+                                          ? _buildHologramSuitStage(
+                                              arenaWidth: arenaWidth,
+                                              arenaHeight: arenaHeight,
+                                            )
+                                          : _buildLivingSphereStage(
+                                              arenaWidth: arenaWidth,
+                                              arenaHeight: arenaHeight,
+                                              sphereDiameter: sphereDiameter,
+                                            ),
                                 );
                               },
                             ),

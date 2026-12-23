@@ -20,8 +20,8 @@ class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
 
-  static const String currentVersion = '1.2.0';
-  static const int currentBuild = 3;
+  static const String currentVersion = '1.2.1';
+  static const int currentBuild = 4;
   static const String _manifestUrl =
       'https://justdineshsingh1-jpg.github.io/pdf-orbit-360/jarvis-flutter/latest.json';
 
