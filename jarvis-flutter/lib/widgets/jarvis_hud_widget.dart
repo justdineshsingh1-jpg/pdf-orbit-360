@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'avatar_3d_hud.dart';
 import 'package:flutter/services.dart';
 
 import '../services/air_gesture_service.dart';
@@ -608,7 +609,7 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
                                 return GestureDetector(
                                   onTap: () {
                                     HapticFeedback.mediumImpact();
-                                    final next = isArc ? JarvisScreenStyle.jarvis : JarvisScreenStyle.arcReactor;
+                                    final next = style == JarvisScreenStyle.avatar3d ? JarvisScreenStyle.arcReactor : (style == JarvisScreenStyle.arcReactor ? JarvisScreenStyle.jarvis : JarvisScreenStyle.avatar3d);
                                     SettingsService.instance.setJarvisScreenStyle(next);
                                   },
                                   child: Container(

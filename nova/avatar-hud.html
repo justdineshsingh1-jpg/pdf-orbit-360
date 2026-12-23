@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nova 3D Avatar HUD</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:radial-gradient(120% 80% at 50% 25%,#13233d 0%,#050a14 75%);color:#dbeafe;font-family:system-ui,-apple-system,sans-serif}
+  #avatar{position:fixed;inset:0}
+  #status{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(5,12,24,.72);border:1px solid rgba(56,189,248,.35);padding:5px 12px;border-radius:999px;font-size:12px;color:#7dd3fc;letter-spacing:.06em;pointer-events:none;white-space:nowrap}
+</style>
+<script type="importmap">
+{ "imports": { "three": "./lib/three/core/three.module.js", "three/addons/": "./lib/three/addons/", "talkinghead": "./lib/th/talkinghead.mjs" } }
+</script>
+<script src="nova-avatar-director.js"></script>
+</head>
+<body>
+<div id="avatar"></div>
+<div id="status">Loading 3D Avatar…</div>
+<script type="module">
+import { TalkingHead } from "talkinghead";
+
+const FACES = {
+  avaturn: { label:"Nova", url:"./avatars/avaturn.glb", body:"F", retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0}, baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15} },
+  brunette:{ label:"Riya", url:"./avatars/brunette.glb", body:"F" },
+  devi:    { label:"Devi", url:"./avatars/devi.glb", body:"F", retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0}, baseline:{headRotateX:-0.05,eyeBlinkLeft:0.12,eyeBlinkRight:0.12,mouthSmileLeft:0.18,mouthSmileRight:0.18} },
+  vroid:   { label:"Aiko", url:"./avatars/vroid.glb", body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} }
+};
+
+let head = null, ready = false, curId = localStorage.getItem("hud_face") || "avaturn", curState = "idle";
+const stEl = document.getElementById("status");
+const setStatus = t => { if (stEl) stEl.textContent = t; };
+const langOf = t => /[\u0980-\u09FF]/.test(t) ? "as" : /[\u0900-\u097F]/.test(t) ? "hi" : "en";
+
+function fitCam() {
+  if (!head || !head.camera) return;
+  const el = document.getElementById("avatar");
+  const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight, asp = w / h;
+  const t = Math.tan(head.camera.fov * Math.PI / 360), eye = (head.avatarHeight || 1.7) - 0.2;
+  const need = Math.max(1.15, 0.45 / asp), z = need / (2 * t), cy = eye - 0.28;
+  head.opt.cameraDistance = z - 8;
+  head.opt.cameraY = 1 - (cy - head.avatarHeight / 3) / (t * z);
+  head.opt.cameraX = 0;
+  try { head.setView("mid"); } catch (e) {}
+}
+addEventListener("resize", () => setTimeout(fitCam, 120));
+
+async function loadFace(id) {
+  ready = false;
+  const f = FACES[id] || FACES.avaturn;
+  curId = FACES[id] ? id : "avaturn";
+  localStorage.setItem("hud_face", curId);
+  setStatus("Loading " + f.label + "…");
+  await head.showAvatar({ url: f.url, body: f.body, avatarMood: "neutral", lipsyncLang: "en", baseline: f.baseline, retarget: f.retarget });
+  fitCam();
+  ready = true;
+  setStatus(f.label + " · Ready");
+  try { head.speakEmoji?.("😊"); } catch (e) {}
+}
+
+window.avatarSetState = function(phase) {
+  curState = String(phase || "idle").toLowerCase();
+  if (!ready || !head) return;
+  const NA = window.NovaAvatar;
+  const cfg = NA?.DEFAULT_STATE_ANIMS?.[curState] || NA?.DEFAULT_STATE_ANIMS?.idle;
+  if (cfg && head.opt) {
+    head.opt.avatarIdleEyeContact = cfg.eyeContact;
+    head.opt.avatarIdleHeadMove = cfg.headMove;
+  }
+  if (curState === "thinking") { try { head.speakEmoji?.("🤔"); } catch (e) {} setStatus("Thinking…"); }
+  else if (curState === "listening") { try { head.stopSpeaking?.(); head.lookAtCamera(500); } catch (e) {} setStatus("Listening…"); }
+  else if (curState === "speaking") { setStatus("Speaking"); }
+  else { try { head.stopSpeaking?.(); } catch (e) {} setStatus((FACES[curId]?.label || "Nova") + " · Ready"); }
+};
+
+window.avatarStop = function() {
+  try { head?.stopSpeaking?.(); } catch (e) {}
+  curState = "idle";
+  setStatus((FACES[curId]?.label || "Nova") + " · Ready");
+};
+
+window.avatarSpeak = function(text) {
+  const s = String(text || "").trim();
+  if (!ready || !head || !s) return;
+  try { head.audioCtx?.resume?.(); } catch (e) {}
+  const NA = window.NovaAvatar;
+  if (NA) {
+    const emo = NA.analyzeEmotion(s);
+    try { head.setMood?.(emo.mood); if (emo.emotion !== "neutral") head.speakEmoji?.(emo.emoji === "smile" ? "😊" : emo.emoji === "think" ? "🤔" : emo.emoji === "shock" ? "😮" : "🙂"); } catch (e) {}
+    const g = NA.selectGesture(s, emo.emotion);
+    if (g) try { head.playGesture?.(g.gesture, g.duration, g.mirror); } catch (e) {}
+  }
+  const lang = langOf(s);
+  const raw = head.lipsyncPreProcessText(s, lang).split(/\s+/).filter(Boolean);
+  const words = [], wtimes = [], wdurations = [];
+  let t = 120;
+  for (const w of raw) {
+    const d = Math.max(140, w.length * (lang === "en" ? 58 : 68));
+    words.push(w); wtimes.push(t); wdurations.push(d);
+    t += d + 40;
+    if (/[,.!?।]$/.test(w)) t += 180;
+  }
+  try { head.stopSpeaking(); } catch (e) {}
+  const silent = head.audioCtx.createBuffer(1, Math.ceil((t + 250) / 1000 * 22050), 22050);
+  head.speakAudio({ audio: silent, words, wtimes, wdurations }, { lipsyncLang: lang });
+};
+
+window.avatarNext = async function() {
+  const ids = Object.keys(FACES);
+  const next = ids[(ids.indexOf(curId) + 1) % ids.length];
+  await loadFace(next);
+  return FACES[next].label;
+};
+
+async function init() {
+  head = new TalkingHead(document.getElementById("avatar"), {
+    ttsEndpoint: null, lipsyncModules: ["en", "hi", "as"], lipsyncLang: "en",
+    cameraView: "mid", cameraDistance: 0, cameraY: 0,
+    cameraRotateEnable: false, cameraZoomEnable: false, cameraPanEnable: false,
+    avatarMood: "happy", modelFPS: 30, mixerGainSpeech: 2.5,
+    avatarIdleEyeContact: 0.75, avatarIdleHeadMove: 0.55,
+    avatarSpeakingEyeContact: 0.9, avatarSpeakingHeadMove: 0.75
+  });
+  await loadFace(curId);
+  document.addEventListener("pointerdown", () => { try { head.audioCtx.resume(); } catch (e) {} }, { passive: true });
+  document.addEventListener("visibilitychange", () => { document.hidden ? head.stop() : head.start(); });
+  setInterval(() => {
+    if (ready && !head.isSpeaking && !document.hidden && Math.random() < 0.75) {
+      try { head.lookAtCamera(800); head.makeEyeContact(2200); } catch (e) {}
+    }
+  }, 3200);
+}
+init().catch(e => setStatus("3D load error: " + (e?.message || e)));
+</script>
+</body>
+</html>

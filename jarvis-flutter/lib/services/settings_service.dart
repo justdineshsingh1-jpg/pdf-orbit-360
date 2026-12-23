@@ -16,7 +16,7 @@ enum AppMode { agent, chat, jarvis }
 ///
 /// - [arcReactor]: Arc Reactor (3D spherical consciousness core with gyroscopic armillary rings).
 /// - [jarvis]: Jarvis (3D Iron Man hologram suit avatar with reactive telemetry).
-enum JarvisScreenStyle { arcReactor, jarvis }
+enum JarvisScreenStyle { avatar3d, arcReactor, jarvis }
 
 /// Central, observable store for all user-configurable settings.
 ///
@@ -221,10 +221,10 @@ class SettingsService extends ChangeNotifier {
   /// Visual HUD display style for JARVIS mode.
   /// Options: [JarvisScreenStyle.arcReactor] ("Arc Reactor"), [JarvisScreenStyle.jarvis] ("Jarvis").
   JarvisScreenStyle get jarvisScreenStyle {
-    final raw = _prefs?.getString('jarvis_screen_style') ?? 'arcReactor';
+    final raw = _prefs?.getString('jarvis_screen_style') ?? 'avatar3d';
     return JarvisScreenStyle.values.firstWhere(
       (s) => s.name == raw,
-      orElse: () => JarvisScreenStyle.arcReactor,
+      orElse: () => JarvisScreenStyle.avatar3d,
     );
   }
 

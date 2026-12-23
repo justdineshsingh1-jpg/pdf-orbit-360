@@ -79,6 +79,7 @@ dependencies:
   flutter_markdown_plus: ^1.0.12
   uuid: ^4.6.0
   crypto: ^3.0.8
+  webview_flutter: ^4.10.0
 
 dev_dependencies:
   flutter_test:
