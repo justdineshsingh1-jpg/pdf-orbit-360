@@ -21,11 +21,27 @@
 <script type="module">
 import { TalkingHead } from "talkinghead";
 
+const AVA_RET = {Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0};
+const AVA_BASE = {headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15};
+const HAIR = { black:[0.07,0.06,0.06], darkbrown:[0.22,0.15,0.11], brown:[0.45,0.32,0.24], original:[1,1,1] };
+const OUTFITS = {
+  royal:   { c:[24,52,150],  t:[220,190,110] },
+  goddess: { c:[18,128,124], t:[212,168,72] },
+  redsaree:{ c:[150,18,32],  t:[222,176,70], p:"zari" },
+  emerald: { c:[12,110,60],  t:[230,196,90] },
+  maroon:  { c:[96,16,36],   t:[230,186,80], p:"paisley" },
+  lavender:{ c:[150,110,200],t:[245,235,255], p:"sparkle" }
+};
+
 const FACES = {
-  avaturn: { label:"Nova", url:"./avatars/avaturn.glb", body:"F", retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0}, baseline:{headRotateX:-0.05,eyeBlinkLeft:0.15,eyeBlinkRight:0.15} },
-  brunette:{ label:"Riya", url:"./avatars/brunette.glb", body:"F" },
-  devi:    { label:"Devi", url:"./avatars/devi.glb", body:"F", retarget:{Hips:{y:0.03},Spine:{y:0.02},Spine1:{y:0.02,z:0.01},Spine2:{y:0.02,z:0.01},Neck:{z:0.02,y:0.01},Head:{z:0.02},LeftShoulder:{rx:-0.5},RightShoulder:{rx:-0.5},scaleToHipsLevel:1.0}, baseline:{headRotateX:-0.05,eyeBlinkLeft:0.12,eyeBlinkRight:0.12,mouthSmileLeft:0.18,mouthSmileRight:0.18} },
-  vroid:   { label:"Aiko", url:"./avatars/vroid.glb", body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} }
+  avaturn: { label:"Nova (Royal Blue)",   url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"royal" },
+  riya:    { label:"Riya (Brunette)",     url:"./avatars/brunette.glb", body:"F", hair:"darkbrown" },
+  devi:    { label:"Devi (Teal Goddess)", url:"./avatars/devi.glb",     body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.18,mouthSmileRight:0.18}, hair:"black", outfit:"goddess" },
+  aiko:    { label:"Aiko (Anime)",        url:"./avatars/vroid.glb",    body:"F", baseline:{headRotateX:-0.1,eyeBlinkLeft:0.05,eyeBlinkRight:0.05} },
+  priya:   { label:"Priya (Red Zari)",    url:"./avatars/devi.glb",     body:"F", retarget:AVA_RET, baseline:{...AVA_BASE,mouthSmileLeft:0.15,mouthSmileRight:0.15}, hair:"darkbrown", outfit:"redsaree" },
+  zara:    { label:"Zara (Emerald)",      url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"darkbrown", outfit:"emerald" },
+  maya:    { label:"Maya (Maroon)",       url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"black",     outfit:"maroon" },
+  luna:    { label:"Luna (Lavender)",     url:"./avatars/avaturn.glb",  body:"F", retarget:AVA_RET, baseline:AVA_BASE, hair:"brown",     outfit:"lavender" }
 };
 
 let head = null, ready = false, curId = localStorage.getItem("hud_face") || "avaturn", curState = "idle", cueTimers = [];
@@ -33,6 +49,54 @@ const stEl = document.getElementById("status");
 const setStatus = t => { if (stEl) stEl.textContent = t; };
 const langOf = t => /[\u0980-\u09FF]/.test(t) ? "as" : /[\u0900-\u097F]/.test(t) ? "hi" : "en";
 const clearCues = () => { cueTimers.forEach(clearTimeout); cueTimers = []; };
+
+function applyHair(c) {
+  if (!head?.armature) return;
+  const v = HAIR[c] || HAIR.black;
+  head.armature.traverse(o => {
+    if (o.isMesh && /hair/i.test(o.name + (o.material?.name || ""))) {
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m?.color) { m.color.setRGB(v[0], v[1], v[2]); m.needsUpdate = true; } });
+    }
+  });
+}
+
+function applyOutfit(k) {
+  const o = OUTFITS[k]; if (!o || !head?.armature) return;
+  head.armature.traverse(m => {
+    if (!m.isMesh || !/look|outfit|dress|top|bottom/i.test(m.name + " " + (m.material?.name || ""))) return;
+    const mat = m.material; if (!mat?.map?.image) return;
+    if (!mat.userData.orig) {
+      const im = mat.map.image, c = document.createElement("canvas");
+      c.width = im.width; c.height = im.height;
+      c.getContext("2d").drawImage(im, 0, 0);
+      mat.userData.orig = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+    }
+    const src = mat.userData.orig, W = src.width, Hh = src.height, c = document.createElement("canvas");
+    c.width = W; c.height = Hh;
+    const x = c.getContext("2d"), d = x.createImageData(W, Hh), a = src.data, b = d.data;
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < a.length; i += 16) { const L = (a[i] + a[i+1] + a[i+2]) / 3; if (L > 30) { sum += L; cnt++; } }
+    const avg = sum / Math.max(1, cnt);
+    for (let i = 0; i < a.length; i += 4) {
+      const r = a[i], g = a[i+1], bl = a[i+2], mx = Math.max(r, g, bl), mn = Math.min(r, g, bl), L = (r + g + bl) / 3;
+      let h = 0; if (mx > mn) { h = mx === r ? ((g - bl) / (mx - mn)) % 6 : mx === g ? (bl - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; h *= 60; if (h < 0) h += 360; }
+      const trim = (mx - mn) > 30 && h > 20 && h < 70;
+      let col = trim ? o.t : o.c, sh = Math.min(1.6, L / avg);
+      if (L < 30) { b[i] = r; b[i+1] = g; b[i+2] = bl; b[i+3] = 255; continue; }
+      if (!trim && o.p) {
+        const px = (i / 4) % W, py = ((i / 4) / W) | 0;
+        if (o.p === "zari" && ((px + py) % 28 < 2 || (px - py + 4096) % 28 < 2)) col = o.t;
+        if (o.p === "paisley") { const cx = px % 48 - 24, cy = (py + ((px / 48 | 0) % 2) * 24) % 48 - 24; if (cx * cx + cy * cy * 2 < 70) col = o.t; }
+        if (o.p === "sparkle" && ((px * 7919 + py * 104729) % 997) < 6) sh *= 1.9;
+      }
+      b[i] = Math.min(255, col[0] * sh); b[i+1] = Math.min(255, col[1] * sh); b[i+2] = Math.min(255, col[2] * sh); b[i+3] = 255;
+    }
+    x.putImageData(d, 0, 0);
+    const tex = new mat.map.constructor(c);
+    tex.flipY = mat.map.flipY; tex.colorSpace = mat.map.colorSpace; tex.wrapS = mat.map.wrapS; tex.wrapT = mat.map.wrapT; tex.needsUpdate = true;
+    mat.map = tex; mat.color?.setRGB(1, 1, 1); mat.needsUpdate = true;
+  });
+}
 
 function fitCam() {
   if (!head || !head.camera) return;
@@ -56,6 +120,8 @@ async function loadFace(id) {
   setStatus("Loading " + f.label + "…");
   await head.showAvatar({ url: f.url, body: f.body, avatarMood: "happy", lipsyncLang: "en", baseline: f.baseline, retarget: f.retarget });
   fitCam();
+  if (f.hair) applyHair(f.hair);
+  if (f.outfit) applyOutfit(f.outfit);
   ready = true;
   setStatus(f.label + " · Ready");
   try { head.speakEmoji?.("😊"); } catch (e) {}
@@ -113,7 +179,6 @@ window.avatarSpeak = function(text) {
     if (g) try { head.playGesture?.(g.gesture, g.duration, g.mirror); } catch (e) {}
   }
 
-  // Schedule natural mid-speech micro-expressions & gestures per sentence
   const sents = s.split(/(?<=[.!?।])\s+/).filter(Boolean);
   let accMs = 150;
   for (let i = 0; i < sents.length; i++) {
