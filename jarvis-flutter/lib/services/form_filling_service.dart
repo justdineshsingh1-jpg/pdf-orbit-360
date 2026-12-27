@@ -10,9 +10,9 @@ import 'personality_service.dart';
 import 'screen_automation_service.dart';
 import 'voice_service.dart';
 
-/// Autonomous Form Filling Service for J.A.R.V.I.S.
+/// Autonomous Form Filling Service for NOVA
 /// Automatically detects form inputs on screen (in any browser, native app, or webview)
-/// and populates them using J.A.R.V.I.S.'s accumulated memory (USER.md and ConversationalMemoryService).
+/// and populates them using NOVA's accumulated memory (USER.md and ConversationalMemoryService).
 class FormFillingService {
   FormFillingService._();
   static final FormFillingService instance = FormFillingService._();
@@ -101,20 +101,22 @@ class FormFillingService {
 
   /// Builds a profile dictionary from USER.md and long-term memory facts.
   Map<String, String> buildUserKnowledgeMap() {
+    // Start empty: only real values from the operator's profile and memory
+    // are ever typed into a form (older builds pre-filled demo data here).
     final map = <String, String>{
-      'name': 'Alex Stark',
-      'first_name': 'Alex',
-      'last_name': 'Stark',
-      'email': 'alex.stark@gmail.com',
-      'phone': '+1 555-0199',
-      'address': '10880 Malibu Point',
-      'city': 'Malibu',
-      'state': 'California',
-      'country': 'United States',
-      'zip': '90265',
-      'postal_code': '90265',
-      'company': 'Stark Industries',
-      'job_title': 'Chief Engineer',
+      'name': '',
+      'first_name': '',
+      'last_name': '',
+      'email': '',
+      'phone': '',
+      'address': '',
+      'city': '',
+      'state': '',
+      'country': '',
+      'zip': '',
+      'postal_code': '',
+      'company': '',
+      'job_title': '',
     };
 
     // Extract facts from ConversationalMemoryService

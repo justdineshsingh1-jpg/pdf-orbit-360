@@ -10,7 +10,7 @@ import '../theme/app_theme.dart';
 
 /// Root widget of the system-wide floating overlay engine (runs in its own isolate).
 ///
-/// Collapsed: A Stark Arc Reactor holographic bubble with 3-state real-time colors:
+/// Collapsed: A Nova Arc Reactor holographic bubble with 3-state real-time colors:
 ///   - Electric Cyan: Idle / Standby
 ///   - Emerald Green: Listening / Speech active
 ///   - Solar Gold: Computing / Thinking / Summarizing / Speaking
@@ -38,9 +38,9 @@ class _OverlayAppState extends State<OverlayApp>
 
   bool _expanded = false;
 
-  // JARVIS Real-Time Phase State
+  // NOVA Real-Time Phase State
   String _jarvisPhase = 'idle'; // 'idle', 'listening', 'thinking', 'speaking', 'executing'
-  String _jarvisStatus = 'STANDBY // SAY "HEY JARVIS"';
+  String _jarvisStatus = 'STANDBY // SAY "HEY NOVA"';
   String? _screenSummary;
   String _summaryTitle = 'Screen Article Summary';
 
@@ -268,7 +268,7 @@ class _OverlayAppState extends State<OverlayApp>
           child: Row(
             children: [
               const Text(
-                'J.A.R.V.I.S.',
+                'NOVA',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 13,

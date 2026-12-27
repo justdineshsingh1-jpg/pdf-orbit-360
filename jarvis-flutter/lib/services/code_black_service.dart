@@ -20,16 +20,15 @@ class CodeBlackService extends ChangeNotifier {
 
   static const List<String> disarmPassphrases = [
     'override alpha',
-    'stand down jarvis',
+    'stand down nova',
     'stand down',
-    'abuzar protocol',
-    'jarvis override',
+    'nova protocol',
+    'nova override',
     'alpha protocol',
     'disarm',
     'cancel lockdown',
     'stop code black',
     'emergency override',
-    'abuzar',
     'unlock',
   ];
 

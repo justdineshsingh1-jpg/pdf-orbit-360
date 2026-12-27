@@ -101,7 +101,7 @@ class SentryService extends ChangeNotifier {
     final ownerChat = settings.telegramOwnerChatId;
     if (ownerChat.isNotEmpty) {
       final timeFormatted = DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
-      final caption = '🚨 *J.A.R.V.I.S. SENTRY ALERT*\n'
+      final caption = '🚨 *NOVA SENTRY ALERT*\n'
           '⚠️ *Unauthorized Movement Detected!*\n'
           '⏱ *Timestamp*: $timeFormatted\n'
           '🛡 *Status*: Intruder snapshot acquired & logged.';

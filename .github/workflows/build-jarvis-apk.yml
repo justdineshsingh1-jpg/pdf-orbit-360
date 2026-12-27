@@ -34,6 +34,10 @@ jobs:
         working-directory: jarvis-flutter
         run: flutter pub get
 
+      - name: Run tests
+        working-directory: jarvis-flutter
+        run: flutter test
+
       - name: Build release APK
         working-directory: jarvis-flutter
         run: flutter build apk --release --android-skip-build-dependency-validation
@@ -46,6 +50,7 @@ jobs:
           retention-days: 30
 
       - name: Publish to GitHub Release (OTA APK)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: jarvis-apk-latest

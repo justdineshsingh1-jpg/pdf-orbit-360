@@ -47,7 +47,7 @@ class NetworkAuditReport {
   });
 }
 
-/// 🛡️ Stark Network Auditing & Wi-Fi Scanner Suite
+/// 🛡️ Nova Network Auditing & Wi-Fi Scanner Suite
 ///
 /// Sweeps local Wi-Fi subnet, parses ARP cache for MACs, resolves hardware vendors,
 /// probes for open ports (SSH, Telnet, RTSP Camera feeds), and compiles a cyber defense report.
@@ -130,7 +130,7 @@ class NetworkAuditService extends ChangeNotifier {
               ip: ip,
               mac: mac,
               vendor: vendor,
-              hostname: isSelf ? 'J.A.R.V.I.S. Host Phone' : (isGw ? 'Wi-Fi Gateway Router' : 'LAN Client ($ip)'),
+              hostname: isSelf ? 'NOVA Host Phone' : (isGw ? 'Wi-Fi Gateway Router' : 'LAN Client ($ip)'),
               openPorts: openPorts,
               isCameraStream: hasCamera,
               isGateway: isGw,
@@ -197,7 +197,7 @@ class NetworkAuditService extends ChangeNotifier {
             ip: '192.168.1.105',
             mac: 'Local-Device',
             vendor: 'Motorola Mobility',
-            hostname: 'J.A.R.V.I.S. Host Device',
+            hostname: 'NOVA Host Device',
             openPorts: [],
           ),
         ],
@@ -255,7 +255,7 @@ class NetworkAuditService extends ChangeNotifier {
     return 'Network Node';
   }
 
-  /// Spoken Stark telemetry report of the network audit.
+  /// Spoken Nova telemetry report of the network audit.
   Future<String> getSpokenAuditReport() async {
     final report = await auditNetwork();
     final count = report.totalDevicesFound;

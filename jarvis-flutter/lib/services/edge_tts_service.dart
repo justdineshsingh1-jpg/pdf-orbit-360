@@ -12,7 +12,7 @@ import 'settings_service.dart';
 
 /// Ultra-realistic Neural Text-To-Speech powered by Microsoft Studio Neural voices.
 ///
-/// Produces broadcast-grade natural British human speech (Paul Bettany / JARVIS style)
+/// Produces broadcast-grade natural British human speech (Paul Bettany / NOVA style)
 /// with authentic breathing, cadence, and intonation.
 class EdgeTtsService {
   EdgeTtsService._();

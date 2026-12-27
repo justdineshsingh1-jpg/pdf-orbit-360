@@ -254,7 +254,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 _sectionHeader(
                   icon: Icons.shield_rounded,
-                  title: 'Autonomous J.A.R.V.I.S. Core',
+                  title: 'Autonomous NOVA Core',
                   color: const Color(0xFF00E5FF),
                 ),
                 _jarvisCard(),
@@ -380,7 +380,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           GlassTextField(
             controller: _modelController,
             labelText: 'Model',
-            hintText: 'deepseek-chat',
+            hintText: 'deepseek-flash',
             prefixIcon: const Icon(Icons.psychology_outlined, size: 20),
           ),
           const SizedBox(height: 16),
@@ -510,7 +510,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Row(
                           children: [
                             const Text(
-                              'J.A.R.V.I.S.',
+                              'NOVA',
                               style: TextStyle(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w900,

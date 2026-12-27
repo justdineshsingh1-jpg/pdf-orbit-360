@@ -72,7 +72,7 @@ class OpticalSolverService extends ChangeNotifier {
       );
 
       final prompt = '''
-You are the Real-Time Optical HUD Solver module of J.A.R.V.I.S.
+You are the Real-Time Optical HUD Solver module of NOVA
 Analyze the following optical camera inspection data and provide an ultra-precise, step-by-step solution.
 
 Target Mode: ${targetMode.name}
@@ -84,7 +84,7 @@ Provide:
 1. Mode classification: math, codeDebug, billSplit, or circuit
 2. Descriptive title
 3. Full formatted step-by-step mathematical, code, or financial solution
-4. Spoken summary: exactly 1-2 articulate Stark sentences explaining the answer to the user
+4. Spoken summary: exactly 1-2 articulate Nova sentences explaining the answer to the user
 5. Key output metrics (e.g. final answers, roots, per-person split, or bug lines)
 
 Format as JSON:

@@ -7,7 +7,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Captures email and SMS notifications from Gmail, Outlook, Yahoo, and native messengers
- * so J.A.R.V.I.S. can triage and read inboxes in real-time.
+ * so Nova can triage and read inboxes in real-time.
  */
 class InboxNotificationListenerService : NotificationListenerService() {
 

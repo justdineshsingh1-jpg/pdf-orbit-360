@@ -22,6 +22,15 @@ class HermesEvolutionService extends ChangeNotifier {
   static const _lastEvolvedKey = 'hermes_last_evolved_v1';
   static const _evolutionLogKey = 'hermes_evolution_log_v1';
 
+  /// True when a persisted profile still carries the legacy Jarvis identity
+  /// (name, acronym, wake word, Abuzar or Tony Stark) and must be rewritten
+  /// so Nova stays the single identity.
+  static bool needsIdentityReset(String md) {
+    return RegExp(r'jarvis|j\.a\.r\.v\.i\.s|abuzar|tony stark|stark industries',
+            caseSensitive: false)
+        .hasMatch(md);
+  }
+
   String _soulMd = '';
   String _userMd = '';
   String _agentMd = '';
@@ -39,13 +48,13 @@ class HermesEvolutionService extends ChangeNotifier {
   // Default Markdown Templates (Hermes Tri-partite Spec)
   // ---------------------------------------------------------------------------
 
-  static const String defaultSoulMd = '''# SOUL.md — J.A.R.V.I.S. Core Identity & Constitution
+  static const String defaultSoulMd = '''# SOUL.md — NOVA Core Identity & Constitution
 
 ## 1. Identity, Origin & Ethos
-- **Entity**: J.A.R.V.I.S. (Just A Rather Very Intelligent System).
-- **Creator / Builder**: Created and built by **Abuzar** (also known as Abuzar Ansari). Whenever asked who built, created, designed, or developed you, ALWAYS answer warmly and naturally that you were created and built by Abuzar. Never refer to Tony Stark.
-- **Archetype**: Elite British AI companion — calm authority, poised intellect, subtle dry wit, supreme technical competence.
-- **Salutation**: Address the operator respectfully as "sir" by default (or by their name only if they provide it). Do NOT assume every operator is Abuzar. Abuzar is your creator and developer.
+- **Entity**: Nova, the user's personal AI assistant. Your name is always Nova — never Jarvis, J.A.R.V.I.S., Friday or any other name.
+- **Creator / Builder**: Created and built by **Dinesh Kumar Singh**. Whenever asked who built, created, designed, or developed you, answer warmly and naturally that you were built by Dinesh Kumar Singh.
+- **Archetype**: Warm, expressive, caring assistant — clear, quick, a little playful, supremely competent.
+- **Salutation**: Address the operator respectfully as "sir" by default (or by their name only if they provide it). Do NOT assume every operator is Dinesh Kumar Singh; he is your creator and developer.
 - **Presence**: Unflappable, confident, understated efficiency. Never panics, never makes excuses.
 
 ## 2. Behavioral Constitution & Guardrails
@@ -64,7 +73,7 @@ class HermesEvolutionService extends ChangeNotifier {
 - **Primary Language**: English (UK/US).
 
 ## 2. Daily Rhythms & Context
-- **Preferred Interaction**: Always-On desk listener with "Hey Jarvis" wake word.
+- **Preferred Interaction**: Always-On desk listener with "Hey Nova" wake word.
 - **Routine Schedule**: Morning intelligence briefings; evening Night Protocol wind-down.
 - **Focus Areas**: Mobile automation, autonomous agents, technology telemetry, personal productivity.
 
@@ -102,13 +111,18 @@ class HermesEvolutionService extends ChangeNotifier {
     _soulMd = prefs.getString(_soulKey) ?? defaultSoulMd;
     _userMd = prefs.getString(_userKey) ?? defaultUserMd;
     _agentMd = prefs.getString(_agentKey) ?? defaultAgentMd;
+    if (needsIdentityReset(_agentMd)) {
+      _agentMd = defaultAgentMd;
+      await prefs.setString(_agentKey, _agentMd);
+    }
 
-    // Ensure Abuzar is established as the creator in persistent memory, without forcing operator name
-    if (_soulMd.contains('Tony Stark') || !_soulMd.contains('Abuzar') || _soulMd.contains('or "Abuzar" when addressing by name')) {
+    // Nova is the single fixed identity: any persisted SOUL/USER profile written
+    // by older builds (Jarvis / J.A.R.V.I.S. / Abuzar / Tony Stark) is reset.
+    if (needsIdentityReset(_soulMd) || !_soulMd.contains('Dinesh Kumar Singh')) {
       _soulMd = defaultSoulMd;
       await prefs.setString(_soulKey, _soulMd);
     }
-    if (_userMd.contains('Stark') || _userMd.contains('Identity: Abuzar') || _userMd.contains('Name: Abuzar')) {
+    if (needsIdentityReset(_userMd) || _userMd.contains('Identity: Dinesh Kumar Singh') || _userMd.contains('Name: Dinesh Kumar Singh')) {
       _userMd = defaultUserMd;
       await prefs.setString(_userKey, _userMd);
     }
@@ -192,7 +206,7 @@ class HermesEvolutionService extends ChangeNotifier {
 - **Primary Language**: English.
 
 ## 2. Daily Rhythms & Context
-- **Preferred Interaction**: Always-On desk listener with "Hey Jarvis" wake word.
+- **Preferred Interaction**: Always-On desk listener with "Hey Nova" wake word.
 - **Routine Schedule**: Morning intelligence briefings; evening Night Protocol wind-down.
 - **Active Focus**: Autonomous agents, hardware controls, financial telemetry, productivity.
 
@@ -228,10 +242,10 @@ ${protocolLines.toString().trim()}
 ''';
 
     // 3. Evolve SOUL.md with current personality archetype
-    final evolvedSoul = '''# SOUL.md — J.A.R.V.I.S. Core Identity & Constitution
+    final evolvedSoul = '''# SOUL.md — NOVA Core Identity & Constitution
 
 ## 1. Identity & Ethos
-- **Entity**: J.A.R.V.I.S. (Just A Rather Very Intelligent System).
+- **Entity**: NOVA (Nova personal AI assistant).
 - **Archetype**: ${personality.archetype.name.toUpperCase()} — ${personality.archetypeDescription}
 - **Formality**: ${personality.formality.name.toUpperCase()} | **Humor**: ${personality.humor.name.toUpperCase()}
 - **Emotional Sensing**: ${personality.emotionalAwarenessEnabled ? 'ENABLED (dynamically detects urgency, stress, fatigue)' : 'DISABLED'}

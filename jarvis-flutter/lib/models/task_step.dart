@@ -58,6 +58,15 @@ class TaskStep {
     final params = rawParams is Map
         ? rawParams.map((k, v) => MapEntry(k.toString(), v))
         : <String, dynamic>{};
+    // Many models put arguments next to "action" instead of inside "params"
+    // ({"action":"click_text","text":"Search"}). Lift them into params.
+    if (params.isEmpty) {
+      const meta = {'action', 'params', 'reasoning', 'is_complete', 'isComplete', 'thought'};
+      json.forEach((k, v) {
+        final key = k.toString();
+        if (!meta.contains(key) && v != null) params[key] = v;
+      });
+    }
 
     // Normalize action aliases commonly produced by various LLM models
     if (rawAction == 'open' ||
@@ -104,6 +113,12 @@ class TaskStep {
             params['content'] ??
             '';
       }
+    } else if (rawAction == 'search' &&
+        (params['text'] ?? params['query'] ?? '').toString().isNotEmpty) {
+      // {"action":"search","params":{"query":"x"}} means "type x"; the
+      // agent presses enter on its next step.
+      rawAction = actionTypeText;
+      params['text'] ??= params['query'];
     } else if (rawAction == 'enter' || rawAction == 'search' || rawAction == 'submit') {
       rawAction = actionPressEnter;
     } else if (rawAction == 'back') {

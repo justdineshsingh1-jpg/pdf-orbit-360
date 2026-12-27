@@ -6,7 +6,7 @@ import '../services/charging_telemetry_service.dart';
 /// ⚡ Cinematic Arc Reactor Charging Telemetry HUD
 ///
 /// Features spinning magnetic stator rings, glowing tritium energy core,
-/// and live Stark telemetry gauges for voltage, current, and wattage.
+/// and live Nova telemetry gauges for voltage, current, and wattage.
 class ArcReactorChargingDialog extends StatefulWidget {
   const ArcReactorChargingDialog({super.key});
 

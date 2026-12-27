@@ -7,15 +7,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///   observe → think → act loop (accessibility service required).
 /// - [chat]: plain chatbot mode — messages get a conversational LLM reply,
 ///   no screen reading and no device actions.
-/// - [jarvis]: JARVIS mode — hands-free voice-first autonomous agent & assistant
-///   with live holographic Iron Man HUD animation, intelligent action/chat routing,
-///   and full device control.
+/// - [jarvis]: Voice mode — Nova's hands-free voice-first assistant with the
+///   live avatar/HUD, intelligent action/chat routing and full device control.
+///   (The enum name is internal and kept for stored-settings compatibility.)
 enum AppMode { agent, chat, jarvis }
 
-/// Visual HUD display style for JARVIS mode.
+/// Visual HUD display style for NOVA mode.
 ///
 /// - [arcReactor]: Arc Reactor (3D spherical consciousness core with gyroscopic armillary rings).
-/// - [jarvis]: Jarvis (3D Iron Man hologram suit avatar with reactive telemetry).
+/// - [avatar3d]: Nova's 3D talking face (default).
+/// - [jarvis]: retired legacy suit style; always read back as [avatar3d].
 enum JarvisScreenStyle { avatar3d, arcReactor, jarvis }
 
 /// Central, observable store for all user-configurable settings.
@@ -32,10 +33,66 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
+    await migrateLegacyIdentity(_prefs!);
     // Ensure system prompt is enabled so models always receive the agent action grammar
     if (_prefs?.getBool('ai_use_system_prompt') != true) {
       await _prefs?.setBool('ai_use_system_prompt', true);
     }
+  }
+
+  // ------------------------------------------------------------------
+  // Nova identity
+  // ------------------------------------------------------------------
+
+  /// Studio neural voices offered for Nova (single, fixed female identity).
+  static const List<(String, String, String)> novaNeuralVoices = [
+    ('en-GB-SoniaNeural', 'Sonia (British) — Nova default', 'Warm, clear and natural'),
+    ('en-IN-NeerjaNeural', 'Neerja (Indian English)', 'Friendly Indian English accent'),
+    ('en-GB-LibbyNeural', 'Libby (British)', 'Bright, conversational'),
+    ('en-US-AriaNeural', 'Aria (US)', 'Expressive, natural US voice'),
+    ('en-IE-EmilyNeural', 'Emily (Irish)', 'Charming, brisk Irish accent'),
+  ];
+  static const String defaultNovaNeuralVoice = 'en-GB-SoniaNeural';
+
+  /// Offline (device TTS) voice profile used for Nova.
+  static const String defaultNovaVoiceProfile = 'friday';
+
+  /// Legacy male "Jarvis" voices that older builds switched to automatically
+  /// (Alex avatar / "Authentic Jarvis" default).
+  static const Set<String> legacyJarvisNeuralVoices = {
+    'en-GB-RyanNeural',
+    'en-GB-ThomasNeural',
+    'en-US-GuyNeural',
+    'en-US-ChristopherNeural',
+  };
+  static const Set<String> legacyJarvisVoiceProfiles = {'paul', 'stark', 'kip'};
+
+  static const _identityMigrationKey = 'nova_identity_migrated_v1';
+
+  /// One-time migration for installs that saved Jarvis-era settings:
+  /// - personality archetype 'jarvis'           -> 'nova'
+  /// - HUD style 'jarvis' (Iron Man suit)       -> 'avatar3d' (Nova face)
+  /// - male "Jarvis" voices (Ryan/Thomas/...)   -> Nova's voice
+  /// - offline voice profile 'paul'/'stark'/... -> 'friday'
+  /// The archetype/HUD/voice reads below also map legacy values at read
+  /// time, so Nova stays the identity even if a value is written back later.
+  static Future<void> migrateLegacyIdentity(SharedPreferences prefs) async {
+    if (prefs.getBool(_identityMigrationKey) == true) return;
+    if (prefs.getString('personality_archetype') == 'jarvis') {
+      await prefs.setString('personality_archetype', 'nova');
+    }
+    if (prefs.getString('jarvis_screen_style') == 'jarvis') {
+      await prefs.setString('jarvis_screen_style', 'avatar3d');
+    }
+    final neural = prefs.getString('jarvis_neural_voice');
+    if (neural != null && legacyJarvisNeuralVoices.contains(neural)) {
+      await prefs.setString('jarvis_neural_voice', defaultNovaNeuralVoice);
+    }
+    final profile = prefs.getString('jarvis_voice');
+    if (profile != null && legacyJarvisVoiceProfiles.contains(profile)) {
+      await prefs.setString('jarvis_voice', defaultNovaVoiceProfile);
+    }
+    await prefs.setBool(_identityMigrationKey, true);
   }
 
   // ------------------------------------------------------------------
@@ -48,22 +105,22 @@ class SettingsService extends ChangeNotifier {
     'deepseek': (
       label: 'DeepSeek',
       baseUrl: 'https://api.deepseek.com/v1',
-      model: 'deepseek-chat',
+      model: 'deepseek-flash',
     ),
     'openai': (
       label: 'OpenAI',
       baseUrl: 'https://api.openai.com/v1',
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
     ),
     'gemini': (
       label: 'Google Gemini',
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-      model: 'gemini-2.0-flash',
+      model: 'gemini-4-hydrogen',
     ),
     'openrouter': (
       label: 'OpenRouter',
       baseUrl: 'https://openrouter.ai/api/v1',
-      model: 'openai/gpt-4o-mini',
+      model: 'openrouter/auto',
     ),
     'nvidia': (
       label: 'NVIDIA NIM',
@@ -77,6 +134,67 @@ class SettingsService extends ChangeNotifier {
     ),
     'custom': (label: 'Custom (OpenAI-compatible)', baseUrl: '', model: ''),
   };
+
+  /// Models tried in order when the configured one is retired or not served
+  /// to the key. Ids checked against each provider's official model list on
+  /// 2026-12-27:
+  /// - Gemini (ai.google.dev/gemini-api/docs/models): gemini-4-hydrogen and
+  ///   gemini-helium are Gemini 4 models; gemini-3.5-flash-lite and
+  ///   gemini-3.1-flash-lite are stable; gemini-flash-latest is the rolling
+  ///   alias. gemini-2.0-flash is shut down; gemini-2.5-flash routes to
+  ///   gemini-3.5-flash-lite.
+  /// - OpenAI (developers.openai.com/api/docs/models/all): gpt-6-luna is the
+  ///   efficient current model; gpt-5.4-mini is current; gpt-4o-mini is
+  ///   deprecated and kept only as a last resort.
+  /// - DeepSeek (api-docs.deepseek.com/quick_start/pricing): deepseek-flash
+  ///   and deepseek-v4-pro; deepseek-v4-flash is a legacy alias still
+  ///   accepted.
+  static const Map<String, List<String>> modelFallbacks = {
+    'gemini': [
+      'gemini-4-hydrogen',
+      'gemini-helium',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite',
+      'gemini-flash-latest',
+    ],
+    'openai': ['gpt-6-luna', 'gpt-5.4-mini', 'gpt-4o-mini'],
+    'deepseek': ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-pro'],
+    'openrouter': ['openrouter/auto'],
+  };
+
+  /// Model ids that providers have already shut down, mapped to the model the
+  /// app uses instead. Applied when the model is read, so installs that saved
+  /// an old preset keep working without the user touching Settings.
+  static const Map<String, String> retiredModels = {
+    'gemini-2.0-flash': 'gemini-4-hydrogen',
+    'gemini-2.0-flash-001': 'gemini-4-hydrogen',
+    'gemini-2.0-flash-exp': 'gemini-4-hydrogen',
+    'gemini-2.0-flash-lite': 'gemini-3.1-flash-lite',
+    'gemini-1.5-flash': 'gemini-4-hydrogen',
+    'gemini-1.5-pro': 'gemini-4-hydrogen',
+    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+    'gemini-2.5-pro': 'gemini-3.8-flash',
+    'deepseek-chat': 'deepseek-flash',
+    'deepseek-reasoner': 'deepseek-flash',
+    'gpt-5-mini': 'gpt-6-luna',
+    'gpt-5-nano': 'gpt-6-luna',
+    'gpt-3.5-turbo': 'gpt-6-luna',
+    'o3-mini': 'gpt-6-luna',
+    'o4-mini': 'gpt-6-luna',
+  };
+
+  /// Fallback models for [providerId] (empty for custom/local providers,
+  /// where the user's own model is the only sensible choice).
+  List<String> fallbackModelsFor(String providerId) =>
+      modelFallbacks[providerId] ?? const [];
+
+  /// Maps a retired model id to its replacement; other ids pass through.
+  static String currentModelId(String model) {
+    final m = model.trim();
+    // Only bare ids (OpenAI/Gemini/DeepSeek). Prefixed OpenRouter ids such as
+    // "google/gemini-2.0-flash" are left to the router.
+    return retiredModels[m] ?? m;
+  }
 
   String get provider => _prefs?.getString('ai_provider') ?? 'deepseek';
   Future<void> setProvider(String value) async {
@@ -104,10 +222,14 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get model =>
-      _prefs?.getString('ai_model') ??
-      providers[provider]?.model ??
-      'deepseek-chat';
+  String get model {
+    final raw = _prefs?.getString('ai_model') ??
+        providers[provider]?.model ??
+        'deepseek-flash';
+    // Custom / local endpoints may serve any id, so only the hosted presets
+    // get retired ids rewritten.
+    return modelFallbacks.containsKey(provider) ? currentModelId(raw) : raw;
+  }
   Future<void> setModel(String value) async {
     await _prefs?.setString('ai_model', value.trim());
     notifyListeners();
@@ -218,10 +340,12 @@ class SettingsService extends ChangeNotifier {
   // Appearance, voice & onboarding
   // ------------------------------------------------------------------
 
-  /// Visual HUD display style for JARVIS mode.
-  /// Options: [JarvisScreenStyle.arcReactor] ("Arc Reactor"), [JarvisScreenStyle.jarvis] ("Jarvis").
+  /// Visual HUD display style for NOVA mode.
+  /// Options: [JarvisScreenStyle.arcReactor] ("Arc Reactor"), [JarvisScreenStyle.jarvis] ("Nova").
   JarvisScreenStyle get jarvisScreenStyle {
     final raw = _prefs?.getString('jarvis_screen_style') ?? 'avatar3d';
+    // The Iron Man "Jarvis" suit style is retired; Nova uses her own face.
+    if (raw == 'jarvis') return JarvisScreenStyle.avatar3d;
     return JarvisScreenStyle.values.firstWhere(
       (s) => s.name == raw,
       orElse: () => JarvisScreenStyle.avatar3d,
@@ -233,24 +357,25 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether JARVIS listens continuously like Google Home without tapping.
+  /// Whether NOVA listens continuously like Google Home without tapping.
   bool get jarvisAlwaysOn => _prefs?.getBool('jarvis_always_on') ?? true;
   Future<void> setJarvisAlwaysOn(bool value) async {
     await _prefs?.setBool('jarvis_always_on', value);
     notifyListeners();
   }
 
-  /// Voice profile: 'paul' (British Jarvis), 'friday' (Irish), 'stark' (US), 'kip' (Deep), 'cortana' (Smooth).
-  String get jarvisVoice => _prefs?.getString('jarvis_voice') ?? 'friday';
+  /// Offline voice profile. Nova uses 'friday' (female) by default; the legacy
+  /// male Jarvis profiles are no longer applied automatically.
+  String get jarvisVoice =>
+      _prefs?.getString('jarvis_voice') ?? defaultNovaVoiceProfile;
   Future<void> setJarvisVoice(String value) async {
     await _prefs?.setString('jarvis_voice', value);
     notifyListeners();
   }
 
-  /// Studio Neural Voice (Edge-TTS) for ultra-realistic human speech.
-  /// Defaults to en-GB-RyanNeural (Paul Bettany British JARVIS style).
+  /// Studio Neural Voice (Edge-TTS) for Nova's speech. Defaults to Sonia.
   String get jarvisNeuralVoice =>
-      _prefs?.getString('jarvis_neural_voice') ?? 'en-GB-SoniaNeural';
+      _prefs?.getString('jarvis_neural_voice') ?? defaultNovaNeuralVoice;
   Future<void> setJarvisNeuralVoice(String value) async {
     await _prefs?.setString('jarvis_neural_voice', value);
     notifyListeners();
@@ -322,7 +447,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------
-  // Advanced Features: Smart Home, Commute, Jarvis Eye, Macro Recorder
+  // Advanced Features: Smart Home, Commute, Nova Eye, Macro Recorder
   // ------------------------------------------------------------------
 
   /// Smart Home / Home Assistant URL (e.g. http://192.168.1.100:8123)
@@ -389,7 +514,7 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Jarvis Eye Multimodal Camera Perception
+  /// Nova Eye Multimodal Camera Perception
   bool get jarvisEyeEnabled =>
       _prefs?.getBool('jarvis_eye_enabled') ?? true;
   Future<void> setJarvisEyeEnabled(bool value) async {
@@ -409,7 +534,7 @@ class SettingsService extends ChangeNotifier {
   // Autonomous Proactive Vocalization & Scheduled Nudges
   // ------------------------------------------------------------------
 
-  /// Master switch: whether JARVIS can speak up proactively on its own
+  /// Master switch: whether NOVA can speak up proactively on its own
   bool get jarvisAutoSpeakEnabled =>
       _prefs?.getBool('jarvis_auto_speak_enabled') ?? true;
   Future<void> setJarvisAutoSpeakEnabled(bool value) async {
@@ -417,7 +542,7 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether JARVIS automatically opens a hands-free confirmation window
+  /// Whether NOVA automatically opens a hands-free confirmation window
   /// ("Yes" or "No") after asking a proactive question
   bool get proactiveVoiceConfirmationEnabled =>
       _prefs?.getBool('proactive_voice_confirmation_enabled') ?? true;

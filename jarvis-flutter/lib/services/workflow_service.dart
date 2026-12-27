@@ -8,7 +8,7 @@ import 'sentry_service.dart';
 import 'smart_home_service.dart';
 import 'system_control_service.dart';
 
-/// An autonomous workflow/protocol evolved by J.A.R.V.I.S. (Hermes Agent pattern).
+/// An autonomous workflow/protocol evolved by NOVA (Hermes Agent pattern).
 /// Sets system settings, hardware parameters, and executes routines.
 class JarvisWorkflow {
   final String id;
