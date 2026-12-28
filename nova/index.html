@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.9.0">
+<meta name="nova-build" content="nova-web-v1.9.1">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -687,7 +687,8 @@ async function gnewsSearch(query){
   return null; }
 async function gdeltSearch(query){   // keyless news index, CORS-open; needs words of 3+ letters
   const q=String(query).replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(w=>w.length>2).slice(0,8).join(" "); if(!q) return null;
-  try{ const r=await fetch("https://api.gdeltproject.org/api/v2/doc/doc?mode=artlist&format=json&maxrecords=8&sort=datedesc&timespan=7d&query="+encodeURIComponent(q),{signal:sSig(12000)});
+  const wait=(gdeltSearch.at||0)+5200-Date.now(); if(wait>0) await sleep(Math.min(wait,5200)); gdeltSearch.at=Date.now();   // GDELT allows one request per 5 s
+  try{ const r=await fetch("https://api.gdeltproject.org/api/v2/doc/doc?mode=artlist&format=json&maxrecords=8&sort=datedesc&timespan=7d&query="+encodeURIComponent(q+" sourcelang:english"),{signal:sSig(10000)});
     if(!r.ok) return null; const t=await r.text(); if(!/^\s*\{/.test(t)) return null; const j=JSON.parse(t);
     const results=(j.articles||[]).filter(a=>!a.language||/english/i.test(a.language)).slice(0,6).map(a=>({title:sClean(a.title),url:a.url,snippet:a.domain||"",date:String(a.seendate||"").replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d).*/,"$1-$2-$3 $4:$5 UTC")}));
     return results.length?{results,source:"gdelt",note:"Recent news articles (GDELT news index, last 7 days). Headlines only – call read_webpage on the best link for numbers."}:null; }catch(e){ return null; } }
@@ -702,10 +703,49 @@ async function ddgInstant(query){
     const summary=sClean(j.Answer||j.AbstractText||j.Definition||""); if(!summary) return null;
     const results=[j.AbstractURL?{title:j.Heading||query,url:j.AbstractURL,snippet:summary.slice(0,300)}:null,...(j.RelatedTopics||[]).filter(x=>x.FirstURL).slice(0,4).map(x=>({title:sClean(x.Text).slice(0,90),url:x.FirstURL,snippet:sClean(x.Text).slice(0,300)}))].filter(Boolean);
     return {summary,results,source:"ddg-instant",note:"Instant answer from DuckDuckGo."}; }catch(e){ return null; } }
+// Keyless specialist sources (CORS-open APIs, no proxy): live prices, weather and sports scores.
+const COINS={bitcoin:"BTC",btc:"BTC",ethereum:"ETH",eth:"ETH",solana:"SOL",sol:"SOL",dogecoin:"DOGE",doge:"DOGE",xrp:"XRP",ripple:"XRP",cardano:"ADA",litecoin:"LTC",bnb:"BNB",tether:"USDT",usdt:"USDT",polygon:"POL",shiba:"SHIB"};
+async function priceSearch(query){
+  const lo=String(query).toLowerCase(); const cur=/\b(usd|dollar|\$)\b/.test(lo)&&!/\b(inr|rupee|rs|₹)\b/.test(lo)?"USD":"INR";
+  const coins=[...new Set(Object.keys(COINS).filter(k=>new RegExp("\\b"+k+"\\b").test(lo)).map(k=>COINS[k]))].slice(0,3);
+  if(coins.length){ const rows=[];
+    await Promise.all(coins.map(async c=>{ for(const q of [cur,"USD"]){ try{ const r=await fetch("https://api.coinbase.com/v2/prices/"+c+"-"+q+"/spot",{signal:sSig(8000)}); if(!r.ok) continue; const j=await r.json(); if(j?.data?.amount){ rows.push({c,q,v:+j.data.amount}); return; } }catch(e){} } }));
+    if(rows.length){ const at=new Date().toLocaleString("en-IN");
+      return {summary:rows.map(x=>`${x.c} spot price: ${x.q==="INR"?"₹":"$"}${x.v.toLocaleString("en-IN",{maximumFractionDigits:2})} (${x.q}), as of ${at}`).join("; "),
+        results:rows.map(x=>({title:x.c+"-"+x.q+" spot price (Coinbase)",url:"https://www.coinbase.com/price/"+x.c.toLowerCase(),snippet:x.q+" "+x.v,date:at})),source:"coinbase",note:"Live exchange spot price. Quote it with the time."}; } }
+  const fx=lo.match(/\b(usd|dollar|euro|eur|pound|gbp|yen|jpy|dirham|aed|riyal|sar|taka|bdt|nepali|npr|yuan|cny)\b/);
+  if(fx&&/\b(rate|price|to|in|vs|convert|inr|rupee|exchange|kitna|bhav)\b/.test(lo)){
+    const map={usd:"USD",dollar:"USD",euro:"EUR",eur:"EUR",pound:"GBP",gbp:"GBP",yen:"JPY",jpy:"JPY",dirham:"AED",aed:"AED",riyal:"SAR",sar:"SAR",taka:"BDT",bdt:"BDT",nepali:"NPR",npr:"NPR",yuan:"CNY",cny:"CNY"}; const b=map[fx[1]];
+    try{ const r=await fetch("https://open.er-api.com/v6/latest/"+b,{signal:sSig(8000)}); if(r.ok){ const j=await r.json(); const v=j?.rates?.INR; if(v) return {summary:`1 ${b} = ₹${v.toFixed(3)} (reference rate, updated ${j.time_last_update_utc||"today"})`,results:[{title:b+" to INR reference rate",url:"https://www.exchangerate-api.com",snippet:"1 "+b+" = "+v+" INR",date:j.time_last_update_utc||""}],source:"exchangerate-api",note:"Daily reference rate; bank/card rates differ slightly."}; } }catch(e){} }
+  return null; }
+async function weatherSearch(query){
+  const lo=String(query); if(!/\b(weather|temperature|forecast|rain|humid|hot|cold|mausam|barish)\b|मौसम|तापमान|बारिश/i.test(lo)) return null;
+  const m=lo.match(/\b(?:in|at|for|of)\s+([A-Za-z][A-Za-z .'-]{1,40}?)(?:\s+(?:today|tomorrow|now|this|in|on|right|weather|temperature|forecast)\b|[?.!,]|$)/i);
+  const place=(m?m[1]:CFG.city||"").trim(); if(!place) return null;
+  try{ const g=await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name="+encodeURIComponent(place),{signal:sSig(8000)})).json(); const p=g?.results?.[0]; if(!p) return null;
+    const w=await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&timezone=auto&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3`,{signal:sSig(8000)})).json();
+    const c=w.current||{}, d=w.daily||{}; if(c.temperature_2m==null) return null;
+    const days=(d.time||[]).map((t,i)=>`${t}: ${d.temperature_2m_min[i]}–${d.temperature_2m_max[i]}°C, rain chance ${d.precipitation_probability_max?.[i]??"?"}%`).join("; ");
+    return {summary:`${p.name}${p.admin1?", "+p.admin1:""}: now ${c.temperature_2m}°C (feels ${c.apparent_temperature}°C), humidity ${c.relative_humidity_2m}%, wind ${c.wind_speed_10m} km/h, precipitation ${c.precipitation} mm (local time ${c.time}). Next days – ${days}.`,
+      results:[{title:"Open-Meteo forecast for "+p.name,url:`https://open-meteo.com/en/docs#latitude=${p.latitude}&longitude=${p.longitude}`,snippet:"Current conditions and 3-day forecast",date:c.time}],source:"open-meteo",note:"Live weather model data (Open-Meteo)."}; }catch(e){ return null; } }
+async function sportsSearch(query){
+  const lo=String(query).toLowerCase(); if(!/\b(score|scores|match|vs\.?|versus|live|result|won|cricket|ipl|t20|odi|test|football|soccer|fifa|premier league|isl|nba|kabaddi)\b/.test(lo)) return null;
+  const sport=/\b(football|soccer|fifa|premier league|isl|la liga|uefa)\b/.test(lo)?"soccer":/\bnba|basketball\b/.test(lo)?"basketball/nba":"cricket";
+  const words=lo.replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w.length>2&&!/^(score|scores|match|live|today|latest|result|cricket|football|the|and|what|who|won|test|odi|t20|vs|versus)$/.test(w));
+  const out=[]; let summary="";
+  try{ const r=await fetch("https://site.api.espn.com/apis/site/v2/sports/"+sport+"/scorepanel",{signal:sSig(9000)}); if(r.ok){ const j=await r.json();
+      const ev=(j.scores||[]).flatMap(s=>(s.events||[]).map(e=>({e,lg:(s.leagues||[])[0]?.name||""})));
+      const line=({e,lg})=>{ const cs=e.competitions?.[0]?.competitors||[]; return `${e.name} (${lg}) – ${e.status?.type?.detail||""}: ${cs.map(c=>(c.team?.abbreviation||c.team?.displayName||"")+" "+(c.score||"")).join(" vs ")} [${e.date||""}]`; };
+      let hit=ev.filter(x=>words.some(w=>(x.e.name+" "+x.lg).toLowerCase().includes(w))); if(!hit.length&&!words.length) hit=ev;
+      hit.slice(0,6).forEach(x=>out.push({title:line(x),url:(x.e.links||[]).find(l=>l.href)?.href||"https://www.espncricinfo.com/live-cricket-score",snippet:x.e.status?.type?.detail||"",date:x.e.date||""}));
+      if(hit.length) summary=hit.slice(0,4).map(line).join("\n"); } }catch(e){}
+  try{ const r=await fetch("https://site.web.api.espn.com/apis/search/v2?limit=6&query="+encodeURIComponent(query),{signal:sSig(9000)}); if(r.ok){ const j=await r.json();
+      (j.results||[]).filter(t=>t.type==="article").flatMap(t=>t.contents||[]).slice(0,5).forEach(c=>out.push({title:c.displayName,url:c.link?.web||"",snippet:c.description||c.byline||"",date:c.date||""})); } }catch(e){}
+  return out.length?{summary,results:out,source:"espn",note:"Live scoreboard and latest reports from ESPN. Give the score with its status and date."}:null; }
 // Run every eligible source at once. Keyed sources win at once; a weaker source waits briefly for a better one.
 function raceSearch(query,ms=16000){
   const cur=sCurrent(query), news=sNews(query);
-  const S=[[1,tavilySearch],[1,serperSearch],[1,braveSearch],[2,ddgSearch],[2,bingSearch],[news||cur?2:3,gnewsSearch]];
+  const S=[[1,tavilySearch],[1,serperSearch],[1,braveSearch],[1,priceSearch],[1,weatherSearch],[2,sportsSearch],[2,ddgSearch],[2,bingSearch],[news||cur?2:3,gnewsSearch]];
   if(news||cur) S.push([3,gdeltSearch]); else S.push([3,wikiSearch],[3,ddgInstant]);
   return new Promise(res=>{ let best=null, bt=9, left=S.length, done=false, grace=null; const tried=[];
     const end=()=>{ if(done) return; done=true; clearTimeout(tAll); clearTimeout(grace); SRCH.log.unshift({q:query,tried,won:best?best.source:"none",at:Date.now()}); SRCH.log.length=Math.min(SRCH.log.length,20); res(best); };
@@ -3493,7 +3533,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.9.0";
+const NOVA_WEB_VER="1.9.1";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
