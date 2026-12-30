@@ -114,7 +114,7 @@ void main() {
     await tester.pumpWidget(const PrivateAgentApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Meet J.A.R.V.I.S.'), findsOneWidget);
+    expect(find.text('Meet NOVA'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
   });
 
@@ -161,7 +161,7 @@ void main() {
       final workflows = WorkflowService.instance;
       await workflows.init();
 
-      final studyMatch = workflows.findMatch('Jarvis I have to study for exams');
+      final studyMatch = workflows.findMatch('Nova I have to study for exams');
       expect(studyMatch, isNotNull);
       expect(studyMatch!.id, 'study');
       expect(studyMatch.brightness, 0.45);
@@ -178,26 +178,26 @@ void main() {
       expect(cinemaMatch.volume, 0.70);
     });
 
-    test('SettingsService persists JARVIS configuration', () async {
+    test('SettingsService persists NOVA configuration', () async {
       SharedPreferences.setMockInitialValues({});
       final settings = SettingsService.instance;
       await settings.init();
 
       expect(settings.jarvisAlwaysOn, isTrue);
-      expect(settings.jarvisVoice, 'paul');
-      expect(settings.jarvisNeuralVoice, 'en-GB-RyanNeural');
+      expect(settings.jarvisVoice, 'friday');
+      expect(settings.jarvisNeuralVoice, 'en-GB-SoniaNeural');
       expect(settings.useNeuralVoice, isTrue);
       expect(settings.jarvisWorkflowsEnabled, isTrue);
 
       await settings.setJarvisAlwaysOn(false);
-      await settings.setJarvisVoice('friday');
-      await settings.setJarvisNeuralVoice('en-US-GuyNeural');
+      await settings.setJarvisVoice('cortana');
+      await settings.setJarvisNeuralVoice('en-US-AriaNeural');
       await settings.setUseNeuralVoice(false);
       await settings.setJarvisWorkflowsEnabled(false);
 
       expect(settings.jarvisAlwaysOn, isFalse);
-      expect(settings.jarvisVoice, 'friday');
-      expect(settings.jarvisNeuralVoice, 'en-US-GuyNeural');
+      expect(settings.jarvisVoice, 'cortana');
+      expect(settings.jarvisNeuralVoice, 'en-US-AriaNeural');
       expect(settings.useNeuralVoice, isFalse);
       expect(settings.jarvisWorkflowsEnabled, isFalse);
     });
@@ -208,11 +208,11 @@ void main() {
       expect(dt.contains(DateTime.now().year.toString()), isTrue);
     });
 
-    test('VoiceService sanitizes J.A.R.V.I.S. into natural spoken Jarvis', () {
+    test('VoiceService always speaks the name Nova, never Jarvis', () {
       final voice = VoiceService.instance;
-      expect(voice.sanitizeForSpeech('I am J.A.R.V.I.S., sir.'), 'I am Jarvis, sir.');
-      expect(voice.sanitizeForSpeech('Hello J.A.R.V.I.S'), 'Hello Jarvis');
-      expect(voice.sanitizeForSpeech('Welcome to JARVIS mode'), 'Welcome to Jarvis mode');
+      expect(voice.sanitizeForSpeech('I am J.A.R.V.I.S., sir.'), 'I am Nova, sir.');
+      expect(voice.sanitizeForSpeech('Hello J.A.R.V.I.S'), 'Hello Nova');
+      expect(voice.sanitizeForSpeech('Welcome to JARVIS mode'), 'Welcome to Nova mode');
     });
   });
 }

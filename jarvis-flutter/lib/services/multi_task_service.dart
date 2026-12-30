@@ -64,6 +64,39 @@ class MultiTaskDecouplerService extends ChangeNotifier {
     return verbCount >= 2 && (lower.contains(' and ') || lower.contains(', '));
   }
 
+  /// Parses a task time such as "16:00", "4:00 PM", "4pm" or an ISO date-time
+  /// into the next matching moment (today, or tomorrow if already past).
+  /// Returns null when [raw] has no usable time.
+  static DateTime? parseTaskTime(String raw, {DateTime? now}) {
+    final text = raw.trim().toLowerCase();
+    if (text.isEmpty) return null;
+    final iso = DateTime.tryParse(raw.trim());
+    if (iso != null) return iso;
+    final m = RegExp(r'^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$')
+        .firstMatch(text);
+    if (m == null) return null;
+    var hour = int.parse(m.group(1)!);
+    final minute = int.tryParse(m.group(2) ?? '0') ?? 0;
+    final ampm = m.group(3);
+    if (ampm != null) {
+      if (hour < 1 || hour > 12) return null;
+      final pm = ampm.startsWith('p');
+      if (hour == 12) hour = 0;
+      if (pm) hour += 12;
+    }
+    if (hour > 23 || minute > 59) return null;
+    final base = now ?? DateTime.now();
+    var at = DateTime(base.year, base.month, base.day, hour, minute);
+    if (!at.isAfter(base)) at = at.add(const Duration(days: 1));
+    return at;
+  }
+
+  static String _fmtTime(DateTime t) {
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final mm = t.minute.toString().padLeft(2, '0');
+    return '$h:$mm ${t.hour < 12 ? 'AM' : 'PM'}';
+  }
+
   /// Deconstructs and executes chaotic voice dump in parallel.
   Future<String> processBrainDump(String rawInput) async {
     _isProcessing = true;
@@ -71,7 +104,7 @@ class MultiTaskDecouplerService extends ChangeNotifier {
 
     try {
       final prompt = '''
-You are the Chaotic Brain Dump Multi-Task Decoupler module of J.A.R.V.I.S.
+You are the Chaotic Brain Dump Multi-Task Decoupler module of Nova.
 Deconstruct the following rambling user statement into discrete atomic tasks.
 
 Allowed task types:
@@ -109,6 +142,11 @@ Respond ONLY with valid JSON array:
       }).toList();
 
       _lastExecutedTasks = tasks;
+      if (tasks.isEmpty) {
+        return 'I could not split that into separate tasks, sir. Try saying '
+            'each one clearly, for example: remind me to call Jack at 4 and '
+            'add milk to my list.';
+      }
 
       // Execute all decoupled tasks in parallel
       final executionFutures = tasks.map((task) async {
@@ -116,9 +154,14 @@ Respond ONLY with valid JSON array:
           switch (task.type) {
             case 'reminder':
               final title = (task.params['title'] ?? task.description).toString();
-              await CalendarReminderService.instance.addReminder(title);
+              final when = parseTaskTime(
+                (task.params['time'] ?? task.params['datetime'] ?? '').toString(),
+              );
+              await CalendarReminderService.instance.addReminder(title, time: when);
               task.executionStatus = 'success';
-              task.resultSummary = 'Reminder scheduled: $title';
+              task.resultSummary = when == null
+                  ? 'Reminder scheduled in one hour: $title'
+                  : 'Reminder scheduled for ${_fmtTime(when)}: $title';
               break;
 
             case 'draft':
@@ -135,7 +178,10 @@ Respond ONLY with valid JSON array:
 
             case 'todo':
               final title = (task.params['title'] ?? task.description).toString();
-              await TodoService.instance.addTodo(title, priority: 'medium');
+              await TodoService.instance.addTodo(
+                title,
+                priority: (task.params['priority'] ?? 'medium').toString(),
+              );
               task.executionStatus = 'success';
               task.resultSummary = 'Added to todo list: $title';
               break;
@@ -197,7 +243,10 @@ Respond ONLY with valid JSON array:
       await Future.wait(executionFutures);
 
       final sb = StringBuffer();
-      sb.write('Multi-task dump decoupled and executed, sir: ');
+      final failed = tasks.where((t) => t.executionStatus == 'failed').length;
+      sb.write(failed == 0
+          ? 'Done, sir. I handled ${tasks.length} task${tasks.length == 1 ? '' : 's'}: '
+          : 'I handled ${tasks.length - failed} of ${tasks.length} tasks, sir: ');
       for (int i = 0; i < tasks.length; i++) {
         sb.write('${i + 1}) ${tasks[i].resultSummary}. ');
       }

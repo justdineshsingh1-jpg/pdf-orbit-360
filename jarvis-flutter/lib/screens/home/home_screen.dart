@@ -56,14 +56,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _executor.addListener(_onExecutorUpdate);
     _mode = SettingsService.instance.appMode;
 
-    // Connect Google Assistant style wake-word trigger to auto-switch into JARVIS HUD
-    JarvisService.instance.onWakeWordTriggered = () {
-      if (mounted && _mode != AppMode.jarvis) {
-        setState(() => _mode = AppMode.jarvis);
-        SettingsService.instance.setAppMode(AppMode.jarvis);
-        JarvisService.instance.speakGreeting(force: true);
-      }
-    };
+    // "Hey Nova" is handled by JarvisService in whatever mode the user is in.
+    // It no longer flips the app into another mode (that auto-switch is what
+    // made the app jump from Agent/Chat into the old Jarvis HUD mid-task).
+    JarvisService.instance.onWakeWordTriggered = null;
 
     if (_mode == AppMode.jarvis) {
       JarvisService.instance.onEnterJarvisMode();
@@ -194,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           width: 120,
           alignment: OverlayAlignment.centerRight,
           flag: OverlayFlag.defaultFlag,
-          overlayTitle: 'PrivateAgent',
+          overlayTitle: 'Nova',
           overlayContent: 'Agent bubble active',
           enableDrag: true,
           positionGravity: PositionGravity.auto,
@@ -731,7 +727,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             '“Play Closer on YouTube”\n'
                             '“Open Settings and show storage info”'
                       : 'Ask anything — questions, ideas, coding, or writing.\n'
-                            'Switch to Agent or JARVIS mode for autonomous device control.',
+                            'Switch to Agent or Voice mode for autonomous device control.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -900,7 +896,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// Agent / Chat / JARVIS mode switcher with Liquid Glass UI.
+  /// Agent / Chat / Voice mode switcher with Liquid Glass UI.
   Widget _modeSwitcher(ThemeData theme) {
     return LiquidGlassModeSwitcher(
       selectedMode: _mode,

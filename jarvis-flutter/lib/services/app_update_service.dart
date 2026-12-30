@@ -75,7 +75,7 @@ class AppUpdateService {
         content: Text(
           info.notes.isNotEmpty
               ? info.notes
-              : 'A newer Jarvis APK build is ready to download and install.',
+              : 'A newer Nova APK build is ready to download and install.',
           style: const TextStyle(color: Color(0xFFDBEAFE), fontSize: 13.5),
         ),
         actions: [

@@ -4,11 +4,11 @@ import 'package:flutter/services.dart';
 import 'edge_tts_service.dart';
 import 'system_control_service.dart';
 
-/// 🖐️ Iron Man Zero-Touch Air Gestures Service
+/// 🖐️ Zero-Touch Air Gestures Service
 ///
 /// Enables touch-free phone control using the device's optical proximity
 /// and front sensory matrix. Allows mid-air hand waves, double-waves, and
-/// palm hovers to control media playback, wake J.A.R.V.I.S., and trigger actions.
+/// palm hovers to control media playback, wake NOVA, and trigger actions.
 class AirGestureService extends ChangeNotifier {
   AirGestureService._();
 

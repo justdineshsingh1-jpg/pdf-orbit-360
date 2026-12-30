@@ -7,7 +7,7 @@ import 'edge_tts_service.dart';
 ///
 /// Monitors power cell coupling, real-time charging wattage, thermal stability,
 /// voltage, and battery percentage. Automatically triggers holographic Arc Reactor
-/// HUD visuals and vocal Stark telemetry upon charger connection.
+/// HUD visuals and vocal Nova telemetry upon charger connection.
 class ChargingTelemetryService extends ChangeNotifier {
   ChargingTelemetryService._();
 

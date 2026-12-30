@@ -34,7 +34,7 @@ class ProactiveSuggestion {
   });
 }
 
-/// Advanced Jarvis-level intelligence:
+/// Advanced Nova-level intelligence:
 /// - Proactive autonomous suggestions & scheduled voice prompts.
 /// - Anticipates user needs based on temporal, calendar & battery context.
 /// - Hands-free conversational confirmation daemon.
@@ -263,7 +263,7 @@ class ProactiveAgentService extends ChangeNotifier {
       }
     }
 
-    // Jarvis state check: only speak if system is idle (never interrupt user speech or tasks)
+    // Nova state check: only speak if system is idle (never interrupt user speech or tasks)
     if (JarvisService.instance.phase != JarvisPhase.idle && !forceSpeak) {
       return;
     }
@@ -411,7 +411,7 @@ Output ONLY a JSON array of strings:
         : 'Describe the current screen and what action options are visible.';
 
     final prompt = '''
-You are Jarvis. You are inspecting the user's active Android smartphone screen.
+You are Nova. You are inspecting the user's active Android smartphone screen.
 Current screen UI hierarchy dump:
 $dump
 

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:private_agent/nova_identity.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:private_agent/models/task_step.dart';
@@ -82,13 +83,14 @@ void main() {
       final personality = PersonalityService.instance;
       await personality.init();
 
-      await personality.setArchetype(PersonalityArchetype.jarvis);
+      await personality.setArchetype(PersonalityArchetype.nova);
       await personality.setFormality(FormalityLevel.formal);
       await personality.setHumor(HumorLevel.subtle);
 
-      final jarvisPrompt = personality.buildPersonaPrompt('Please help me quickly');
-      expect(jarvisPrompt, contains('ARCHETYPE: You are Jarvis'));
-      expect(jarvisPrompt, contains('FORMALITY'));
+      final novaPrompt = personality.buildPersonaPrompt('Please help me quickly');
+      expect(novaPrompt, contains('ARCHETYPE: You are Nova'));
+      expect(novaPrompt, contains('Your name is Nova and only Nova'));
+      expect(novaPrompt, contains('FORMALITY'));
 
       // Emotional state detection
       final urgentEmotion = personality.detectEmotion('Please hurry, this is an emergency ASAP!');
@@ -115,7 +117,7 @@ void main() {
         title: 'Team Architecture Sync',
         dateTime: DateTime(now.year, now.month, now.day, now.hour, now.minute),
         isReminder: false,
-        description: 'Discuss Jarvis neural integration',
+        description: 'Discuss Nova neural integration',
       );
 
       expect(calendar.items.any((i) => i.id == item.id), isTrue);
@@ -362,41 +364,48 @@ void main() {
       expect(JarvisService.extractWakeCommand('What are today to new headlines'), isNull);
     });
 
-    test('Accurately detects Jarvis wake phrases and extracts user commands', () {
-      // User says: "Hey Jarvis what are today to new headlines"
+    test('Accurately detects Nova wake phrases and extracts user commands', () {
       expect(
-        JarvisService.extractWakeCommand('Hey Jarvis, what are today to new headlines'),
+        JarvisService.extractWakeCommand('Hey Nova, what are today to new headlines'),
         'what are today to new headlines',
       );
       expect(
-        JarvisService.extractWakeCommand('jarvis what are today to new headlines'),
+        JarvisService.extractWakeCommand('nova what are today to new headlines'),
         'what are today to new headlines',
       );
       expect(
-        JarvisService.extractWakeCommand('Hello Jarvis what are today to new headlines?'),
+        JarvisService.extractWakeCommand('Hello Nova what are today to new headlines?'),
         'what are today to new headlines',
       );
       expect(
-        JarvisService.extractWakeCommand('what are today to new headlines, Jarvis?'),
+        JarvisService.extractWakeCommand('what are today to new headlines, Nova?'),
         'what are today to new headlines',
+      );
+      expect(
+        JarvisService.extractWakeCommand('N.O.V.A. open youtube'),
+        'open youtube',
       );
     });
 
-    test('Recognizes stand-alone wake greetings', () {
-      expect(JarvisService.extractWakeCommand('Hey Jarvis'), '');
-      expect(JarvisService.extractWakeCommand('Hey, Jarvis'), '');
-      expect(JarvisService.extractWakeCommand('Jarvis!'), '');
-      expect(JarvisService.extractWakeCommand('Hello Jarvis'), '');
-      expect(JarvisService.extractWakeCommand('Hello, Jarvis!'), '');
-      expect(JarvisService.extractWakeCommand('Ok Jarvis'), '');
-      expect(JarvisService.extractWakeCommand('Hi Jarvis'), '');
-      expect(JarvisService.extractWakeCommand('Hey Javis'), '');
-      expect(JarvisService.extractWakeCommand('Wake up Jarvis'), '');
-      expect(JarvisService.extractWakeCommand('Jarvis wake up'), '');
-      expect(JarvisService.extractWakeCommand('Hey service'), '');
-      expect(JarvisService.extractWakeCommand('Hey Travis'), '');
-      expect(JarvisService.extractWakeCommand('Hey Davis'), '');
-      expect(JarvisService.extractWakeCommand('Hey Davies'), '');
+    test('Recognizes stand-alone Nova wake greetings', () {
+      expect(JarvisService.extractWakeCommand('Hey Nova'), '');
+      expect(JarvisService.extractWakeCommand('Hey, Nova'), '');
+      expect(JarvisService.extractWakeCommand('Nova!'), '');
+      expect(JarvisService.extractWakeCommand('Hello Nova'), '');
+      expect(JarvisService.extractWakeCommand('Hello, Nova!'), '');
+      expect(JarvisService.extractWakeCommand('Ok Nova'), '');
+      expect(JarvisService.extractWakeCommand('Hi Nova'), '');
+      expect(JarvisService.extractWakeCommand('Wake up Nova'), '');
+      expect(JarvisService.extractWakeCommand('Nova wake up'), '');
+    });
+
+    test('Jarvis-era wake words no longer wake the assistant', () {
+      expect(JarvisService.extractWakeCommand('Hey Jarvis'), isNull);
+      expect(JarvisService.extractWakeCommand('Jarvis what time is it'), isNull);
+      expect(JarvisService.extractWakeCommand('Hey service'), isNull);
+      expect(JarvisService.extractWakeCommand('Hey Travis'), isNull);
+      expect(JarvisService.extractWakeCommand('Hey Davis'), isNull);
+      expect(JarvisService.extractWakeCommand('Ok Google'), isNull);
     });
   });
 
@@ -406,7 +415,8 @@ void main() {
       await hermes.resetAll();
 
       expect(hermes.soulMd, contains('SOUL.md'));
-      expect(hermes.soulMd, contains('J.A.R.V.I.S.'));
+      expect(hermes.soulMd, contains('NOVA Core Identity'));
+      expect(hermes.soulMd, contains('Dinesh Kumar Singh'));
       expect(hermes.userMd, contains('USER.md'));
       expect(hermes.userMd, contains('Operator Profile'));
       expect(hermes.agentMd, contains('AGENT.md'));
@@ -438,7 +448,7 @@ void main() {
 
       // Test reset soul
       await hermes.resetSoul();
-      expect(hermes.soulMd, contains('J.A.R.V.I.S. Core Identity'));
+      expect(hermes.soulMd, contains('NOVA Core Identity'));
 
       // Clean up
       await hermes.resetAll();
@@ -482,7 +492,7 @@ void main() {
   });
 
   group('New Advanced Capabilities: Vision, Macro Recorder, Smart Home, Commute', () {
-    test('Jarvis Eye Optical Perception synthesizes visual feedback', () async {
+    test('Nova Eye Optical Perception synthesizes visual feedback', () async {
       final vision = VisionPerceptionService.instance;
       final mockResult = VisionAnalysisResult(
         description: 'Optical analysis: Printed circuit board with dual LM358 operational amplifiers.',
@@ -554,7 +564,7 @@ void main() {
 
       final status = await commute.checkCommute(
         origin: '10 Downing Street',
-        destination: 'Stark Tower',
+        destination: 'City Centre',
         targetArrivalTime: DateTime.now().add(const Duration(minutes: 30)),
         meetingTitle: 'Executive Review',
       );
@@ -646,7 +656,7 @@ void main() {
       final storage = PhoneStorageService.instance;
       final res = await storage.createFile(
         fileName: 'test_song.txt',
-        content: 'Stark lyrics',
+        content: 'Song lyrics',
       );
       expect(res, isNotNull);
 
@@ -692,23 +702,23 @@ void main() {
       // Pre-seed some facts in user knowledge
       await HermesEvolutionService.instance.updateUser('''
 # User Profile
-- Name: Tony Stark
-- Email: tony@starkindustries.com
+- Name: Rahul Sharma
+- Email: rahul@example.com
 - Phone: +1 415 555 0199
-- City: Malibu
+- City: Guwahati
 ''');
 
       final profile = formService.buildUserKnowledgeMap();
-      expect(profile['name'], 'Tony Stark');
-      expect(profile['email'], 'tony@starkindustries.com');
+      expect(profile['name'], 'Rahul Sharma');
+      expect(profile['email'], 'rahul@example.com');
       expect(profile['phone'], '+1 415 555 0199');
-      expect(profile['city'], 'Malibu');
+      expect(profile['city'], 'Guwahati');
     });
 
-    test('Creator identity accurately declares Abuzar', () {
+    test('Creator identity accurately declares Dinesh Kumar Singh', () {
       final personality = PersonalityService.instance;
       final answer = personality.getCreatorAnswer();
-      expect(answer, contains('Abuzar'));
+      expect(answer, contains('Dinesh Kumar Singh'));
       expect(answer.toLowerCase(), isNot(contains('tony stark')));
     });
 
@@ -792,7 +802,7 @@ void main() {
       expect(wf.findMatch('explain quantum computing'), isNull);
 
       // Verify legitimate workflow commands still work
-      final study = wf.findMatch('Jarvis activate study mode');
+      final study = wf.findMatch('Nova activate study mode');
       expect(study, isNotNull);
       expect(study!.id, 'study');
 
@@ -822,8 +832,8 @@ void main() {
     });
   });
 
-  group('Stark Superpowers Suite Verification', () {
-    test('1. Iron Man Air Gestures handles mid-air simulation and state transitions', () async {
+  group('Nova Superpowers Suite Verification', () {
+    test('1. Air Gestures handles mid-air simulation and state transitions', () async {
       final air = AirGestureService.instance;
       air.voiceFeedback = false; // silence TTS in tests
 
@@ -876,7 +886,7 @@ void main() {
       expect(black.isArmed, isFalse);
 
       await black.arm();
-      expect(black.checkVoiceDisarm('stand down jarvis'), isTrue);
+      expect(black.checkVoiceDisarm('stand down nova'), isTrue);
       expect(black.isArmed, isFalse);
     });
 
@@ -975,7 +985,7 @@ void main() {
         JarvisIntent.fallback('remind me to call Bob at 5pm and draft a message to Alice').type,
         JarvisIntentType.multiTaskDump,
       );
-      expect(JarvisIntent.fallback('Jarvis, solve this equation').type, JarvisIntentType.opticalSolver);
+      expect(JarvisIntent.fallback('Nova, solve this equation').type, JarvisIntentType.opticalSolver);
       expect(JarvisIntent.fallback('audit my network').type, JarvisIntentType.networkAudit);
     });
 
@@ -987,20 +997,69 @@ void main() {
       solver.activeMode = OpticalSolveMode.auto;
     });
 
-    test('11. Jarvis visual screen style can switch between Arc Reactor and Jarvis suit', () async {
+    test('11. Nova visual screen style switches between face and Arc Reactor; legacy suit maps to face', () async {
       final settings = SettingsService.instance;
       await settings.init();
 
-      // Default should be arcReactor
-      expect(settings.jarvisScreenStyle, JarvisScreenStyle.arcReactor);
-
-      // Switch to jarvis suit hologram
-      await settings.setJarvisScreenStyle(JarvisScreenStyle.jarvis);
-      expect(settings.jarvisScreenStyle, JarvisScreenStyle.jarvis);
-
-      // Switch back to arcReactor
       await settings.setJarvisScreenStyle(JarvisScreenStyle.arcReactor);
       expect(settings.jarvisScreenStyle, JarvisScreenStyle.arcReactor);
+
+      // The retired Iron Man suit style always reads back as Nova's face.
+      await settings.setJarvisScreenStyle(JarvisScreenStyle.jarvis);
+      expect(settings.jarvisScreenStyle, JarvisScreenStyle.avatar3d);
+
+      await settings.setJarvisScreenStyle(JarvisScreenStyle.avatar3d);
+      expect(settings.jarvisScreenStyle, JarvisScreenStyle.avatar3d);
+    });
+  });
+
+  group('Nova-only identity', () {
+    test('Settings migration rewrites Jarvis-era values once', () async {
+      SharedPreferences.setMockInitialValues({
+        'personality_archetype': 'jarvis',
+        'jarvis_screen_style': 'jarvis',
+        'jarvis_neural_voice': 'en-GB-RyanNeural',
+        'jarvis_voice': 'paul',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      await SettingsService.migrateLegacyIdentity(prefs);
+      expect(prefs.getString('personality_archetype'), 'nova');
+      expect(prefs.getString('jarvis_screen_style'), 'avatar3d');
+      expect(prefs.getString('jarvis_neural_voice'), SettingsService.defaultNovaNeuralVoice);
+      expect(prefs.getString('jarvis_voice'), SettingsService.defaultNovaVoiceProfile);
+
+      // Runs only once: a voice the user picks later is left alone.
+      await prefs.setString('jarvis_neural_voice', 'en-GB-RyanNeural');
+      await SettingsService.migrateLegacyIdentity(prefs);
+      expect(prefs.getString('jarvis_neural_voice'), 'en-GB-RyanNeural');
+    });
+
+    test('Settings migration leaves Nova-era values untouched', () async {
+      SharedPreferences.setMockInitialValues({
+        'personality_archetype': 'executive',
+        'jarvis_screen_style': 'arcReactor',
+        'jarvis_neural_voice': 'en-IN-NeerjaNeural',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      await SettingsService.migrateLegacyIdentity(prefs);
+      expect(prefs.getString('personality_archetype'), 'executive');
+      expect(prefs.getString('jarvis_screen_style'), 'arcReactor');
+      expect(prefs.getString('jarvis_neural_voice'), 'en-IN-NeerjaNeural');
+    });
+
+    test('Jarvis -> Nova filter scrubs every legacy name', () {
+      expect(NovaIdentity.scrub('I am Jarvis, sir.'), 'I am Nova, sir.');
+      expect(NovaIdentity.scrub('J.A.R.V.I.S. online'), 'NOVA online');
+      expect(NovaIdentity.scrub('JARVIS here'), 'NOVA here');
+      expect(NovaIdentity.scrub('call me j a r v i s'), 'call me Nova');
+      expect(NovaIdentity.scrub('Pass me that jar, visitor is here'), 'Pass me that jar, visitor is here');
+      expect(NovaIdentity.scrub(''), '');
+    });
+
+    test('Identity constants name Nova and her creator', () {
+      expect(NovaIdentity.name, 'Nova');
+      expect(NovaIdentity.creator, 'Dinesh Kumar Singh');
+      expect(NovaIdentity.identityRule, contains('only Nova'));
     });
   });
 }

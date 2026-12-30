@@ -29,7 +29,7 @@ import '../../widgets/polyglot_diplomat_dialog.dart';
 import '../security/code_black_screen.dart';
 import 'permissions_screen.dart';
 
-/// Dedicated configuration suite for all J.A.R.V.I.S. autonomous capabilities:
+/// Dedicated configuration suite for all NOVA autonomous capabilities:
 /// - Always-On Voice & Speech Synthesis
 /// - Personality & Emotional Intelligence
 /// - Self-Evolving Workflows (Hermes Engine)
@@ -93,7 +93,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             ),
             const SizedBox(width: 10),
             const Text(
-              'J.A.R.V.I.S.',
+              'NOVA',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1.2,
@@ -105,7 +105,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
         children: [
-          _sectionTitle('JARVIS Screen (HUD Visual Style)'),
+          _sectionTitle('NOVA Screen (HUD Visual Style)'),
           _screenStyleCard(theme),
           const SizedBox(height: 20),
           _sectionTitle('Always-On Voice & Speech Synthesis'),
@@ -126,11 +126,11 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
           _sectionTitle('📁 Direct Storage & System Telemetry (No UI Taps)'),
           _directToolsCard(theme),
           const SizedBox(height: 20),
-          _sectionTitle('👁️ "Jarvis Eye" — Multimodal Camera Perception'),
+          _sectionTitle('👁️ "Nova Eye" — Multimodal Camera Perception'),
           _jarvisEyeCard(theme),
           const SizedBox(height: 20),
-          _sectionTitle('🚀 Stark Superpowers & Cyber Suite'),
-          _starkSuperpowersCard(theme),
+          _sectionTitle('🚀 Nova Superpowers & Cyber Suite'),
+          _novaSuperpowersCard(theme),
           const SizedBox(height: 20),
           _sectionTitle('🪄 Autonomous "Macro Recorder" (Hermes Skills)'),
           _macroRecorderCard(theme),
@@ -168,7 +168,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
       );
 
   // ---------------------------------------------------------------------------
-  // 0. JARVIS Screen (Visual Style) Card
+  // 0. Voice-mode Screen (Visual Style) Card
   // ---------------------------------------------------------------------------
   Widget _screenStyleCard(ThemeData theme) {
     final currentStyle = _settings.jarvisScreenStyle;
@@ -203,12 +203,12 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'JARVIS Screen Mode',
+                        'NOVA Screen Mode',
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Choose your visual hologram display for JARVIS mode',
+                        'Choose the visual display for Voice mode',
                         style: TextStyle(
                           fontSize: 12,
                           color: theme.colorScheme.onSurfaceVariant,
@@ -239,12 +239,12 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                 Expanded(
                   child: _screenStyleOption(
                     theme: theme,
-                    title: 'Jarvis',
-                    subtitle: '3D Iron Man Hologram Suit',
-                    icon: Icons.accessibility_new_rounded,
-                    isSelected: currentStyle == JarvisScreenStyle.jarvis,
+                    title: 'Nova Avatar',
+                    subtitle: '3D talking Nova face',
+                    icon: Icons.face_retouching_natural,
+                    isSelected: currentStyle == JarvisScreenStyle.avatar3d,
                     onTap: () async {
-                      await _settings.setJarvisScreenStyle(JarvisScreenStyle.jarvis);
+                      await _settings.setJarvisScreenStyle(JarvisScreenStyle.avatar3d);
                       setState(() {});
                     },
                   ),
@@ -342,13 +342,11 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
   // 1. Voice & Speech Synthesis Card
   // ---------------------------------------------------------------------------
   Widget _voiceCard(ThemeData theme) {
-    final neuralVoiceOptions = [
-      ('en-GB-RyanNeural', 'Ryan (British Neural - Authentic Jarvis)', 'Paul Bettany style, warm, articulate & human'),
-      ('en-GB-ThomasNeural', 'Thomas (British Neural - Conversational)', 'Natural UK cadence and smooth phrasing'),
-      ('en-US-GuyNeural', 'Guy (US Neural - Studio Male)', 'Polished, authoritative US broadcaster tone'),
-      ('en-US-ChristopherNeural', 'Christopher (US Neural - Confident)', 'Direct, crisp and focused'),
-      ('en-IE-EmilyNeural', 'Emily (Irish Neural - F.R.I.D.A.Y.)', 'Charming, brisk Irish accent'),
-    ];
+    // Nova has one fixed (female) identity, so only Nova voices are offered.
+    const neuralVoiceOptions = SettingsService.novaNeuralVoices;
+    final currentNeural = neuralVoiceOptions.any((o) => o.$1 == _settings.jarvisNeuralVoice)
+        ? _settings.jarvisNeuralVoice
+        : SettingsService.defaultNovaNeuralVoice;
 
     return Card(
       child: Padding(
@@ -364,7 +362,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
               ),
               subtitle: const Text(
-                'Desk mode: listens silently in the background, ignores room chatter, and wakes on "Hey Jarvis"',
+                'Desk mode: listens silently in the background, ignores room chatter, and wakes on "Hey Nova"',
                 style: TextStyle(fontSize: 12),
               ),
               value: _settings.jarvisAlwaysOn,
@@ -405,7 +403,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Select the studio human voice for Jarvis spoken responses.',
+              'Select the studio human voice for Nova spoken responses.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -415,7 +413,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    initialValue: _settings.jarvisNeuralVoice,
+                    initialValue: currentNeural,
                     isExpanded: true,
                     decoration: InputDecoration(
                       contentPadding: const EdgeInsets.symmetric(
@@ -453,7 +451,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                   icon: const Icon(Icons.volume_up_rounded, size: 22),
                   onPressed: () async {
                     await VoiceService.instance.speak(
-                      'All systems operational, sir. Standing by for your command.',
+                      'Hi, I am Nova. All systems ready, sir.',
                     );
                   },
                 ),
@@ -492,8 +490,8 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             SegmentedButton<PersonalityArchetype>(
               segments: const [
                 ButtonSegment(
-                  value: PersonalityArchetype.jarvis,
-                  label: Text('JARVIS', style: TextStyle(fontSize: 11)),
+                  value: PersonalityArchetype.nova,
+                  label: Text('NOVA', style: TextStyle(fontSize: 11)),
                   icon: Icon(Icons.shield_outlined, size: 16),
                 ),
                 ButtonSegment(
@@ -943,8 +941,8 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                       }
                       await FlutterOverlayWindow.showOverlay(
                         enableDrag: true,
-                        overlayTitle: 'J.A.R.V.I.S. HUD',
-                        overlayContent: 'Stark Arc Reactor Core Active',
+                        overlayTitle: 'NOVA HUD',
+                        overlayContent: 'Nova Arc Reactor Core Active',
                         flag: OverlayFlag.defaultFlag,
                         visibility: NotificationVisibility.visibilityPublic,
                         positionGravity: PositionGravity.auto,
@@ -959,7 +957,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Floats over any browser or app. Glows Cyan on standby, turns Emerald Green when listening to your voice, and transitions to Solar Gold when computing or speaking.\n\nTap "Summarize Screen" from any webpage or article to receive an articulate executive briefing spoken aloud by J.A.R.V.I.S.',
+              'Floats over any browser or app. Glows Cyan on standby, turns Emerald Green when listening to your voice, and transitions to Solar Gold when computing or speaking.\n\nTap "Summarize Screen" from any webpage or article to receive an articulate executive briefing spoken aloud by NOVA',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 height: 1.4,
@@ -1025,7 +1023,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'J.A.R.V.I.S. no longer navigates phone settings or taps the screen for routine diagnostic tasks. Hardware specifications, top launcher applications, screen time statistics, and file system creation execute via direct Android APIs.',
+              'NOVA no longer navigates phone settings or taps the screen for routine diagnostic tasks. Hardware specifications, top launcher applications, screen time statistics, and file system creation execute via direct Android APIs.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 height: 1.4,
@@ -1079,7 +1077,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                   icon: const Icon(Icons.note_add_outlined, size: 14),
                   label: const Text('Write Song File', style: TextStyle(fontSize: 11)),
                   onPressed: () async {
-                    const song = 'Electric Horizons by J.A.R.V.I.S.\nNeon pulses through the titanium frame...';
+                    const song = 'Electric Horizons by NOVA.\nNeon pulses through the titanium frame...';
                     final res = await PhoneStorageService.instance.createFile(
                       fileName: 'song.txt',
                       content: song,
@@ -1103,7 +1101,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 3b. "Jarvis Eye" Multimodal Camera & Optical Perception Card
+  // 3b. "Nova Eye" Multimodal Camera & Optical Perception Card
   // ---------------------------------------------------------------------------
   Widget _jarvisEyeCard(ThemeData theme) {
     final vision = VisionPerceptionService.instance;
@@ -1117,7 +1115,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(
-                'Jarvis Eye Optical Perception',
+                'Nova Eye Optical Perception',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               subtitle: const Text(
@@ -1143,7 +1141,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                     : const Icon(Icons.remove_red_eye_outlined, size: 18),
                 label: Text(vision.isInspecting
                     ? 'Scanning Optical Target...'
-                    : 'Test Jarvis Eye Snapshot'),
+                    : 'Test Nova Eye Snapshot'),
                 onPressed: vision.isInspecting
                     ? null
                     : () async {
@@ -1221,9 +1219,9 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 3b-2. Stark Superpowers & Cyber Suite Card
+  // 3b-2. Nova Superpowers & Cyber Suite Card
   // ---------------------------------------------------------------------------
-  Widget _starkSuperpowersCard(ThemeData theme) {
+  Widget _novaSuperpowersCard(ThemeData theme) {
     const cyan = Color(0xFF00E5FF);
 
     return Card(
@@ -1237,7 +1235,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                 const Icon(Icons.shield_outlined, color: cyan, size: 22),
                 const SizedBox(width: 8),
                 Text(
-                  'Stark Tactical Superpowers Suite',
+                  'Nova Tactical Superpowers Suite',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -1255,7 +1253,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.pan_tool_outlined, color: cyan),
-              title: const Text('Iron Man Zero-Touch Air Gestures'),
+              title: const Text('Zero-Touch Air Gestures'),
               subtitle: const Text('Wave or hover hand above proximity sensor to skip, pause, or screenshot'),
               trailing: ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -1379,7 +1377,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.radar, color: Color(0xFF00E676)),
               title: const Text('Airspace & Satellite Radar'),
-              subtitle: const Text('"Jarvis, what\'s flying above me?" — Live ADS-B flights and ISS orbital passes'),
+              subtitle: const Text('"Nova, what\'s flying above me?" — Live ADS-B flights and ISS orbital passes'),
               trailing: ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF00E676).withValues(alpha: 0.15),
@@ -1578,7 +1576,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  'No macros recorded yet. Tap "Start Recording" or say "Jarvis, record macro <name>" to demonstrate an autonomous skill.',
+                  'No macros recorded yet. Tap "Start Recording" or say "Nova, record macro <name>" to demonstrate an autonomous skill.',
                   style: theme.textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic),
                 ),
               )
@@ -1880,7 +1878,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               initialValue: _settings.commuteWorkAddress,
               decoration: const InputDecoration(
                 labelText: 'Work / Standard Destination',
-                hintText: 'e.g. Tech Park or Stark Tower',
+                hintText: 'e.g. Tech Park or Nova Tower',
                 prefixIcon: Icon(Icons.business_outlined, size: 18),
                 border: OutlineInputBorder(),
                 isDense: true,
@@ -2000,7 +1998,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
               ),
               subtitle: const Text(
-                'Jarvis speaks aloud to prompt you about night mode, study sessions, upcoming meetings, and remaining to-dos',
+                'Nova speaks aloud to prompt you about night mode, study sessions, upcoming meetings, and remaining to-dos',
                 style: TextStyle(fontSize: 12),
               ),
               value: _settings.jarvisAutoSpeakEnabled,
@@ -2018,7 +2016,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                   style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                 ),
                 subtitle: const Text(
-                  'Jarvis opens an active listening window after asking a question so you can reply "Yes" or "No" without touching the device',
+                  'Nova opens an active listening window after asking a question so you can reply "Yes" or "No" without touching the device',
                   style: TextStyle(fontSize: 12),
                 ),
                 value: _settings.proactiveVoiceConfirmationEnabled,
@@ -2146,7 +2144,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Tap any prompt to test Jarvis speaking aloud and awaiting your hands-free voice confirmation ("Yes" / "No"):',
+                'Tap any prompt to test Nova speaking aloud and awaiting your hands-free voice confirmation ("Yes" / "No"):',
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 10),
@@ -2161,7 +2159,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                       ProactiveAgentService.instance.testProactivePrompt('night');
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Testing Night Mode auto-speak... Say "Yes" or "No" to Jarvis.'),
+                          content: Text('Testing Night Mode auto-speak... Say "Yes" or "No" to Nova.'),
                           duration: Duration(seconds: 3),
                         ),
                       );
@@ -2174,7 +2172,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                       ProactiveAgentService.instance.testProactivePrompt('study');
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Testing Study Protocol prompt... Say "Yes" or "No" to Jarvis.'),
+                          content: Text('Testing Study Protocol prompt... Say "Yes" or "No" to Nova.'),
                           duration: Duration(seconds: 3),
                         ),
                       );
@@ -2187,7 +2185,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                       ProactiveAgentService.instance.testProactivePrompt('meeting');
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Testing Meeting Alert... Say "Yes" or "No" to Jarvis.'),
+                          content: Text('Testing Meeting Alert... Say "Yes" or "No" to Nova.'),
                           duration: Duration(seconds: 3),
                         ),
                       );
@@ -2200,7 +2198,7 @@ class _JarvisSettingsScreenState extends State<JarvisSettingsScreen> {
                       ProactiveAgentService.instance.testProactivePrompt('todo');
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Testing Tasks Review... Say "Yes" or "No" to Jarvis.'),
+                          content: Text('Testing Tasks Review... Say "Yes" or "No" to Nova.'),
                           duration: Duration(seconds: 3),
                         ),
                       );

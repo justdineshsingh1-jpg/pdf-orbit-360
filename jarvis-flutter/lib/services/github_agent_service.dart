@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'settings_service.dart';
+import 'ai_service.dart';
 
 class GitHubRepoSummary {
   final String fullName;
@@ -184,7 +184,7 @@ class GitHubAgentService {
   ) async {
     final res = await http
         .get(
-          Uri.parse('https://api.github.com/repos/$owner/$repo/contents/$path'),
+          Uri.parse('https://api.github.com/repos/$owner/$repo/contents/${encodePath(path)}'),
           headers: _headers(token),
         )
         .timeout(const Duration(seconds: 15));
@@ -204,7 +204,7 @@ class GitHubAgentService {
   ) async {
     final res = await http
         .get(
-          Uri.parse('https://api.github.com/repos/$owner/$repo/contents/$path'),
+          Uri.parse('https://api.github.com/repos/$owner/$repo/contents/${encodePath(path)}'),
           headers: _headers(token),
         )
         .timeout(const Duration(seconds: 10));
@@ -231,7 +231,7 @@ class GitHubAgentService {
     if (sha != null) body['sha'] = sha;
     final res = await http
         .put(
-          Uri.parse('https://api.github.com/repos/$owner/$repo/contents/$path'),
+          Uri.parse('https://api.github.com/repos/$owner/$repo/contents/${encodePath(path)}'),
           headers: _headers(token),
           body: jsonEncode(body),
         )
@@ -241,43 +241,42 @@ class GitHubAgentService {
     }
   }
 
+  /// Goes through Nova's shared AI client so the agent gets the same
+  /// provider handling as chat: local backends without a key, retired-model
+  /// fallback, list-shaped content and reasoning-model budget errors.
   Future<String> _callConfiguredAi(String systemPrompt, String userPrompt) async {
-    final s = SettingsService.instance;
-    if (s.apiKey.trim().isEmpty) {
-      throw Exception(
-        'No AI API key configured. Add an API key in Nova Settings first.',
+    try {
+      return await AiService.instance.completeRaw(
+        system: systemPrompt,
+        user: userPrompt,
+        // Whole-file rewrites and generated apps need far more than the chat
+        // budget, or the JSON / code comes back cut off.
+        maxTokens: 16384,
+        temperature: 0.2,
       );
+    } on AiException catch (e) {
+      throw Exception('AI request failed: $e');
     }
-    final url = '${s.baseUrl.replaceAll(RegExp(r'/+$'), '')}/chat/completions';
-    final res = await http
-        .post(
-          Uri.parse(url),
-          headers: {
-            'Authorization': 'Bearer ${s.apiKey}',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'model': s.model,
-            'temperature': 0.2,
-            'messages': [
-              {'role': 'system', 'content': systemPrompt},
-              {'role': 'user', 'content': userPrompt},
-            ],
-          }),
-        )
-        .timeout(const Duration(seconds: 60));
-    if (res.statusCode != 200) {
-      throw Exception('AI request failed (${res.statusCode}): ${res.body}');
-    }
-    final j = jsonDecode(res.body) as Map<String, dynamic>;
-    final choices = j['choices'] as List<dynamic>?;
-    if (choices == null || choices.isEmpty) {
-      throw Exception('AI returned empty response');
-    }
-    return ((choices.first as Map<String, dynamic>)['message']
-            as Map<String, dynamic>)['content']
-        .toString();
   }
+
+  /// Escapes [text] for use inside a single-quoted Dart string literal.
+  static String dartStringEscape(String text) => text
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", r"\'")
+      .replaceAll(r'$', r'\$')
+      .replaceAll('\n', r'\n')
+      .replaceAll('\r', '');
+
+  /// Escapes [text] for HTML element content.
+  static String htmlEscape(String text) => text
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+
+  /// Encodes each segment of a repo path for the contents API (spaces, #, ?).
+  static String encodePath(String path) =>
+      path.split('/').map(Uri.encodeComponent).join('/');
 
   /// Inspects a repository file + tree using AI and returns a targeted edit proposal
   /// (never writes without explicit user approval).
@@ -326,11 +325,23 @@ $clipped
     if (jsonMatch == null) {
       throw Exception('AI did not return valid JSON proposal.');
     }
-    final parsed = jsonDecode(jsonMatch.group(0)!) as Map<String, dynamic>;
+    final Map<String, dynamic> parsed;
+    try {
+      parsed = jsonDecode(jsonMatch.group(0)!) as Map<String, dynamic>;
+    } catch (_) {
+      throw Exception(
+        'AI returned a proposal that is not valid JSON (often a reply cut off '
+        'mid-file). Try a smaller file or a model with a larger output limit.',
+      );
+    }
+    final updated = (parsed['updatedContent'] ?? '').toString();
+    if (updated.trim().isEmpty) {
+      throw Exception('AI proposal had no updated file content.');
+    }
     return GitHubProposedChange(
       filePath: targetFile,
       summary: (parsed['summary'] ?? 'Proposed targeted fix').toString(),
-      updatedContent: (parsed['updatedContent'] ?? original).toString(),
+      updatedContent: updated,
       commitMessage:
           (parsed['commitMessage'] ?? 'Fix issue in $targetFile').toString(),
     );
@@ -360,10 +371,20 @@ $clipped
         )
         .timeout(const Duration(seconds: 20));
     if (createRes.statusCode != 201) {
+      if (createRes.statusCode == 422 &&
+          createRes.body.contains('name already exists')) {
+        throw Exception(
+          'A repository named $repoName already exists on your account. '
+          'Pick another name.',
+        );
+      }
       throw Exception(
         'Repo creation failed (${createRes.statusCode}): ${createRes.body}',
       );
     }
+    // GitHub creates the initial commit (auto_init) asynchronously; writing
+    // files before the main branch exists fails with 404/409.
+    await _waitForBranch(token, owner, repoName, 'main');
 
     if (appKind == 'web') {
       onProgress('Generating Web App HTML/CSS/JS with AI...');
@@ -395,13 +416,22 @@ $clipped
       );
 
       onProgress('Enabling GitHub Pages...');
-      await http.post(
-        Uri.parse('https://api.github.com/repos/$owner/$repoName/pages'),
-        headers: _headers(token),
-        body: jsonEncode({
-          'source': {'branch': 'main', 'path': '/'},
-        }),
-      );
+      final pagesRes = await http
+          .post(
+            Uri.parse('https://api.github.com/repos/$owner/$repoName/pages'),
+            headers: _headers(token),
+            body: jsonEncode({
+              'build_type': 'legacy',
+              'source': {'branch': 'main', 'path': '/'},
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (pagesRes.statusCode != 201 && pagesRes.statusCode != 409) {
+        onProgress(
+          'GitHub Pages could not be enabled automatically '
+          '(${pagesRes.statusCode}). Turn it on in the repo Settings → Pages.',
+        );
+      }
       return (
         repoUrl: 'https://github.com/$owner/$repoName',
         liveOrActionsUrl: 'https://$owner.github.io/$repoName/',
@@ -452,6 +482,35 @@ $clipped
         liveOrActionsUrl: 'https://github.com/$owner/$repoName/actions',
       );
     }
+  }
+
+  Future<void> _waitForBranch(
+    String token,
+    String owner,
+    String repo,
+    String branch,
+  ) async {
+    for (var i = 0; i < 10; i++) {
+      final res = await http
+          .get(
+            Uri.parse(
+              'https://api.github.com/repos/$owner/$repo/branches/$branch',
+            ),
+            headers: _headers(token),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) return;
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+  }
+
+  /// A valid Dart package name from a repo name ("My-App.v2" -> "my_app_v2").
+  static String dartPackageName(String repoName) {
+    var n = repoName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+    n = n.replaceAll(RegExp(r'_+'), '_').replaceAll(RegExp(r'^_|_$'), '');
+    if (n.isEmpty) n = 'nova_app';
+    if (RegExp(r'^[0-9]').hasMatch(n)) n = 'app_$n';
+    return n;
   }
 
   Future<List<GitHubRunInfo>> fetchWorkflowRuns(
@@ -539,7 +598,7 @@ $clipped
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>$name</title>
+<title>${htmlEscape(name)}</title>
 <style>
 body{margin:0;font-family:system-ui,sans-serif;background:#02060c;color:#e6f1ff;display:grid;place-items:center;min-height:100vh;padding:24px}
 .card{max-width:560px;background:#0b1220;border:1px solid #1e3a5f;border-radius:18px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
@@ -548,15 +607,15 @@ h1{color:#38bdf8;margin-top:0}
 </head>
 <body>
 <div class="card">
-<h1>$name</h1>
+<h1>${htmlEscape(name)}</h1>
 <p>Generated by NOVA GitHub Agent.</p>
-<p>Prompt: $prompt</p>
+<p>Prompt: ${htmlEscape(prompt)}</p>
 </div>
 </body>
 </html>
 ''';
 
-  String _starterPubspec(String repoName) => '''name: ${repoName.replaceAll('-', '_')}
+  String _starterPubspec(String repoName) => '''name: ${dartPackageName(repoName)}
 description: Built by NOVA GitHub Agent
 publish_to: 'none'
 version: 1.0.0+1
@@ -578,14 +637,14 @@ class NovaGeneratedApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '$name',
+      title: '${dartStringEscape(name)}',
       theme: ThemeData.dark(useMaterial3: true),
       home: Scaffold(
-        appBar: AppBar(title: const Text('$name')),
+        appBar: AppBar(title: const Text('${dartStringEscape(name)}')),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
-            child: Text('$prompt', textAlign: TextAlign.center),
+            child: Text('${dartStringEscape(prompt)}', textAlign: TextAlign.center),
           ),
         ),
       ),

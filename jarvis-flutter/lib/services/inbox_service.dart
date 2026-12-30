@@ -82,7 +82,7 @@ class EmailMessage {
 /// Inbox access service:
 /// 1. Reads incoming SMS messages directly from the device's telephony inbox.
 /// 2. Reads incoming email notifications from Gmail, Outlook, Yahoo, etc.
-/// 3. Generates concise spoken executive summaries for J.A.R.V.I.S.
+/// 3. Generates concise spoken executive summaries for NOVA
 class InboxService {
   InboxService._();
   static final InboxService instance = InboxService._();

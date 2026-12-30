@@ -16,17 +16,17 @@ import '../services/settings_service.dart';
 import 'air_gestures_hud_widget.dart';
 import 'brain_dump_dialog.dart';
 
-/// Next-Generation Stark Industries J.A.R.V.I.S. 3D Hologram Consciousness Core.
+/// Next-Generation NOVA 3D Hologram Consciousness Core.
 ///
 /// Features:
-/// - Movie-accurate floating 3D spherical AI consciousness matrix from Iron Man / Avengers (jarvi.jpg).
+/// - Movie-accurate floating 3D spherical AI consciousness matrix (jarvi.jpg).
 /// - Zero floor pedestal / zero bottom light: floats freely in zero-gravity space.
 /// - Pure OLED Obsidian Black void backdrop with subtle celestial quantum field.
 /// - Mid-Screen Tap-to-Talk activation with tactile haptic and holographic sonic ripple feedback.
 /// - Zero on-screen chat message clutter or bottom mic docks — pure cinematic holographic entity.
 /// - Dynamic real-time color shifting:
 ///   * LISTENING / IDLE: Electric Arc-Reactor Cyan (0xFF00E5FF).
-///   * SPEAKING: Radiant Stark Amber / Solar Gold (0xFFFFB300) directly matching jarvi.jpg.
+///   * SPEAKING: Radiant Amber / Solar Gold (0xFFFFB300) directly matching jarvi.jpg.
 ///   * COMPUTING / THINKING: High-Energy Quantum Fusion Violet-Gold (0xFFBA68C8).
 /// - Ultra-cool, interesting 3D live animation:
 ///   * Multi-axis gyroscopic 3D rotation with precession & perspective depth.
@@ -939,7 +939,7 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
     );
   }
 
-  /// Builds the 3D Iron Man Hologram Suit / Avatar screen.
+  /// Builds the 3D hologram avatar screen.
   /// Features:
   /// - Translucent male holographic 3D avatar bust inspired by jarvis avrtar.avif
   /// - Minimal, clean, cinematic look without floating telemetry clutter
@@ -947,7 +947,7 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
   ///   * IDLE: Electric Arc Cyan (0xFF00E5FF)
   ///   * LISTENING: Calm Pulsing Electric Cyan
   ///   * COMPUTING: High-Energy Quantum Fusion Violet-Purple (0xFFBA68C8)
-  ///   * SPEAKING: Radiant Stark Amber / Solar Gold (0xFFFFB300)
+  ///   * SPEAKING: Radiant Amber / Solar Gold (0xFFFFB300)
   /// - Rotating elliptical holographic emitter pedestal beneath with glowing floor rings and conical light beam
   /// - Gentle chest Arc Reactor acoustic ripple (steady, calm, non-erratic)
   /// - Fine digital horizontal scanlines sweeping vertically over the suit
@@ -1137,7 +1137,7 @@ class _JarvisHudWidgetState extends State<JarvisHudWidget>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'CORE // STARK-VIII\nCONSCIOUSNESS // ACTIVE\nNODES // 1024-SYNC',
+          'CORE // NOVA-VIII\nCONSCIOUSNESS // ACTIVE\nNODES // 1024-SYNC',
           style: TextStyle(
             color: color.withValues(alpha: 0.22),
             fontSize: 8.5,
@@ -1440,7 +1440,7 @@ class JarvisCyberGridPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// Paints the futuristic Stark HUD corner brackets with dynamic color
+/// Paints the futuristic HUD corner brackets with dynamic color
 class JarvisCornerBracketsPainter extends CustomPainter {
   final Color color;
 
@@ -1911,7 +1911,7 @@ class JarvisHologramFxPainter extends CustomPainter {
   bool shouldRepaint(covariant JarvisHologramFxPainter oldDelegate) => true;
 }
 
-/// Renders the rotating circular holographic projection pedestal beneath the 3D Iron Man suit
+/// Renders the rotating circular holographic projection pedestal beneath the 3D avatar
 class JarvisEmitterPedestalPainter extends CustomPainter {
   final double progress;
   final Color color;

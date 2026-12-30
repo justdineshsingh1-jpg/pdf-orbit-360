@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../nova_identity.dart';
 import 'edge_tts_service.dart';
 import 'settings_service.dart';
 
@@ -244,14 +245,12 @@ class VoiceService {
     } catch (_) {}
   }
 
-  /// Sanitizes text so speech synthesizers pronounce acronyms like Jarvis naturally
-  /// instead of spelling out letters like "J dot A dot R dot V dot I dot S".
+  /// Sanitizes text for speech: strips markdown and makes sure the assistant
+  /// never introduces itself by its legacy name (any "J.A.R.V.I.S." / "JARVIS"
+  /// self-reference is spoken as "Nova").
   String sanitizeForSpeech(String text) {
-    return text
-        .replaceAll(RegExp(r'J\.A\.R\.V\.I\.S\.?', caseSensitive: false), 'Jarvis')
-        .replaceAll(RegExp(r'\bJ\.A\.R\.V\.I\.S\b', caseSensitive: false), 'Jarvis')
-        .replaceAll(RegExp(r'J\s*\.\s*A\s*\.\s*R\s*\.\s*V\s*\.\s*I\s*\.\s*S\.?', caseSensitive: false), 'Jarvis')
-        .replaceAll(RegExp(r'\bJARVIS\b'), 'Jarvis')
+    return NovaIdentity.scrub(text)
+        .replaceAll(RegExp(r'\bNOVA\b'), 'Nova')
         .replaceAll('*', '')
         .replaceAll('#', '')
         .replaceAll('`', '')

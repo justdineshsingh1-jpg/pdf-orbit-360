@@ -79,7 +79,7 @@ class SecurityAlertService extends ChangeNotifier {
       try {
         await telegram.sendMessage(
           ownerChatId,
-          '🚨 JARVIS SECURITY ALERT:\n$alertMessage',
+          '🚨 NOVA SECURITY ALERT:\n$alertMessage',
         );
       } catch (_) {}
     }

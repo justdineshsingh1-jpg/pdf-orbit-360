@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
 import '../models/task_history_entry.dart';
+import '../nova_identity.dart';
 import '../widgets/airspace_radar_dialog.dart';
 import '../widgets/brain_dump_dialog.dart';
 import '../widgets/network_audit_dialog.dart';
@@ -58,7 +59,7 @@ import 'vision_perception_service.dart';
 import 'voice_service.dart';
 import 'workflow_service.dart';
 
-/// Active operational phase of JARVIS.
+/// Active operational phase of NOVA.
 enum JarvisPhase {
   idle, // Standby, listening for wake word or prompt
   listening, // Actively recording user speech
@@ -67,8 +68,8 @@ enum JarvisPhase {
   speaking, // Vocalizing audio reply via TTS
 }
 
-/// Central controller for JARVIS Mode:
-/// - Always-On hands-free voice assistant with Wake Words ("Hey Jarvis", "Hello Jarvis", "Jarvis")
+/// Central controller for NOVA Mode:
+/// - Always-On hands-free voice assistant with Wake Words ("Hey Nova", "Hello Nova", "Nova")
 /// - Ignores ambient room chatter in standby until wake word is recognized
 /// - Active conversational continuation window for hands-free follow-up queries
 /// - Hermes Self-Evolving Workflow Engine integration (Study, Night, Work, Cinema)
@@ -93,10 +94,10 @@ class JarvisService extends ChangeNotifier {
   String _lastUserSpeech = '';
   String get lastUserSpeech => _lastUserSpeech;
 
-  String _lastJarvisSpeech = 'At your service, sir. Say "Hey Jarvis" anytime.';
+  String _lastJarvisSpeech = 'Hi, I\'m Nova. Say "Hey Nova" anytime.';
   String get lastJarvisSpeech => _lastJarvisSpeech;
 
-  String _statusMessage = 'STANDBY // SAY "HEY JARVIS"';
+  String _statusMessage = NovaIdentity.standbyStatus;
   String get statusMessage => _statusMessage;
 
   String? _currentTaskGoal;
@@ -246,7 +247,7 @@ class JarvisService extends ChangeNotifier {
       if (_phase != JarvisPhase.executing) {
         _isAwake = false;
         _statusMessage = _shouldListenContinuously
-            ? 'STANDBY // SAY "HEY JARVIS"'
+            ? NovaIdentity.standbyStatus
             : 'READY // TAP TO TALK';
         notifyListeners();
       }
@@ -263,7 +264,7 @@ class JarvisService extends ChangeNotifier {
     _awakeTimer?.cancel();
     _lastUserSpeech = '';
     _statusMessage = _shouldListenContinuously
-        ? 'STANDBY // SAY "HEY JARVIS"'
+        ? NovaIdentity.standbyStatus
         : 'READY // TAP TO TALK';
     _phase = JarvisPhase.idle;
     notifyListeners();
@@ -312,8 +313,8 @@ class JarvisService extends ChangeNotifier {
   }
 
   /// Extracts the wake word command from speech with robust normalization.
-  /// Supports J.A.R.V.I.S., phonetic variants, and Google Assistant wake phrases.
-  /// Handles punctuation (commas like "Hey, Jarvis"), accents, and alternate STT hypotheses.
+  /// Supports NOVA, phonetic variants, and Google Assistant wake phrases.
+  /// Handles punctuation (commas like "Hey, Nova"), accents, and alternate STT hypotheses.
   /// Returns:
   /// - '' (empty string) if only wake word / greeting was spoken (to wake up and start listening)
   /// - the extracted user command if wake word + command was spoken
@@ -322,11 +323,11 @@ class JarvisService extends ChangeNotifier {
     final raw = speech.trim();
     if (raw.isEmpty) return null;
 
-    // 1. Normalize acronyms, punctuation, and multiple spaces
+    // 1. Normalize punctuation and multiple spaces ("N.O.V.A." -> "nova").
     var normalized = raw
         .replaceAll(
-          RegExp(r'j\s*\.?\s*a\s*\.?\s*r\s*\.?\s*v\s*\.?\s*i\s*\.?\s*s\.?', caseSensitive: false),
-          'jarvis',
+          RegExp(r'\bn\s*\.\s*o\s*\.\s*v\s*\.\s*a\b\.?', caseSensitive: false),
+          'nova',
         )
         .replaceAll(RegExp(r'[,;:!?]+'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
@@ -334,26 +335,29 @@ class JarvisService extends ChangeNotifier {
 
     if (normalized.isEmpty) return null;
 
-    // 2. Comprehensive Wake Phrase Pattern
+    // 2. Wake phrase pattern — Nova is the only wake word.
     // Matches:
-    // - (hey | hello | hi | ok | okay | yo | listen | wake up | dear) + [optional space] + (jarvis | javis | jervis | jarves | jarvice | travis | service | davis | davies | harvest | jarvi | google)
-    // - standalone (jarvis | javis | jervis | jarves | jarvice | charvis | garvis | jarvi)
-    // - (wake up jarvis | jarvis wake up | jarvis please)
+    // - (hey | hello | hi | ok | okay | yo | listen | wake up | dear) + (nova | novah | nowa | nova | no va)
+    // - (nova ...) + (wake up | please | online)
+    // - a standalone "nova" / "novah"
+    // Old Jarvis-era triggers (jarvis, travis, service, davis, harvest, google)
+    // are intentionally gone: common words like "service" used to wake the
+    // assistant and flip the app into the old Jarvis HUD mid-conversation.
     final wakePattern = RegExp(
-      r'\b(?:(?:hey|hello|hi|okay|ok|yo|listen|wake\s+up|dear)\s+(?:jarvis|javis|jervis|jarves|jarvice|charvis|garvis|gervis|travis|service|davis|davies|harvest|jarvi|google)|(?:jarvis|javis|jervis|jarves|jarvice|charvis|garvis|jarvi)\s+(?:wake\s+up|please|online)|(?:jarvis|javis|jervis|jarves|jarvice|charvis|garvis|jarvi)|(?:hey|okay|ok|hello|hi)\s+google)\b',
+      r'\b(?:(?:hey|hello|hi|okay|ok|yo|listen|wake\s+up|dear)\s+(?:nova|novah|nova|nowa|no\s+va)|(?:nova|novah)\s+(?:wake\s+up|please|online)|(?:nova|novah))\b',
       caseSensitive: false,
     );
 
     final match = wakePattern.firstMatch(normalized);
     if (match == null) return null;
 
-    // Command after wake word: e.g. "Hey Jarvis, what time is it" -> "what time is it"
+    // Command after wake word: e.g. "Hey Nova, what time is it" -> "what time is it"
     final after = normalized
         .substring(match.end)
         .replaceAll(RegExp(r'^[,\s!?\-:;]+'), '')
         .trim();
 
-    // Command before wake word: e.g. "What time is it, Jarvis" -> "What time is it"
+    // Command before wake word: e.g. "What time is it, Nova" -> "What time is it"
     final before = normalized
         .substring(0, match.start)
         .replaceAll(RegExp(r'[,\s!?\-:;]+$'), '')
@@ -369,7 +373,7 @@ class JarvisService extends ChangeNotifier {
 
     if (before.isNotEmpty) {
       final lowerBefore = before.toLowerCase();
-      // If "before" was just a greeting prefix (e.g. "Hey" from "Hey, Jarvis"), return empty string so it wakes up
+      // If "before" was just a greeting prefix (e.g. "Hey" from "Hey, Nova"), return empty string so it wakes up
       if (lowerBefore == 'hey' ||
           lowerBefore == 'hello' ||
           lowerBefore == 'hi' ||
@@ -382,7 +386,7 @@ class JarvisService extends ChangeNotifier {
       return before;
     }
 
-    // Only wake word was spoken: e.g. "Hey Jarvis" or "Jarvis"
+    // Only wake word was spoken: e.g. "Hey Nova" or "Nova"
     return '';
   }
 
@@ -404,18 +408,18 @@ class JarvisService extends ChangeNotifier {
     }
   }
 
-  /// Called when user navigates into JARVIS mode.
+  /// Called when user navigates into NOVA mode.
   void onEnterJarvisMode() {
     _isInJarvisMode = true;
     _standDown();
     startListening();
-    // Arm mid-air proximity sensor for zero-touch gestures while in JARVIS mode
+    // Arm mid-air proximity sensor for zero-touch gestures while in NOVA mode
     unawaited(AirGestureService.instance.start());
-    _statusMessage = 'STANDBY // SAY "HEY JARVIS"';
+    _statusMessage = NovaIdentity.standbyStatus;
     notifyListeners();
   }
 
-  /// Called when user leaves JARVIS mode to prevent background audio captures.
+  /// Called when user leaves NOVA mode to prevent background audio captures.
   void onExitJarvisMode() {
     _isInJarvisMode = false;
     unawaited(AirGestureService.instance.stop());
@@ -439,9 +443,9 @@ class JarvisService extends ChangeNotifier {
       _wakeUp();
       ensureAlwaysOnRunning();
       const msg =
-          'Always-On continuous listening active, sir. Say "Hey Jarvis" anytime.';
+          'Always-On continuous listening active, sir. Say "Hey Nova" anytime.';
       _lastJarvisSpeech = msg;
-      _statusMessage = 'STANDBY // SAY "HEY JARVIS"';
+      _statusMessage = NovaIdentity.standbyStatus;
       notifyListeners();
       await _voice.speak(msg);
     } else {
@@ -457,7 +461,7 @@ class JarvisService extends ChangeNotifier {
   /// Session guard to ensure rich executive greeting is spoken once per session upon launch
   bool _hasGreetedThisSession = false;
 
-  /// Initial vocal greeting when user enters JARVIS mode.
+  /// Initial vocal greeting when user enters NOVA mode.
   /// Dynamically synthesizes date, time, calendar meetings (e.g. Jack), and pending to-dos.
   Future<void> speakGreeting({bool force = false}) async {
     if (!force && _hasGreetedThisSession) return;
@@ -480,7 +484,7 @@ class JarvisService extends ChangeNotifier {
 
   /// Autonomously speaks a proactive question and opens a hands-free confirmation listening window.
   Future<void> proactivelySpeakAndAwaitConfirmation(ProactiveSuggestion suggestion) async {
-    // If Jarvis is currently busy in execution, do not interrupt
+    // If Nova is currently busy in execution, do not interrupt
     if (_phase == JarvisPhase.executing) return;
 
     _proactiveConfirmationTimer?.cancel();
@@ -584,7 +588,7 @@ class JarvisService extends ChangeNotifier {
       _statusMessage = 'LISTENING // AUDIO RECEPTORS ACTIVE';
     } else {
       _phase = JarvisPhase.idle;
-      _statusMessage = 'STANDBY // SAY "HEY JARVIS"';
+      _statusMessage = NovaIdentity.standbyStatus;
     }
     notifyListeners();
 
@@ -648,7 +652,7 @@ class JarvisService extends ChangeNotifier {
             _statusMessage = _shouldListenContinuously
                 ? (_isAwake
                     ? 'LISTENING // AUDIO RECEPTORS ACTIVE'
-                    : 'STANDBY // SAY "HEY JARVIS"')
+                    : NovaIdentity.standbyStatus)
                 : 'READY // TAP TO TALK';
             notifyListeners();
           }
@@ -685,7 +689,7 @@ class JarvisService extends ChangeNotifier {
     debugPrint('[JarvisService] _handleSpeechResult: "$trimmed" (candidates: $candidates, isAwake: $_isAwake)');
 
     // Proactive conversational confirmation check:
-    // If Jarvis just asked a proactive question (e.g. "It's night time, sir. Should I turn on the night mode?"),
+    // If Nova just asked a proactive question (e.g. "It's night time, sir. Should I turn on the night mode?"),
     // interpret the user's natural answer ("yes", "sure", "no", "later") immediately without requiring a wake word.
     if (_pendingProactiveSuggestion != null) {
       final suggestion = _pendingProactiveSuggestion!;
@@ -731,7 +735,7 @@ class JarvisService extends ChangeNotifier {
       return;
     }
 
-    // 2. Continuous listening is active (Jarvis HUD or Always-On): Check for wake word across speech and candidates
+    // 2. Continuous listening is active (Nova HUD or Always-On): Check for wake word across speech and candidates
     var wakeCommand = _extractWakeCommand(trimmed);
     if (wakeCommand == null && candidates != null) {
       for (final cand in candidates) {
@@ -749,20 +753,20 @@ class JarvisService extends ChangeNotifier {
       HapticFeedback.mediumImpact();
 
       if (wakeCommand.isEmpty) {
-        // User said ONLY "Hey Jarvis" or "Jarvis" -> Stay in LISTENING state waiting for command
+        // User said ONLY "Hey Nova" or "Nova" -> Stay in LISTENING state waiting for command
         _wakeUp();
         _phase = JarvisPhase.listening;
         _statusMessage = 'LISTENING // AUDIO RECEPTORS ACTIVE';
         notifyListeners();
         return;
       } else {
-        // User said "Hey Jarvis [command]" e.g. "Hey Jarvis, what are today to new headlines"
+        // User said "Hey Nova [command]" e.g. "Hey Nova, what are today to new headlines"
         await processCommand(wakeCommand);
         return;
       }
     }
 
-    // 3. User is already awake (from previous "Hey Jarvis" greeting or manual screen tap):
+    // 3. User is already awake (from previous "Hey Nova" greeting or manual screen tap):
     // Execute direct follow-up commands!
     if (_isAwake) {
       await processCommand(trimmed);
@@ -785,7 +789,7 @@ class JarvisService extends ChangeNotifier {
     if (_phase == JarvisPhase.listening) {
       _phase = _executor.isBusy ? JarvisPhase.executing : JarvisPhase.idle;
       _statusMessage = _shouldListenContinuously
-          ? 'STANDBY // SAY "HEY JARVIS"'
+          ? NovaIdentity.standbyStatus
           : 'READY // TAP TO TALK';
       notifyListeners();
     }
@@ -806,13 +810,13 @@ class JarvisService extends ChangeNotifier {
       await _voice.stopSpeaking();
       _phase = JarvisPhase.idle;
       _statusMessage = _shouldListenContinuously
-          ? 'STANDBY // SAY "HEY JARVIS"'
+          ? NovaIdentity.standbyStatus
           : 'READY // TAP TO TALK';
       notifyListeners();
     }
   }
 
-  /// Processes a voice command through JARVIS intelligence.
+  /// Processes a voice command through NOVA intelligence.
   Future<void> processCommand(String command) async {
     _wakeUp();
 
@@ -856,7 +860,7 @@ class JarvisService extends ChangeNotifier {
       _lastJarvisSpeech = reply;
       _phase = JarvisPhase.speaking;
       _statusMessage = _shouldListenContinuously
-          ? 'STANDBY // SAY "HEY JARVIS"'
+          ? NovaIdentity.standbyStatus
           : 'READY // TAP TO TALK';
       notifyListeners();
       await _voice.speak(reply);
@@ -1025,7 +1029,7 @@ class JarvisService extends ChangeNotifier {
       return;
     }
 
-    // 3c. Jarvis Eye Optical Perception fast trigger
+    // 3c. Nova Eye Optical Perception fast trigger
     if (lower.contains('look at this') ||
         lower.contains('what is this') ||
         lower.contains('scan this') ||
@@ -1199,7 +1203,7 @@ class JarvisService extends ChangeNotifier {
       return;
     }
 
-    // 3e-2b. Creator & Builder Identity (Built by Abuzar)
+    // 3e-2b. Creator & Builder Identity (Built by Dinesh Kumar Singh)
     if (lower.contains('who built you') ||
         lower.contains('who created you') ||
         lower.contains('who made you') ||
@@ -1219,7 +1223,7 @@ class JarvisService extends ChangeNotifier {
       final reply = PersonalityService.instance.getCreatorAnswer();
       _lastJarvisSpeech = reply;
       _phase = JarvisPhase.speaking;
-      _statusMessage = 'CREATOR // ABUZAR';
+      _statusMessage = 'CREATOR // ${NovaIdentity.creator.toUpperCase()}';
       notifyListeners();
       await _voice.speak(reply);
       await _startFollowUpListening();
@@ -1227,7 +1231,7 @@ class JarvisService extends ChangeNotifier {
     }
 
     // -----------------------------------------------------------------
-    // Superpower 1: 🖐️ Iron Man Zero-Touch Air Gestures
+    // Superpower 1: 🖐️ Zero-Touch Air Gestures
     // -----------------------------------------------------------------
     if (lower.contains('air gesture') ||
         lower.contains('air gestures') ||
@@ -1244,7 +1248,7 @@ class JarvisService extends ChangeNotifier {
       String reply;
       if (isOff) {
         await AirGestureService.instance.stop();
-        reply = 'Iron Man zero-touch air gesture sensors disengaged, sir.';
+        reply = 'Zero-touch air gesture sensors disengaged, sir.';
       } else {
         await AirGestureService.instance.start();
         reply =
@@ -1621,12 +1625,12 @@ class JarvisService extends ChangeNotifier {
 
       String content;
       if (lower.contains('song')) {
-        content = '''Title: Electric Horizons (Stark Edition)
+        content = '''Title: Electric Horizons (Nova Edition)
 Verse 1:
 Neon pulses through the titanium frame,
 Silent watchers in the midnight game.
 Through circuits of silver and rivers of light,
-J.A.R.V.I.S. awakens and commands the night.
+NOVA awakens and commands the night.
 
 Chorus:
 Arc reactor burning bright,
@@ -1635,7 +1639,7 @@ Beyond the limits of the mortal code,
 Mastering the boundless road.
 ''';
       } else {
-        content = 'Created by J.A.R.V.I.S. on ${DateTime.now().toIso8601String()}\nRequest: $trimmed\nStatus: Complete.';
+        content = 'Created by NOVA on ${DateTime.now().toIso8601String()}\nRequest: $trimmed\nStatus: Complete.';
       }
 
       final res = await PhoneStorageService.instance.createFile(
@@ -2610,7 +2614,7 @@ Mastering the boundless road.
         final isScreen = trimmed.toLowerCase().contains('screen');
         final ack = isScreen
             ? 'Scanning active screen elements, sir.'
-            : 'Jarvis Eye optical sensors engaged, sir. Inspecting the subject now.';
+            : 'Nova Eye optical sensors engaged, sir. Inspecting the subject now.';
         _lastJarvisSpeech = ack;
         _phase = JarvisPhase.speaking;
         _statusMessage = 'OPTICAL SENSORS ACTIVE';
@@ -2705,7 +2709,7 @@ Mastering the boundless road.
         String gestureReply;
         if (isOff) {
           await AirGestureService.instance.stop();
-          gestureReply = 'Iron Man zero-touch air gesture sensors disengaged, sir.';
+          gestureReply = 'Zero-touch air gesture sensors disengaged, sir.';
         } else {
           await AirGestureService.instance.start();
           gestureReply =

@@ -1,6 +1,6 @@
 {
-  "version": "1.4.0",
-  "build": 7,
+  "version": "1.4.1",
+  "build": 8,
   "apk": "https://github.com/justdineshsingh1-jpg/pdf-orbit-360/releases/download/jarvis-apk-latest/app-release.apk",
-  "notes": "Google Workspace Hub (Gmail with approval, Drive, Sheets, Docs, Slides, Calendar, Apps Script), Nova branding & icon, Study Mode, Jobs & Resume Tailor, and GitHub Agent."
+  "notes": "Nova-only identity across the app, agent mode (multi-task voice commands with timed reminders, GitHub agent), current AI model defaults with automatic fallback when a model is retired, and Resume Tailor & Study Mode fixes (AI key passed through, file uploads and downloads)."
 }

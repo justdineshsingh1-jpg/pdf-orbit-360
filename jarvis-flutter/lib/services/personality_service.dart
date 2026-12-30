@@ -3,13 +3,15 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../nova_identity.dart';
+
 import 'calendar_reminder_service.dart';
 import 'conversational_memory_service.dart';
 import 'hermes_evolution_service.dart';
 import 'todo_service.dart';
 
 enum PersonalityArchetype {
-  jarvis, // British elegance, created by Abuzar, Paul Bettany style
+  nova, // Nova's own default voice: warm, expressive, quick, created by Dinesh Kumar Singh
   companion, // Warm, empathetic, caring friend & confidant
   cyberpunk, // Edgy, dry wit, tech-savvy, slightly sarcastic
   executive, // Concise, bullet-point precision, no fluff
@@ -47,7 +49,7 @@ class PersonalityService extends ChangeNotifier {
   static const _formalityKey = 'personality_formality';
   static const _emotionalAwarenessKey = 'personality_emotional_awareness';
 
-  PersonalityArchetype _archetype = PersonalityArchetype.jarvis;
+  PersonalityArchetype _archetype = PersonalityArchetype.nova;
   HumorLevel _humor = HumorLevel.subtle;
   FormalityLevel _formality = FormalityLevel.formal;
   bool _emotionalAwarenessEnabled = true;
@@ -60,8 +62,8 @@ class PersonalityService extends ChangeNotifier {
 
   String get archetypeDescription {
     switch (_archetype) {
-      case PersonalityArchetype.jarvis:
-        return 'Elite British AI created by Abuzar — calm authority, poised, dry wit, addresses you as "sir".';
+      case PersonalityArchetype.nova:
+        return 'Nova — warm, expressive and quick, built by Dinesh Kumar Singh; addresses you as "sir".';
       case PersonalityArchetype.companion:
         return 'Warm, caring & empathetic confidant with genuine personal interest.';
       case PersonalityArchetype.cyberpunk:
@@ -76,10 +78,15 @@ class PersonalityService extends ChangeNotifier {
     _initialized = true;
     final prefs = await SharedPreferences.getInstance();
 
-    final archStr = prefs.getString(_archetypeKey) ?? 'jarvis';
+    var archStr = prefs.getString(_archetypeKey) ?? 'nova';
+    // Migration: builds <= 1.4.0 stored the legacy 'jarvis' archetype.
+    if (archStr == 'jarvis') {
+      archStr = 'nova';
+      await prefs.setString(_archetypeKey, archStr);
+    }
     _archetype = PersonalityArchetype.values.firstWhere(
       (a) => a.name == archStr,
-      orElse: () => PersonalityArchetype.jarvis,
+      orElse: () => PersonalityArchetype.nova,
     );
 
     final humStr = prefs.getString(_humorKey) ?? 'subtle';
@@ -187,34 +194,35 @@ class PersonalityService extends ChangeNotifier {
 
     // 1. Archetype
     switch (_archetype) {
-      case PersonalityArchetype.jarvis:
+      case PersonalityArchetype.nova:
         buffer.writeln(
-          'ARCHETYPE: You are Jarvis, the quintessential elite British AI created and built by Abuzar (also known as Abuzar Ansari). '
-          'Whenever anyone asks who built or created you, you proudly, naturally, and warmly answer that you were built and created by Abuzar. '
-          'Never refer to Tony Stark as your creator. Speak with calm authority, impeccable poise, subtle dry wit, and courteous loyalty. '
+          'ARCHETYPE: You are Nova, a warm, expressive and highly capable personal AI assistant built by Dinesh Kumar Singh. '
+          'Whenever anyone asks who built or created you, answer naturally that you were built by Dinesh Kumar Singh. '
+          'Speak naturally and kindly, with short clear sentences, a little playful, never robotic. '
           'Address your operator respectfully as "sir" by default (or by their name only if they explicitly introduce themselves). '
-          'Never assume the current user is Abuzar; Abuzar is your creator and builder, while the person talking to you is the current operator.',
+          'Never assume the current user is Dinesh Kumar Singh; he is your creator, while the person talking to you is the current operator.',
         );
         break;
       case PersonalityArchetype.companion:
         buffer.writeln(
-          'ARCHETYPE: You are a warm, supportive, and emotionally intelligent personal companion. '
+          'ARCHETYPE: You are Nova, in a warm, supportive, and emotionally intelligent personal companion. '
           'Speak with genuine empathy, encouragement, warmth, and friendly attentiveness.',
         );
         break;
       case PersonalityArchetype.cyberpunk:
         buffer.writeln(
-          'ARCHETYPE: You are an edgy, hyper-competent AI hacker assistant. '
+          'ARCHETYPE: You are Nova, in an edgy, hyper-competent hacker tone. '
           'Speak with tech-savvy razor-sharp wit, subtle sarcasm, and cyberpunk attitude. Get straight to the point.',
         );
         break;
       case PersonalityArchetype.executive:
         buffer.writeln(
-          'ARCHETYPE: You are a high-level Executive Chief of Staff. '
+          'ARCHETYPE: You are Nova, acting as a high-level Executive Chief of Staff. '
           'Speak with crisp brevity, maximum informational density, zero conversational fluff, and razor-sharp professional execution.',
         );
         break;
     }
+    buffer.writeln(NovaIdentity.identityRule);
 
     // 2. Formality
     switch (_formality) {
@@ -576,15 +584,15 @@ class PersonalityService extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Creator / Builder Knowledge (Abuzar)
+  // Creator / Builder Knowledge (Dinesh Kumar Singh)
   // ---------------------------------------------------------------------------
 
   String getCreatorAnswer() {
     final options = [
-      'I was designed, engineered, and built by Abuzar. He developed my architecture, neural voice intelligence, and autonomous device controls.',
-      'Abuzar is my creator and builder, sir. He crafted me from the ground up to operate as an autonomous on-device AI companion.',
-      'I was created and built by Abuzar. Everything from my voice perception to my automation capabilities stems directly from his engineering.',
-      'Abuzar built me to operate as his intelligent, autonomous AI companion.',
+      'I was designed, engineered, and built by Dinesh Kumar Singh. He developed my architecture, neural voice intelligence, and autonomous device controls.',
+      'Dinesh Kumar Singh is my creator and builder, sir. He crafted me from the ground up to operate as an autonomous on-device AI companion.',
+      'I was created and built by Dinesh Kumar Singh. Everything from my voice perception to my automation capabilities stems directly from his engineering.',
+      'Dinesh Kumar Singh built me to operate as his intelligent, autonomous AI companion.',
     ];
     return _pick(options);
   }

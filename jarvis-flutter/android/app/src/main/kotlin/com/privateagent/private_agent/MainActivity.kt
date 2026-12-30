@@ -420,22 +420,14 @@ class MainActivity : FlutterActivity() {
         return SpeechRecognizer.createSpeechRecognizer(this)
     }
 
+    // Nova is the only wake word. The old Jarvis-era list also matched everyday
+    // words ("service", "google", "harvest", "davis"), which woke the assistant
+    // from ambient chatter and flipped the app into the old Jarvis HUD.
     private fun containsWakeWord(text: String): Boolean {
         val lower = text.lowercase()
-        return lower.contains("jarvis") ||
-               lower.contains("javis") ||
-               lower.contains("jervis") ||
-               lower.contains("jarves") ||
-               lower.contains("jarvice") ||
-               lower.contains("charvis") ||
-               lower.contains("travis") ||
-               lower.contains("service") ||
-               lower.contains("davis") ||
-               lower.contains("davies") ||
-               lower.contains("harvest") ||
-               lower.contains("jarvi") ||
-               lower.contains("google") ||
-               lower.contains("j.a.r.v.i.s")
+        return Regex("\\b(nova|novah|nowa)\\b").containsMatchIn(lower) ||
+               Regex("\\b(hey|hi|hello|ok|okay)\\s+no\\s+va\\b").containsMatchIn(lower) ||
+               lower.contains("n.o.v.a")
     }
 
     private fun safeCancelAndDestroy() {
@@ -1290,7 +1282,7 @@ class MainActivity : FlutterActivity() {
                     }
 
                     // ---------------------------------------------------------
-                    // 6. Iron Man Zero-Touch Air Gestures
+                    // 6. Zero-Touch Air Gestures
                     // ---------------------------------------------------------
                     "startAirGestures" -> {
                         try {
