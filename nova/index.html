@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#02060c">
-<meta name="nova-build" content="nova-web-v1.9.0">
+<meta name="nova-build" content="nova-web-v1.9.1">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -212,7 +212,7 @@ const bridge=()=>window.AndroidBridge||null;
 async function nextFace(){ const F=window.FACE; if(!F?.FACES||!F.ready){ toast("Face is still loading…"); return; } const ids=Object.keys(F.FACES); let i=ids.indexOf(CFG.face); if(i<0) i=0;
   for(let k=1;k<=ids.length;k++){ const id=ids[(i+k)%ids.length]; toast("Loading "+F.FACES[id]+"…"); if(await F.setFace(id)){ CFG.face=id; save(); onFaceChanged(); toast(F.FACES[id]); const s=document.getElementById("sFace"); if(s) s.value=id; return; } } }
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display="none",2600);}
-const GROUND_DEF=["gemini-4-hydrogen","gemini-3.5-flash-lite","gemini-3.8-flash","gemini-3.1-flash-lite","gemini-flash-lite-latest"];   // 2.5 models were retired/restricted on 1 Dec 2026
+const GROUND_DEF=["gemini-4-hydrogen","gemini-helium","gemini-3.5-flash-lite","gemini-3.8-flash","gemini-3.1-flash-lite"];   // checked on ai.google.dev/gemini-api/docs/models 27 Dec 2026 (2.5 retired/restricted; flash-lite-latest not listed)
 const GROUND_MODELS=()=>{ const own=(LS.get("ground_models",[])||[]).filter(m=>!/2\.0|2\.5/.test(m)); const fromCfg=String(CFG.models||"").split(",").map(x=>x.trim()).filter(m=>/^gemini/.test(m)&&!/live|tts|audio|image|2\.0|2\.5/.test(m));
   return [...own,...GROUND_DEF,...fromCfg].filter((v,i,a)=>v&&a.indexOf(v)===i).slice(0,5); };
 const nowStr=()=>new Date().toLocaleString("en-IN",{weekday:"long",year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"});
@@ -622,22 +622,42 @@ ${diarySys()}
 Saved contacts: ${CON.map(c=>c.name).join(", ")||"none"}.
 Open tasks: ${TASK.filter(t=>!t.done).length}. Upcoming reminders: ${REM.filter(r=>!r.done).length}.${typeof butlerSys==="function"?butlerSys():""}`;
 
+/* ===== LIVE SEARCH v1.9.1 – Gemini grounding (2 tries) → parallel race of keyed + keyless sources, 2-minute cache ===== */
+const SRCH={cache:new Map(),log:[]};
+const sSig=ms=>{ const ac=new AbortController(); setTimeout(()=>ac.abort(),ms); return ac.signal; };
+const sCurrent=q=>/\b(news|today|tonight|yesterday|tomorrow|latest|headline|breaking|now|current|live|match|score|vs\.?|versus|result|won|wins|election|update|this (week|month|year)|price|rate|cost|stock|share|sensex|nifty|bitcoin|btc|crypto|gold|petrol|diesel|weather|temperature|forecast|rain|release|launch|upcoming|schedule|20\d\d)\b|आज|ताज़ा|ख़बर|भाव/i.test(q);
+const sNews=q=>/\b(news|headline|breaking|latest|election|update|today|yesterday|match|score|vs\.?|result)\b|ख़बर|समाचार/i.test(q);
+const sClean=s=>String(s||"").replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();
+function sPush(r){ try{ const list=(r.results||r.sources||[]).slice(0,6); list.forEach(i=>SOURCES.push({title:i.title,uri:i.url||i.uri})); TRUTH.chunks.push(...list.map(i=>({web:{uri:i.url||i.uri,title:i.title,publishDate:i.date||""}}))); }catch(e){} }
 async function tavilySearch(query){
   const key=LS.get("tavily_key",""); if(!key) return null;
-  try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),15000);
-    const r=await fetch("https://api.tavily.com/search",{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+  try{ const r=await fetch("https://api.tavily.com/search",{method:"POST",signal:sSig(12000),headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
       body:JSON.stringify({query:query+" (today is "+nowStr()+")",topic:/\b(news|today|latest|match|score|releas|upcoming|this week|weekend)/i.test(query)?"news":"general",search_depth:"basic",max_results:5,include_answer:true})});
     if(!r.ok) return null; const j=await r.json();
     const results=(j.results||[]).slice(0,5).map(x=>({title:x.title,url:x.url,snippet:String(x.content||"").slice(0,400),date:x.published_date||""}));
-    results.forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
-    try{ TRUTH.chunks.push(...results.map(i=>({web:{uri:i.url,title:i.title,publishDate:i.date}}))); }catch(e){}
-    return results.length?{summary:j.answer||"",results,note:"Live results from Tavily. Answer from these with dates."}:null;
+    return results.length?{summary:j.answer||"",results,source:"tavily",note:"Live results from Tavily. Answer from these with dates."}:null;
+  }catch(e){ return null; } }
+async function braveSearch(query){
+  const key=LS.get("brave_key",""); if(!key) return null;
+  try{ const r=await fetch("https://api.search.brave.com/res/v1/web/search?count=6&country=in&q="+encodeURIComponent(query),{signal:sSig(12000),headers:{"Accept":"application/json","X-Subscription-Token":key}});
+    if(!r.ok) return null; const j=await r.json();
+    const results=[...((j.news&&j.news.results)||[]),...((j.web&&j.web.results)||[])].slice(0,6).map(x=>({title:sClean(x.title),url:x.url,snippet:sClean(x.description).slice(0,400),date:x.age||x.page_age||""}));
+    return results.length?{results,source:"brave",note:"Live results from Brave Search. Answer from these with dates."}:null;
+  }catch(e){ return null; } }
+async function serperSearch(query){
+  const key=LS.get("serper_key",""); if(!key) return null;
+  try{ const news=sNews(query); const r=await fetch("https://google.serper.dev/"+(news?"news":"search"),{method:"POST",signal:sSig(12000),headers:{"Content-Type":"application/json","X-API-KEY":key},body:JSON.stringify({q:query,gl:"in",hl:"en",num:8})});
+    if(!r.ok) return null; const j=await r.json();
+    const results=(j.news||j.organic||[]).slice(0,6).map(x=>({title:x.title,url:x.link,snippet:String(x.snippet||"").slice(0,400),date:x.date||""}));
+    const ab=j.answerBox||{}, kg=j.knowledgeGraph||{};
+    const summary=[ab.answer,ab.snippet,kg.title&&kg.description?kg.title+": "+kg.description:""].filter(Boolean).join(" ");
+    return results.length||summary?{summary,results,source:"serper",note:"Live Google results via Serper. Answer from these with dates."}:null;
   }catch(e){ return null; } }
 let SOURCES=[], NOGROUND=0;
 async function ddgSearch(query){
   const q=encodeURIComponent(query).replace(/%20/g,"+");
   for(const base of ["https://html.duckduckgo.com/html/?q=","https://lite.duckduckgo.com/lite/?q="]){
-    let t=""; try{ const ac=new AbortController(); setTimeout(()=>ac.abort(),15000); const r=await fetch("https://r.jina.ai/"+base+q,{signal:ac.signal}); if(!r.ok) continue; t=await r.text(); }catch(e){ continue; }
+    let t=""; try{ const r=await fetch("https://r.jina.ai/"+base+q,{signal:sSig(12000)}); if(!r.ok) continue; t=await r.text(); }catch(e){ continue; }
     const map=new Map(); const re=/\[([^\]\n]{3,400})\]\((https:\/\/duckduckgo\.com\/l\/\?uddg=[^)\s]+)\)/g; let m;
     while((m=re.exec(t))){ let url=m[2]; const u=url.match(/uddg=([^&]+)/); if(!u) continue; url=decodeURIComponent(u[1]); if(!/^https?:\/\//.test(url)||/duckduckgo\.com|bing\.com\/aclick/.test(url)) continue;
       const txt=m[1].replace(/!\[[^\]]*\]/g,"").replace(/\*\*/g,"").replace(/\s+/g," ").trim(); if(!txt) continue;
@@ -645,36 +665,126 @@ async function ddgSearch(query){
     // lite format: snippet is the plain line after the link
     if([...map.values()].every(x=>!x.snippet)) for(const x of map.values()){ const i=t.indexOf(encodeURIComponent(x.url).slice(0,40)); if(i>0){ const after=t.slice(t.indexOf(")",i)+1).split("\n").map(s=>s.trim()).filter(Boolean)[0]||""; if(!/^\d+\.\[/.test(after)) x.snippet=after.replace(/\*\*/g,"").slice(0,300); } }
     const out=[...map.values()].slice(0,8);
-    if(out.length){ out.slice(0,5).forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
-      return {results:out,note:"Web results (DuckDuckGo). Answer from these with dates; if the snippets don't hold the answer (e.g. which movies are showing now), call read_webpage on the best result before answering."}; }
+    if(out.length) return {results:out,source:"duckduckgo",note:"Web results (DuckDuckGo). Answer from these with dates; if the snippets don't hold the answer (e.g. which movies are showing now), call read_webpage on the best result before answering."};
   }
   return null; }
+function rssItems(t){ // raw RSS XML, or the markdown r.jina.ai makes of it
+  const out=[]; const items=t.match(/<item[\s>][\s\S]*?<\/item>/g)||[];
+  for(const it of items){ const g=tag=>{ const m=it.match(new RegExp("<"+tag+"[^>]*>([\\s\\S]*?)</"+tag+">")); return m?sClean(m[1].replace(/<!\[CDATA\[|\]\]>/g,"")):""; };
+    const title=g("title"), url=g("link"); if(title&&/^https?:/.test(url)) out.push({title,url,snippet:g("description").slice(0,300),date:g("pubDate"),site:g("source")}); }
+  if(!out.length) for(const m of t.matchAll(/###?\s*\[([^\]]+)\]\((https?:[^)\s]+)\)\s*\n+([\s\S]*?)(?=\n#|$)/g)){ let url=m[2]; const mm=url.match(/[?&]url=([^&]+)/); if(mm) url=decodeURIComponent(mm[1]); out.push({title:sClean(m[1]),url,snippet:sClean(m[3].replace(/\[https?:[^\]]*\]\([^)]*\)/g,"")).slice(0,300)}); }
+  return out.slice(0,8); }
 async function bingSearch(query,news){
-  const u=news||/\b(news|today|latest|headline)/i.test(query)?"https://www.bing.com/news/search?format=rss&setlang=en-IN&cc=IN&q=":"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=";
-  const ac=new AbortController();setTimeout(()=>ac.abort(),20000);
-  const r=await fetch("https://r.jina.ai/"+u+encodeURIComponent(query),{signal:ac.signal});
-  const t=await r.text(); if(!r.ok) return {error:"Search service busy ("+r.status+"). Answer from knowledge and say it may be outdated."};
-  const items=[...t.matchAll(/###\s*\[([^\]]+)\]\(([^)]+)\)\s*\n+([\s\S]*?)(?=\n###|$)/g)].slice(0,8).map(m=>{
-     let url=m[2]; const mm=url.match(/[?&]url=([^&]+)/); if(mm) url=decodeURIComponent(mm[1]);
-     const body=m[3].replace(/\[https?:[^\]]*\]\([^)]*\)/g,"").replace(/\s+/g," ").trim();
-     return {title:m[1],url,snippet:body.slice(0,300)};});
-  items.slice(0,5).forEach(i=>SOURCES.push({title:i.title,uri:i.url}));
-  return items.length?{results:items,note:"Snippets from Bing. Use read_webpage on the best result if details are needed."}:{error:"No results"};
-}
+  const u=news||sNews(query)?"https://www.bing.com/news/search?format=rss&setlang=en-IN&cc=IN&q=":"https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&q=";
+  try{ const r=await fetch("https://r.jina.ai/"+u+encodeURIComponent(query),{signal:sSig(14000)}); if(!r.ok) return null;
+    const items=rssItems(await r.text());
+    return items.length?{results:items,source:"bing",note:"Snippets from Bing. Use read_webpage on the best result if details are needed."}:null; }catch(e){ return null; } }
+async function gnewsSearch(query){
+  const u="https://news.google.com/rss/search?hl=en-IN&gl=IN&ceid=IN:en&q="+encodeURIComponent(query);
+  for(const via of ["","https://r.jina.ai/"]){   // direct first (works where CORS allows, e.g. some WebViews), then through r.jina.ai
+    try{ const r=await fetch(via+u,{signal:sSig(12000)}); if(!r.ok) continue; const items=rssItems(await r.text());
+      if(items.length) return {results:items,source:"google-news",note:"Latest Google News headlines with dates. Answer from these and name the date."}; }catch(e){} }
+  return null; }
+async function gdeltSearch(query){   // keyless news index, CORS-open; needs words of 3+ letters
+  const q=String(query).replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(w=>w.length>2).slice(0,8).join(" "); if(!q) return null;
+  const wait=(gdeltSearch.at||0)+5200-Date.now(); if(wait>0) await sleep(Math.min(wait,5200)); gdeltSearch.at=Date.now();   // GDELT allows one request per 5 s
+  try{ const r=await fetch("https://api.gdeltproject.org/api/v2/doc/doc?mode=artlist&format=json&maxrecords=8&sort=datedesc&timespan=7d&query="+encodeURIComponent(q+" sourcelang:english"),{signal:sSig(10000)});
+    if(!r.ok) return null; const t=await r.text(); if(!/^\s*\{/.test(t)) return null; const j=JSON.parse(t);
+    const results=(j.articles||[]).filter(a=>!a.language||/english/i.test(a.language)).slice(0,6).map(a=>({title:sClean(a.title),url:a.url,snippet:a.domain||"",date:String(a.seendate||"").replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d).*/,"$1-$2-$3 $4:$5 UTC")}));
+    return results.length?{results,source:"gdelt",note:"Recent news articles (GDELT news index, last 7 days). Headlines only – call read_webpage on the best link for numbers."}:null; }catch(e){ return null; } }
+async function wikiSearch(query){
+  try{ const r=await fetch("https://en.wikipedia.org/w/rest.php/v1/search/page?limit=4&q="+encodeURIComponent(query),{signal:sSig(9000)}); if(!r.ok) return null; const j=await r.json();
+    const pages=(j.pages||[]).slice(0,4); if(!pages.length) return null;
+    const results=pages.map(p=>({title:p.title,url:"https://en.wikipedia.org/wiki/"+encodeURIComponent(p.key),snippet:sClean(p.excerpt).slice(0,300)+(p.description?" – "+p.description:"")}));
+    let summary=""; try{ const s=await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(pages[0].key),{signal:sSig(7000)}); if(s.ok){ const sj=await s.json(); summary=String(sj.extract||"").slice(0,1200); } }catch(e){}
+    return {summary,results,source:"wikipedia",note:"Background facts from Wikipedia (may not cover the very latest events)."}; }catch(e){ return null; } }
+async function ddgInstant(query){
+  try{ const r=await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q="+encodeURIComponent(query),{signal:sSig(8000)}); if(!r.ok) return null; const j=await r.json();
+    const summary=sClean(j.Answer||j.AbstractText||j.Definition||""); if(!summary) return null;
+    const results=[j.AbstractURL?{title:j.Heading||query,url:j.AbstractURL,snippet:summary.slice(0,300)}:null,...(j.RelatedTopics||[]).filter(x=>x.FirstURL).slice(0,4).map(x=>({title:sClean(x.Text).slice(0,90),url:x.FirstURL,snippet:sClean(x.Text).slice(0,300)}))].filter(Boolean);
+    return {summary,results,source:"ddg-instant",note:"Instant answer from DuckDuckGo."}; }catch(e){ return null; } }
+// Keyless specialist sources (CORS-open APIs, no proxy): live prices, weather and sports scores.
+const COINS={bitcoin:"BTC",btc:"BTC",ethereum:"ETH",eth:"ETH",solana:"SOL",sol:"SOL",dogecoin:"DOGE",doge:"DOGE",xrp:"XRP",ripple:"XRP",cardano:"ADA",litecoin:"LTC",bnb:"BNB",tether:"USDT",usdt:"USDT",polygon:"POL",shiba:"SHIB"};
+async function priceSearch(query){
+  const lo=String(query).toLowerCase(); const cur=/\b(usd|dollar|\$)\b/.test(lo)&&!/\b(inr|rupee|rs|₹)\b/.test(lo)?"USD":"INR";
+  const coins=[...new Set(Object.keys(COINS).filter(k=>new RegExp("\\b"+k+"\\b").test(lo)).map(k=>COINS[k]))].slice(0,3);
+  if(coins.length){ const rows=[];
+    await Promise.all(coins.map(async c=>{ for(const q of [cur,"USD"]){ try{ const r=await fetch("https://api.coinbase.com/v2/prices/"+c+"-"+q+"/spot",{signal:sSig(8000)}); if(!r.ok) continue; const j=await r.json(); if(j?.data?.amount){ rows.push({c,q,v:+j.data.amount}); return; } }catch(e){} } }));
+    if(rows.length){ const at=new Date().toLocaleString("en-IN");
+      return {summary:rows.map(x=>`${x.c} spot price: ${x.q==="INR"?"₹":"$"}${x.v.toLocaleString("en-IN",{maximumFractionDigits:2})} (${x.q}), as of ${at}`).join("; "),
+        results:rows.map(x=>({title:x.c+"-"+x.q+" spot price (Coinbase)",url:"https://www.coinbase.com/price/"+x.c.toLowerCase(),snippet:x.q+" "+x.v,date:at})),source:"coinbase",note:"Live exchange spot price. Quote it with the time."}; } }
+  const fx=lo.match(/\b(usd|dollar|euro|eur|pound|gbp|yen|jpy|dirham|aed|riyal|sar|taka|bdt|nepali|npr|yuan|cny)\b/);
+  if(fx&&/\b(rate|price|to|in|vs|convert|inr|rupee|exchange|kitna|bhav)\b/.test(lo)){
+    const map={usd:"USD",dollar:"USD",euro:"EUR",eur:"EUR",pound:"GBP",gbp:"GBP",yen:"JPY",jpy:"JPY",dirham:"AED",aed:"AED",riyal:"SAR",sar:"SAR",taka:"BDT",bdt:"BDT",nepali:"NPR",npr:"NPR",yuan:"CNY",cny:"CNY"}; const b=map[fx[1]];
+    try{ const r=await fetch("https://open.er-api.com/v6/latest/"+b,{signal:sSig(8000)}); if(r.ok){ const j=await r.json(); const v=j?.rates?.INR; if(v) return {summary:`1 ${b} = ₹${v.toFixed(3)} (reference rate, updated ${j.time_last_update_utc||"today"})`,results:[{title:b+" to INR reference rate",url:"https://www.exchangerate-api.com",snippet:"1 "+b+" = "+v+" INR",date:j.time_last_update_utc||""}],source:"exchangerate-api",note:"Daily reference rate; bank/card rates differ slightly."}; } }catch(e){} }
+  return null; }
+async function weatherSearch(query){
+  const lo=String(query); if(!/\b(weather|temperature|forecast|rain|humid|hot|cold|mausam|barish)\b|मौसम|तापमान|बारिश/i.test(lo)) return null;
+  const m=lo.match(/\b(?:in|at|for|of)\s+([A-Za-z][A-Za-z .'-]{1,40}?)(?:\s+(?:today|tomorrow|now|this|in|on|right|weather|temperature|forecast)\b|[?.!,]|$)/i);
+  const place=(m?m[1]:CFG.city||"").trim(); if(!place) return null;
+  try{ const g=await (await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name="+encodeURIComponent(place),{signal:sSig(8000)})).json(); const p=g?.results?.[0]; if(!p) return null;
+    const w=await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&timezone=auto&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3`,{signal:sSig(8000)})).json();
+    const c=w.current||{}, d=w.daily||{}; if(c.temperature_2m==null) return null;
+    const days=(d.time||[]).map((t,i)=>`${t}: ${d.temperature_2m_min[i]}–${d.temperature_2m_max[i]}°C, rain chance ${d.precipitation_probability_max?.[i]??"?"}%`).join("; ");
+    return {summary:`${p.name}${p.admin1?", "+p.admin1:""}: now ${c.temperature_2m}°C (feels ${c.apparent_temperature}°C), humidity ${c.relative_humidity_2m}%, wind ${c.wind_speed_10m} km/h, precipitation ${c.precipitation} mm (local time ${c.time}). Next days – ${days}.`,
+      results:[{title:"Open-Meteo forecast for "+p.name,url:`https://open-meteo.com/en/docs#latitude=${p.latitude}&longitude=${p.longitude}`,snippet:"Current conditions and 3-day forecast",date:c.time}],source:"open-meteo",note:"Live weather model data (Open-Meteo)."}; }catch(e){ return null; } }
+async function sportsSearch(query){
+  const lo=String(query).toLowerCase(); if(!/\b(score|scores|match|vs\.?|versus|live|result|won|cricket|ipl|t20|odi|test|football|soccer|fifa|premier league|isl|nba|kabaddi)\b/.test(lo)) return null;
+  const sport=/\b(football|soccer|fifa|premier league|isl|la liga|uefa)\b/.test(lo)?"soccer":/\bnba|basketball\b/.test(lo)?"basketball/nba":"cricket";
+  const words=lo.replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(w=>w.length>2&&!/^(score|scores|match|live|today|latest|result|cricket|football|the|and|what|who|won|test|odi|t20|vs|versus)$/.test(w));
+  const out=[]; let summary="";
+  try{ const r=await fetch("https://site.api.espn.com/apis/site/v2/sports/"+sport+"/scorepanel",{signal:sSig(9000)}); if(r.ok){ const j=await r.json();
+      const ev=(j.scores||[]).flatMap(s=>(s.events||[]).map(e=>({e,lg:(s.leagues||[])[0]?.name||""})));
+      const line=({e,lg})=>{ const cs=e.competitions?.[0]?.competitors||[]; return `${e.name} (${lg}) – ${e.status?.type?.detail||""}: ${cs.map(c=>(c.team?.abbreviation||c.team?.displayName||"")+" "+(c.score||"")).join(" vs ")} [${e.date||""}]`; };
+      let hit=ev.filter(x=>words.some(w=>(x.e.name+" "+x.lg).toLowerCase().includes(w))); if(!hit.length&&!words.length) hit=ev;
+      hit.slice(0,6).forEach(x=>out.push({title:line(x),url:(x.e.links||[]).find(l=>l.href)?.href||"https://www.espncricinfo.com/live-cricket-score",snippet:x.e.status?.type?.detail||"",date:x.e.date||""}));
+      if(hit.length) summary=hit.slice(0,4).map(line).join("\n"); } }catch(e){}
+  try{ const r=await fetch("https://site.web.api.espn.com/apis/search/v2?limit=6&query="+encodeURIComponent(query),{signal:sSig(9000)}); if(r.ok){ const j=await r.json();
+      (j.results||[]).filter(t=>t.type==="article").flatMap(t=>t.contents||[]).slice(0,5).forEach(c=>out.push({title:c.displayName,url:c.link?.web||"",snippet:c.description||c.byline||"",date:c.date||""})); } }catch(e){}
+  return out.length?{summary,results:out,source:"espn",note:"Live scoreboard and latest reports from ESPN. Give the score with its status and date."}:null; }
+// Run every eligible source at once. Keyed sources win at once; a weaker source waits briefly for a better one.
+function raceSearch(query,ms=16000){
+  const cur=sCurrent(query), news=sNews(query);
+  const S=[[1,tavilySearch],[1,serperSearch],[1,braveSearch],[1,priceSearch],[1,weatherSearch],[2,sportsSearch],[2,ddgSearch],[2,bingSearch],[news||cur?2:3,gnewsSearch]];
+  if(news||cur) S.push([3,gdeltSearch]); else S.push([3,wikiSearch],[3,ddgInstant]);
+  return new Promise(res=>{ let best=null, bt=9, left=S.length, done=false, grace=null; const tried=[];
+    const end=()=>{ if(done) return; done=true; clearTimeout(tAll); clearTimeout(grace); SRCH.log.unshift({q:query,tried,won:best?best.source:"none",at:Date.now()}); SRCH.log.length=Math.min(SRCH.log.length,20); res(best); };
+    const tAll=setTimeout(end,ms);
+    S.forEach(([tier,fn])=>{ const t0=Date.now(); Promise.resolve().then(()=>fn(query)).catch(()=>null).then(r=>{ tried.push(fn.name+":"+(r?"ok":"–")+":"+(Date.now()-t0)+"ms"); left--;
+      const ok=r&&((r.results&&r.results.length)||r.summary);
+      if(ok&&!done&&tier<bt){ best=r; bt=tier; if(tier===1) return end(); clearTimeout(grace); grace=setTimeout(end,tier===2?900:2200); }
+      if(left===0) end(); }); }); }); }
+async function groundSearch(query,ms,timeout){
+  const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout,models:ms});
+  const c=j?.candidates?.[0]; const text=partsText(c); if(!text) return null;
+  const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
+  try{ TRUTH.chunks.push(...(c?.groundingMetadata?.groundingChunks||[])); }catch(e){}
+  src.forEach(s=>SOURCES.push(s));
+  return {summary:text,sources:src.map(s=>({title:s.title,url:s.uri})),source:"gemini:"+(j._model||ms[0])}; }
+const firstOf=ps=>new Promise(res=>{ let n=ps.length; ps.forEach(p=>Promise.resolve(p).catch(()=>null).then(r=>{ if(r) res(r); else if(--n===0) res(null); })); });
+async function testSearch(){ const o=$("srchRes"); if(!o) return; ["tavily","serper","brave"].forEach(k=>{ const e=$("s"+k[0].toUpperCase()+k.slice(1)); if(e) LS.set(k+"_key",e.value.trim()); });
+  o.textContent="Searching…"; SRCH.cache.clear(); const t0=Date.now(); const r=await H.web_search({query:"latest news India today"}).catch(e=>({error:e.message}));
+  o.textContent=r&&!r.error?"✅ "+(r.source||"web")+" answered in "+((Date.now()-t0)/1000).toFixed(1)+" s"+(SRCH.log[0]?"\n"+SRCH.log[0].tried.join("  "):""):"❌ "+(r&&r.error||"no result"); }
 const H={
  async web_search({query}){
    step("🔎 Searching: "+query);
    if(!navigator.onLine) return {error:"Web search needs internet."};
-   if(!CFG.key){ const tv=await tavilySearch(query); if(tv) return tv; const dd=await ddgSearch(query).catch(()=>null); if(dd) return dd; return await bingSearch(query); }
-   if(!(NOGROUND>Date.now())){ try{
-     const j=await gemini({contents:[{role:"user",parts:[{text:"Search the web and answer factually with specifics (numbers, dates, names). Today is "+nowStr()+". Query: "+query}]}],tools:[{google_search:{}}],_think:"minimal"},{timeout:25000,models:GROUND_MODELS()});
-     const c=j.candidates?.[0]; const src=(c?.groundingMetadata?.groundingChunks||[]).map(g=>g.web).filter(Boolean).slice(0,6);
-     if(partsText(c)){src.forEach(s=>SOURCES.push(s)); try{ TRUTH.chunks.push(...(c?.groundingMetadata?.groundingChunks||[])); }catch(e){} return {summary:partsText(c),sources:src.map(s=>({title:s.title,url:s.uri}))};}
-   }catch(e){ if(e.message==="BAD_KEY") throw e; NOGROUND=Date.now()+45000; } }
-   { const tv=await tavilySearch(query); if(tv) return tv; }
-   { const dd=await ddgSearch(query).catch(()=>null); if(dd) return dd; }
-   const bs=await bingSearch(query).catch(()=>null);
-   return bs&&!bs.error?bs:{error:"Live search failed right now. Tell the user plainly and offer to try again; do not answer from memory."};
+   const k=String(query||"").trim().toLowerCase().replace(/\s+/g," "); if(!k) return {error:"Empty search query."};
+   const hit=SRCH.cache.get(k); if(hit&&Date.now()-hit.at<120000){ sPush(hit.r); return {...hit.r,cached:true}; }
+   let r=null, keyBad=false;
+   if(CFG.key&&!(NOGROUND>Date.now())){
+     const ms=GROUND_MODELS();
+     try{ r=await groundSearch(query,ms,18000); }catch(e){ if(e.message==="BAD_KEY") keyBad=true; }
+     if(!r&&!keyBad&&ms.length){   // one more grounding try starting with the next model, raced against the keyless/keyed sources
+       const race=raceSearch(query); const retry=groundSearch(query,[...ms.slice(1),ms[0]],15000).catch(()=>null);
+       r=await firstOf([retry,race]); if(!r||!/^gemini/.test(r.source)) NOGROUND=Date.now()+45000; }
+   }
+   if(!r) r=await raceSearch(query);
+   if(!r) return {error:"Live search failed right now (Google, DuckDuckGo, Bing, News and Wikipedia all gave nothing). Tell the user plainly and offer to try again. Do NOT answer from memory or guess."};
+   if(r.results) sPush(r);
+   if(keyBad) r={...r,keyWarning:"The Gemini key was refused, so these came from the backup search."};
+   SRCH.cache.set(k,{at:Date.now(),r}); if(SRCH.cache.size>60) SRCH.cache.delete(SRCH.cache.keys().next().value);
+   return r;
  },
  async read_webpage({url,goal}){
    step("📄 Reading: "+url.replace(/^https?:\/\//,"").slice(0,50));
@@ -1688,6 +1798,11 @@ function openSheet(k){const i=$("shIn");$("sh").style.display="block";
   if(k==="set"){
     i.innerHTML=`<h3>SETTINGS</h3>
     <div class="fld"><label>Gemini API key (stored only on this phone) – get one free at aistudio.google.com/apikey</label><input id="sKey" type="password" value="${esc(CFG.key)}" placeholder="AIza…"><button class="btn" style="margin-top:6px" onclick="testKey()">Test key &amp; pick models</button><button class="btn" style="margin-top:6px" onclick="openSheet('ai')">🔌 Other AI providers (OpenAI, Groq, OpenRouter, Claude…)</button><small id="keyRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
+    <div class="fld"><label>Live search backup keys (optional, stored only on this phone). Search already works without them; a key makes results faster and steadier.</label>
+      <input id="sTavily" type="password" value="${esc(LS.get("tavily_key",""))}" placeholder="Tavily key (tvly-…)" onchange="LS.set('tavily_key',this.value.trim())">
+      <input id="sSerper" type="password" value="${esc(LS.get("serper_key",""))}" placeholder="Serper.dev key (Google results)" style="margin-top:6px" onchange="LS.set('serper_key',this.value.trim())">
+      <input id="sBrave" type="password" value="${esc(LS.get("brave_key",""))}" placeholder="Brave Search API key" style="margin-top:6px" onchange="LS.set('brave_key',this.value.trim())">
+      <button class="btn" style="margin-top:6px" onclick="testSearch()">Test live search</button><small id="srchRes" style="color:var(--mu);white-space:pre-wrap"></small></div>
     <div class="fld"><label>AI engine</label><select id="sEngine">${[["auto","Auto – cloud when online, on-device when offline"],["cloud","Cloud (Gemini) – smartest, web search, photos"],["local","On-device only – private, works offline"]].map(([v,t])=>`<option value="${v}" ${v===CFG.engine?"selected":""}>${t}</option>`).join("")}</select></div>
     <div class="fld"><label>Usage stats</label><small style="color:var(--mu);white-space:pre-wrap">${statsText()}</small></div>
     <div class="fld"><label>On-device model ${LOCAL.stored&&!LOCAL.missing?"· saved: "+esc(LOCAL.stored):LOCAL.missing?"· missing – download again":"· not downloaded"}</label>
@@ -3418,7 +3533,7 @@ init().catch(e=>{ const b=document.getElementById("faceLoad"); if(b) b.textConte
 "use strict";
 /*NOVA170 – v1.7.0: 💼 Jobs (profile-matched search, Guwahati first), CV tailoring (.docx), apply with approval,
   web results cards, Flipkart/Amazon deal cards, over-the-air update notice, smarter "this Friday" dates. */
-const NOVA_WEB_VER="1.9.0";
+const NOVA_WEB_VER="1.9.1";
 const NOVA_WHATS_NEW=["💼 Jobs: finds jobs that match your CV, Guwahati first, with apply links","✍️ Tailors your CV and cover letter to each job (.docx download)","📨 Applies only after you tap Approve","🔎 \"Show web results for…\" gives Google-style result cards","🛒 Deal cards comparing Flipkart, Amazon and more","⬆️ Updates arrive on their own – no new APK needed for app changes"];
 (function(){ const st=document.createElement("style"); st.textContent=`
 .card.j170{max-width:96%}.j170 .meta{font-size:12px;color:var(--mu);margin:2px 0}.j170 .why{font-size:12.5px;margin:4px 0}
